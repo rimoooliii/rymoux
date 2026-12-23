@@ -4,6 +4,7 @@
 import type { Paragraph, PhrasingContent, Root, RootContent, Text } from "mdast";
 import { fromMarkdown } from "mdast-util-from-markdown";
 import { directiveFromMarkdown } from "mdast-util-directive";
+import { nameOf } from "./paths.js";
 import { directive } from "micromark-extension-directive";
 import remarkDirective from "remark-directive";
 import { protectedRanges } from "./displayMath.js";
@@ -43,7 +44,7 @@ function remarkInkRoles() {
           const path = /file-citation$/.test(node.name) ? node.attributes?.path : undefined;
           if (path) {
             node.data = { hName: "span", hProperties: { className: ["file-cite"], dataPath: path, title: say("{path}\n点击用本机程序打开", { path }) } };
-            node.children = [{ type: "text", value: path.split("/").pop() || path }] as typeof node.children;
+            node.children = [{ type: "text", value: nameOf(path) }] as typeof node.children;
             continue;
           }
           if (node.type === "textDirective" && roles.has(node.name)) {

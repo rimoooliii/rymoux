@@ -3,7 +3,7 @@ import { matchesAll, matchMessage, searchTerms, type Span, type Term } from "./m
 import { system } from "../system/index.js";
 import { randomUUID } from "node:crypto";
 import { mkdir, open, readFile, readdir, realpath, rm, writeFile } from "node:fs/promises";
-import { join } from "node:path";
+import { basename, join } from "node:path";
 import type { Message, ProjectDisplay, Role, SessionMeta, SessionSummary, Settings, RuntimeConfig } from "./types.js";
 import { defaultDelegation, normalizeDelegation } from "./tiers.js";
 
@@ -189,7 +189,7 @@ export class Store {
   async saveProject(path: string, change: Partial<ProjectDisplay>) {
     const action = this.projectWrites.then(async () => {
       const projects = await this.projects();
-      const baseline = projects[path] ?? { name: path.split("/").filter(Boolean).at(-1) ?? "/", order: Math.max(-1, ...Object.values(projects).map(({ order }) => order)) + 1, collapsed: false };
+      const baseline = projects[path] ?? { name: basename(path) || path, order: Math.max(-1, ...Object.values(projects).map(({ order }) => order)) + 1, collapsed: false };
       projects[path] = { ...baseline, ...change };
       await atomicJson(join(this.root, "projects.json"), projects);
       return projects;

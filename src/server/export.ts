@@ -45,7 +45,7 @@ async function workspaceFile(root: string, path: string) {
 }
 
 function imagePath(source: string, cwd: string, root: string) {
-  if (!source || /^(?:[a-z][a-z\d+.-]*:|\/\/)/i.test(source)) return;
+  if (!source || /^(?:[a-z][a-z\d+.-]*:|\/\/)/i.test(source) && !/^[a-z]:[\\/]/i.test(source)) return;
   try {
     const path = decodeURIComponent(source.split(/[?#]/, 1)[0]);
     if (path.split("/").includes("..")) return;

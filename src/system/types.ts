@@ -69,8 +69,10 @@ export interface System {
   // ---------- files
   /** Two spellings of a path that name the same file have the same key. */
   key(path: string): string;
-  /** `inside` (relative, with "/") as the file in `root` is really called; undefined for a name that means something else here. */
-  trueName(root: string, inside: string): string | undefined;
+  /** Whether a relative path (with "/") names the file it seems to, and not a device, a stream or another spelling. */
+  plain(inside: string): boolean;
+  /** `inside` (relative, with "/") as the file in `root` is really spelled. */
+  trueName(root: string, inside: string): string;
   /** An absolute path as Git writes it, as the system writes it. */
   fromGit(path: string): string;
   /** Options for every Git command. */

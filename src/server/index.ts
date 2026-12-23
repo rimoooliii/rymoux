@@ -25,7 +25,7 @@ import { serveStatic } from "@hono/node-server/serve-static";
 import { changesIn, repositoryRoot } from "../git/changes.js";
 import { createWorktree, getWorktreeStatus, inspectRepository, removeWorktree } from "../git/worktree.js";
 import { dshMode } from "./modes.js";
-import { pruneCopies } from "./workspace.js";
+import { pruneCopies, toPosix } from "./workspace.js";
 import { AcpRuntime, agentEnv } from "./acp.js";
 import { watchCompanion } from "./companion.js";
 import { CodexRuntime, coldCodexOptions } from "./codex.js";
@@ -967,7 +967,7 @@ export async function createApp(opts: { store: Store; port: number; token: strin
       const named = await Promise.all(family.map(async ({ id }) => (await store.messages(id)).some(({ role, files, content }) => files?.includes(path) || (role === "assistant" && content.includes(path)))));
       if (!named.includes(true)) throw refused;
     }
-    return { root: dirname(file), inside: basename(file), name: path };
+    return { root: dirname(file), inside: basename(file), name: toPosix(path) };
   }
   const codePath = async (meta: SessionMeta, path: unknown) => (await place(meta, path)).name;
   // Files dropped on the column: the desktop app says which; those outside the folder may be opened from then on.
@@ -1097,7 +1097,7 @@ export async function createApp(opts: { store: Store; port: number; token: strin
     const { now, paths, later } = await plan(versions, from, to);
     if (!choice) return c.json({ paths, later });
     const chosen = choice === "all" ? paths : paths.filter((path) => !later.includes(path));
-    const texts = await Promise.all(chosen.map(async (path) => ({ path: relative(folder, join(versions.root, path)), before: await currentText(versions, path), after: await textIn(versions, to, path) })));
+    const texts = await Promise.all(chosen.map(async (path) => ({ path: toPosix(relative(folder, join(versions.root, path))), before: await currentText(versions, path), after: await textIn(versions, to, path) })));
     const next = await switchTo(versions, to, chosen);
     await keep(versions, message, now, next);
     await folders.setUndone(folder, message, redo ? undefined : { from: now, to: next });
@@ -1294,7 +1294,7 @@ export function watchNotices(runner: Runner, store: Store, send: (id: string, st
   });
 }
 
-if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
+if (process.argv[1] && system.key(fileURLToPath(import.meta.url)) === system.key(process.argv[1])) {
   const port = Number(process.env.RYMOUX_SERVER_PORT || 4317);
   const token = randomBytes(32).toString("hex");
   const root = process.env.RYMOUX_DATA_DIR || system.dataFolder();

@@ -1,5 +1,5 @@
 import { mkdir, realpath, stat, writeFile } from "node:fs/promises";
-import { basename, dirname, extname, isAbsolute, join, relative, resolve, sep } from "node:path";
+import { basename, dirname, extname, isAbsolute, join, posix, relative, resolve, sep } from "node:path";
 import { system } from "../system/index.js";
 import type { Attachment } from "./types.js";
 
@@ -41,7 +41,7 @@ function uploadType(ext: string): typeof types[string] | undefined {
 }
 
 function safeRelative(path: string) {
-  return Boolean(path) && !isAbsolute(path) && !path.includes("\\") && !path.includes("\0") && !path.split("/").includes("..");
+  return Boolean(path) && !isAbsolute(path) && !path.includes("\\") && !path.includes("\0") && !path.split("/").includes("..") && system.plain(path);
 }
 function within(root: string, path: string) {
   const value = relative(root, path);
@@ -100,7 +100,7 @@ export async function saveAttachment(root: string, folder: string, file: File): 
       if ((error as NodeJS.ErrnoException).code === "EEXIST") continue;
       throw error;
     }
-    return { path: join(folder, name), kind: type.image ? "image" : "file", mimeType: type.mime, name: file.name.split(/[/\\]/).at(-1) || name, size: bytes.length };
+    return { path: posix.join(folder, name), kind: type.image ? "image" : "file", mimeType: type.mime, name: file.name.split(/[/\\]/).at(-1) || name, size: bytes.length };
   }
 }
 

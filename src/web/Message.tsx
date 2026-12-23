@@ -10,6 +10,7 @@ import rehypeKatex from "rehype-katex";
 import { harden } from "rehype-harden";
 import { escapeCurrencyDollars, normalizeMathDelimiters } from "@assistant-ui/react-markdown";
 import { api, fileUrl } from "./api.js";
+import { insideFolder, linkTarget, urlPath } from "./paths.js";
 import { Icon } from "./Icon.js";
 import { Musing } from "./Musing.js";
 import { Deliverables } from "./Files.js";
@@ -155,17 +156,18 @@ const Strong = ({ children }: ComponentProps<"strong">) => <strong>{children}</s
 const figureComponents = { img: WorkspaceFigure, a: MessageLink, strong: Strong };
 
 function resolveMessageLinks({ sessionId, cwd, origin }: { sessionId?: string; cwd?: string; origin: string }) {
-  const root = cwd?.replace(/\/+$/, "") ?? "";
+  const root = urlPath(cwd);
   const base = origin + root.split("/").map(encodeURIComponent).join("/") + "/";
   return (tree: Root) => {
     function visit(node: RootContent) {
       if (node.type !== "element" || node.tagName === "pre") return;
+      for (const name of ["href", "src"]) if (typeof node.properties[name] === "string") node.properties[name] = linkTarget(cwd, node.properties[name]);
       // `src/a.py:12` in a reply opens the code column at that line.
       const only = node.tagName === "code" && node.children.length === 1 && node.children[0].type === "text" ? node.children[0].value : "";
       if (sessionId && only && /^[^\s'"`$<>|;&*?=()]+$/.test(only) && codeFile.test(codeLocation(only).path) && !/^(?:[a-z][a-z\d+.-]*:\/\/|~|\.\.)/i.test(only)) {
         const { path, line } = codeLocation(only);
-        const local = path.startsWith(root + "/") && root ? path.slice(root.length + 1) : path.replace(/^\.\//, "");
-        if (!local.startsWith("/")) {
+        const local = insideFolder(cwd, path)?.replace(/^\.\//, "");
+        if (local !== undefined) {
           node.children = [{ type: "element", tagName: "a", properties: { href: origin + fileUrl(sessionId, local) + (line ? "&line=" + line : "") }, children: node.children }];
           return;
         }

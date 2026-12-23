@@ -2,6 +2,7 @@ import { memo, startTransition, useEffect, useMemo, useRef, useState, type React
 import type { CardInput, CardKind } from "../server/knowledge.js";
 import { locate, searchTerms } from "../server/match.js";
 import { ReadingRail } from "./ReadingRail.js";
+import { insideFolder } from "./paths.js";
 import { selectionText } from "./selection.js";
 import { useStable } from "./hooks.js";
 import type { Message as ChatMessage, SessionMeta } from "../server/types.js";
@@ -217,8 +218,7 @@ export const MessageList = memo(function MessageList({ target, visible, sessionI
         // A file the agent cited: open it (inside the working folder by its relative path).
         const cite = target.closest<HTMLElement>(".file-cite")?.dataset.path;
         if (cite && !picking) {
-          const root = meta?.cwd?.replace(/\/+$/, "");
-          open(root && cite.startsWith(root + "/") ? cite.slice(root.length + 1) : cite, { reveal: event.altKey });
+          open(insideFolder(meta?.cwd, cite) ?? cite, { reveal: event.altKey });
           return;
         }
         if (picking || target.closest("a,button") || !window.getSelection()?.isCollapsed) return;

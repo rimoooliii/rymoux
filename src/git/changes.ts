@@ -3,6 +3,7 @@ import { copyFile, lstat, mkdtemp, rm, stat, utimes } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { promisify } from "node:util";
+import { system } from "../system/index.js";
 import { getWorktreeStatus, inspectRepository, parseNumstat, reviewWorktree, type FileDiff } from "./worktree.js";
 
 const run = promisify(execFile);
@@ -11,13 +12,13 @@ type Change = FileDiff & { status: "added" | "modified" | "deleted" | "renamed" 
 
 async function git(cwd: string, args: string[], index?: string) {
   const env = { ...process.env, LC_ALL: "C", ...(index && { GIT_INDEX_FILE: index }) };
-  const { stdout } = await run("git", ["--no-optional-locks", "--literal-pathspecs", ...args], { cwd, shell: false, env });
+  const { stdout } = await run("git", [...system.git, "--no-optional-locks", "--literal-pathspecs", ...args], { cwd, shell: false, env });
   return stdout;
 }
 
 export async function repositoryRoot(cwd?: string) {
   if (!cwd) return;
-  try { return (await git(cwd, ["rev-parse", "--show-toplevel"])).slice(0, -1); }
+  try { return system.fromGit((await git(cwd, ["rev-parse", "--show-toplevel"])).slice(0, -1)); }
   catch (error) {
     const { code, stderr } = error as { code?: string; stderr?: string };
     if (code !== "ENOENT" && !stderr?.includes("not a git repository") && !stderr?.includes("must be run in a work tree")) throw error;

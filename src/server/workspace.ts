@@ -5,16 +5,17 @@ import { execFile } from "node:child_process";
 import { createHash, randomUUID } from "node:crypto";
 import { copyFile, lstat, mkdir, mkdtemp, readFile, readdir, realpath, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { dirname, join, relative, sep } from "node:path";
+import { dirname, isAbsolute, join, relative, sep } from "node:path";
 import { promisify } from "node:util";
 import { repositoryRoot, snapshotTree } from "../git/changes.js";
+import { system } from "../system/index.js";
 
 const run = promisify(execFile);
 
 async function git(cwd: string, args: string[], options: { index?: string; ok?: number[]; env?: Record<string, string> } = {}) {
   const env = { ...process.env, LC_ALL: "C", ...(options.index && { GIT_INDEX_FILE: options.index }), ...options.env };
   try {
-    return (await run("git", ["--no-optional-locks", "--literal-pathspecs", ...args], { cwd, shell: false, env, maxBuffer: 256 * 1024 * 1024 })).stdout;
+    return (await run("git", [...system.git, "--no-optional-locks", "--literal-pathspecs", ...args], { cwd, shell: false, env, maxBuffer: 256 * 1024 * 1024 })).stdout;
   } catch (error) {
     const failure = error as { code?: number; stdout?: string };
     if (typeof failure.code === "number" && options.ok?.includes(failure.code)) return failure.stdout ?? "";
@@ -182,7 +183,7 @@ export async function diffSince(snapshot: Snapshot, paths: string[], after?: str
     }
     await mkdir(join(scratch, "a"), { recursive: true });
     await mkdir(join(scratch, "b"), { recursive: true });
-    const compare = async (from: string, to: string, extra: string[]) => git(scratch, ["diff", "--no-index", "--no-renames", "--no-color", "--no-ext-diff", "--binary", ...extra, from, to], { ok: [1] });
+    const compare = async (from: string, to: string, extra: string[]) => git(scratch, [...system.gitExact, "diff", "--no-index", "--no-renames", "--no-color", "--no-ext-diff", "--binary", ...extra, from, to], { ok: [1] });
     // Headers read "a/a/x", "b/b/x" (or "a/b/x" for a new file): drop the side folder so they name "a/x" and "b/x".
     const rename = (text: string) => text.split("\n").map((line) => /^(diff --git |--- |\+\+\+ )/.test(line)
       ? line.replace(/(^diff --git |^--- |^\+\+\+ | )([ab])\/[ab]\//g, "$1$2/") : line).join("\n");
@@ -219,14 +220,16 @@ export async function overlayTree(root: string, base: string, sources: { tree: s
 
 /** Whether `path` (relative to the working folder) lies inside one of `scope`'s files or folders. */
 export function within(path: string, scope: string[]) {
-  return scope.some((item) => item === "" || item === "." || path === item || path.startsWith(item + "/"));
+  const key = system.key(path);
+  return scope.some((item) => item === "" || item === "." || key === system.key(item) || key.startsWith(system.key(item) + "/"));
 }
 /** "./src/", "src" and "/abs/folder/src" (inside `folder`) all become "src". Outside the folder: undefined.
  * `folder` may be several spellings of one folder (its real path and the symlinked path an agent was given). */
 export function normalizePath(folder: string | string[], path: string) {
   for (const root of Array.isArray(folder) ? folder : [folder]) {
-    const relativePath = toPosix(relative(root, path.startsWith("/") ? path : join(root, path)));
-    if (!relativePath.startsWith("..")) return relativePath.replace(/\/+$/, "");
+    const inside = toPosix(relative(root, isAbsolute(path) ? path : join(root, path)));
+    // On another drive the way there is an absolute path again.
+    if (!inside.startsWith("..") && !isAbsolute(inside)) return system.plain(inside) ? system.trueName(root, inside.replace(/\/+$/, "")) : undefined;
   }
   return undefined;
 }

@@ -7,7 +7,7 @@
 import { system } from "../system/index.js";
 import { appendFile, copyFile, mkdir, readFile, readdir, realpath, rename, rm, stat, writeFile } from "node:fs/promises";
 import { existsSync } from "node:fs";
-import { join, resolve, sep } from "node:path";
+import { isAbsolute, join, resolve, sep } from "node:path";
 import { report as compressReport, summarize } from "./compress.js";
 import { workerContinue, workerFollowUp, workerPreamble, delegateGuidance } from "./delegateText.js";
 import { Locks } from "./locks.js";
@@ -736,7 +736,7 @@ export class Delegations implements TurnHooks {
     });
     const same = (argv: string[]) => squash(argv.join(" ")) === squash(command) || (/^(?:ba|z)?sh$/.test(argv[0] ?? "") && argv[1] === "-c" && squash(argv[2] ?? "") === squash(command));
     const reused = runs.filter((run) => run.owner && owners.has(run.owner) && same(run.argv) && Date.parse(run.started) >= lastChange
-      && (run.cwd === folder || run.cwd.startsWith(folder + sep))).at(-1);
+      && (system.key(run.cwd) === system.key(folder) || system.key(run.cwd).startsWith(system.key(folder + sep)))).at(-1);
     if (!reused) return { command, passed: null, source: "unchecked", summary: "worker 最后一次改文件之后没有用 rx 跑过这条命令，未检查" };
     // The exit code and the log are rx's record, never the worker's own account.
     const log = await readFile(reused.log, "utf8").catch(() => "");
@@ -911,13 +911,13 @@ export class Delegations implements TurnHooks {
   }
   // ---------- TurnHooks ----------
   lockedBy(folder: string, paths: string[], sessionId: string) {
-    const relativePaths = paths.map((path) => path.startsWith("/") ? normalizePath(folder, path) : path).filter((path): path is string => path !== undefined);
+    const relativePaths = paths.map((path) => isAbsolute(path) ? normalizePath(folder, path) : path).filter((path): path is string => path !== undefined);
     const holder = relativePaths.length ? this.locks.holder(folder, relativePaths) : undefined;
     return holder && holder.worker !== sessionId ? holder.label : undefined;
   }
   touched(folder: string, paths: string[], sessionId: string) {
     for (const path of paths) {
-      const relativePath = path.startsWith("/") ? normalizePath(folder, path) : path;
+      const relativePath = isAbsolute(path) ? normalizePath(folder, path) : path;
       const holder = relativePath !== undefined ? this.locks.holder(folder, [relativePath]) : undefined;
       if (!holder || holder.worker === sessionId) continue;
       const item = this.states.get(holder.parent)?.items.find((entry) => itemKey(entry) === holder.item);

@@ -4,13 +4,14 @@ import { Icon } from "./Icon.js";
 import { RunMark, type RunState } from "./RunMark.js";
 import { ContextMenu, MenuItem, MenuLabel, MenuSeparator } from "./ui.js";
 import { api } from "./api.js";
+import { nameOf } from "./paths.js";
 import { say, titled } from "../i18n/index.js";
 
 export type SidebarProject = ProjectDisplay & { path: string };
 export function collectProjects(sessions: SessionSummary[], metadata: Record<string, ProjectDisplay>): SidebarProject[] {
   const paths = new Set([...Object.keys(metadata), ...sessions.filter(({ empty }) => !empty).map(({ projectPath }) => projectPath).filter((path): path is string => Boolean(path))]);
   return [...paths].map((path) => ({ path, ...metadata[path] ?? {
-    name: path.split("/").filter(Boolean).at(-1) ?? "/", order: Number.MAX_SAFE_INTEGER, collapsed: false,
+    name: nameOf(path), order: Number.MAX_SAFE_INTEGER, collapsed: false,
   } })).sort((a, b) => Number(Boolean(b.pinned)) - Number(Boolean(a.pinned)) || a.order - b.order || a.name.localeCompare(b.name));
 }
 

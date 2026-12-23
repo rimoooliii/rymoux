@@ -6,7 +6,8 @@ import { createHash } from "node:crypto";
 import { existsSync } from "node:fs";
 import { mkdir, readFile, realpath, rm, writeFile } from "node:fs/promises";
 import { homedir } from "node:os";
-import { join } from "node:path";
+import { join, sep } from "node:path";
+import { system } from "../system/index.js";
 import { repositoryRoot, snapshotTree } from "../git/changes.js";
 import { walk } from "./workspace.js";
 
@@ -19,7 +20,7 @@ const refs = "refs/rymoux-turns/";
 function git(store: VersionStore, args: string[], input?: string) {
   const env = { ...process.env, LC_ALL: "C", ...(store.gitDir && { GIT_DIR: store.gitDir, GIT_WORK_TREE: store.root }) };
   return new Promise<string>((resolve, reject) => {
-    const child = execFile("git", ["--literal-pathspecs", ...args], { cwd: store.root, shell: false, env, maxBuffer: 256 * 1024 * 1024 },
+    const child = execFile("git", [...system.git, "--literal-pathspecs", ...args], { cwd: store.root, shell: false, env, maxBuffer: 256 * 1024 * 1024 },
       (error, stdout) => error ? reject(error) : resolve(stdout));
     // Git may end before it reads its input; its exit status says what went wrong, not the broken pipe.
     child.stdin?.on("error", () => {});
@@ -49,7 +50,7 @@ export async function folderStore(cwd: string, data: string): Promise<VersionSto
  * (the store would keep copies of itself). Files over 8 MB are left out. */
 export async function snapshot(store: VersionStore): Promise<string | undefined> {
   if (!store.gitDir) return snapshotTree(store.root);
-  if (store.root === homedir() || store.gitDir.startsWith(store.root + "/")) return undefined;
+  if (system.key(store.root) === system.key(homedir()) || system.key(store.gitDir).startsWith(system.key(store.root + sep))) return undefined;
   return inTurn(store, async () => {
     const paths: string[] = [];
     let count = 0;

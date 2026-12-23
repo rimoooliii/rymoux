@@ -2,11 +2,12 @@ import { execFile } from "node:child_process";
 import { lstat, realpath } from "node:fs/promises";
 import { basename, dirname, isAbsolute, join, resolve, sep } from "node:path";
 import { promisify } from "node:util";
+import { system } from "../system/index.js";
 
 const run = promisify(execFile);
 
 async function git(cwd: string, ...args: string[]) {
-  const { stdout } = await run("git", ["--no-optional-locks", ...args], { cwd, shell: false });
+  const { stdout } = await run("git", [...system.git, "--no-optional-locks", ...args], { cwd, shell: false });
   return stdout;
 }
 
@@ -43,7 +44,7 @@ async function listWorktrees(cwd: string): Promise<Worktree[]> {
     }
     const head = fields.get("HEAD");
     return {
-      path: fields.get("worktree")!, main: index === 0, bare: fields.has("bare"),
+      path: system.fromGit(fields.get("worktree")!), main: index === 0, bare: fields.has("bare"),
       head: head && !/^0+$/.test(head) ? head : null,
       branch: fields.get("branch")?.replace(/^refs\/heads\//, "") ?? null,
       detached: fields.has("detached"),
@@ -56,8 +57,8 @@ async function listWorktrees(cwd: string): Promise<Worktree[]> {
 /** Read from any subdirectory. All linked checkouts share commonDir, each has its own root. */
 export async function inspectRepository(cwd: string) {
   const [commonDir, root, worktrees] = await Promise.all([
-    revParse(cwd, "--path-format=absolute", "--git-common-dir"),
-    revParse(cwd, "--show-toplevel"),
+    revParse(cwd, "--path-format=absolute", "--git-common-dir").then(system.fromGit),
+    revParse(cwd, "--show-toplevel").then(system.fromGit),
     listWorktrees(cwd),
   ]);
   return { commonDir, root, worktrees };
@@ -147,7 +148,7 @@ export async function createWorktree(cwd: string, source: WorktreeSource) {
   const baseCommit = await commit(cwd, "existingBranch" in source ? "refs/heads/" + branch : source.base);
   if ("existingBranch" in source) await git(cwd, "worktree", "add", "--", path, branch);
   else await git(cwd, "worktree", "add", "-b", branch, "--", path, baseCommit);
-  const [root, updated] = await Promise.all([revParse(path, "--show-toplevel"), listWorktrees(cwd)]);
+  const [root, updated] = await Promise.all([revParse(path, "--show-toplevel").then(system.fromGit), listWorktrees(cwd)]);
   const worktree = updated.find((entry) => entry.path === root);
   if (!worktree) throw new Error("Git 创建后未列出目标工作树，请重新检查仓库");
   return { worktree, baseCommit };

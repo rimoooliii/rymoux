@@ -10,6 +10,7 @@ import { existsSync } from "node:fs";
 import { promisify } from "node:util";
 import { codeFile } from "./codeFiles.js";
 import { atomicJson, readJson } from "./store.js";
+import { system } from "../system/index.js";
 import type { UserEdit } from "./types.js";
 
 /** One stretch of hand edits of one file. While it is open both texts are kept; once a conversation has heard of it, the patch. */
@@ -32,7 +33,7 @@ export async function textPatch(before: string, after: string) {
   try {
     await writeFile(join(folder, "a"), before);
     await writeFile(join(folder, "b"), after);
-    const output = await promisify(execFile)("git", ["diff", "--no-index", "--no-color", "--no-ext-diff", "-U2", "a", "b"], { cwd: folder, shell: false, maxBuffer: 64 * 1024 * 1024 })
+    const output = await promisify(execFile)("git", [...system.git, ...system.gitExact, "diff", "--no-index", "--no-color", "--no-ext-diff", "-U2", "a", "b"], { cwd: folder, shell: false, maxBuffer: 64 * 1024 * 1024 })
       .then(({ stdout }) => stdout, (error: { code?: number; stdout?: string }) => { if (error.code !== 1) throw error; return error.stdout ?? ""; });
     return output.slice(Math.max(0, output.indexOf("@@")));
   } finally { await rm(folder, { recursive: true, force: true }); }

@@ -5,6 +5,7 @@ import type { Readable } from "node:stream";
 import { codeFile } from "./codeFiles.js";
 import { agentEnv } from "./acp.js";
 import type { Message } from "./types.js";
+import { sep } from "node:path";
 import { walk } from "./workspace.js";
 import { system } from "../system/index.js";
 
@@ -14,8 +15,8 @@ export type RunLine = { out: string } | { exit: number | null; stopped: boolean;
 export function plainCommand(command: string, root: string) {
   let line = system.unwrap(command.trim());
   const cd = /^cd (['"]?)([^'"]+?)\1 *&& *([\s\S]+)$/.exec(line);
-  if (cd && cd[2].replace(/\/+$/, "") === root) line = cd[3];
-  return line.replace(/^(?:\S*\/)?rx +/, "").replaceAll(root + "/", "").trim();
+  if (cd && system.key(cd[2].replace(/[\\/]+$/, "")) === system.key(root)) line = cd[3];
+  return line.replace(/^(?:\S*\/)?rx +/, "").replaceAll(root + sep, "").trim();
 }
 /** The latest command an agent of this conversation ran successfully on the file, else the usual one for its kind. */
 export function suggestCommand(messages: Message[], root: string, path: string) {
@@ -23,7 +24,7 @@ export function suggestCommand(messages: Message[], root: string, path: string) 
   for (const { tools } of messages.toReversed()) for (const { command, status } of tools?.toReversed() ?? []) {
     if (!command || status !== "completed") continue;
     const line = plainCommand(command, root);
-    if (!line.includes("\n") && line.split(/[\s'"=]/).some((word) => word === path || word === name || word.endsWith("/" + name)) && !/^(?:cat|sed|head|tail|less|grep|rg|ls|wc|git|diff|chmod|touch|rm|mv|cp)\b/.test(line)) return line;
+    if (!line.includes("\n") && line.replaceAll(sep, "/").split(/[\s'"=]/).some((word) => word === path || word === name || word.endsWith("/" + name)) && !/^(?:cat|sed|head|tail|less|grep|rg|ls|wc|git|diff|chmod|touch|rm|mv|cp)\b/.test(line)) return line;
   }
   const extension = (/\.(\w+)$/.exec(name)?.[1] ?? "").toLowerCase();
   const runner = extension === "py" ? system.python(root) : system.runners[extension];

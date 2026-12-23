@@ -1,4 +1,5 @@
 import { loadDraft, saveDraft } from "./drafts.js";
+import { insideFolder } from "./paths.js";
 import { useEffect, useMemo, useRef, useState, type DragEvent as ReactDragEvent, type ReactNode } from "react";
 import katex from "katex";
 import type { Attachment, Role, SessionMeta, SessionSummary } from "../server/types.js";
@@ -512,7 +513,7 @@ export function SessionPane({ sessionId, status, roles, refreshStatus, refreshSe
 
   // A file opens in the code column when that can show it, else with its own app.
   const open = useStable<Parameters<OpenFile>, void>((name, how = {}) => {
-    const root = cwd.replace(/\/+$/, ""), local = name && root && name.startsWith(root + "/") ? name.slice(root.length + 1) : name;
+    const local = name && (insideFolder(cwd, name) ?? name);
     if (local && openCode && !how.reveal && !how.system && !how.app && !opaqueFile.test(local)) return openCode(local, how.line);
     if (sessionId) void api(path + "/open", "POST", { path: name, reveal: how.reveal, app: how.app }).catch(report);
   });

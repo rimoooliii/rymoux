@@ -120,6 +120,7 @@ export const mac: System = {
   terminal: () => ({ file: process.env.SHELL ?? "/bin/zsh", args: ["-l"], env: { SHELL_SESSIONS_DISABLE: "1" } }),
 
   key: (path) => path,
+  plain: () => true,
   trueName: (_root, inside) => inside,
   fromGit: (path) => path,
   git: [],

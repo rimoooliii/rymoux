@@ -6,9 +6,10 @@ import { fromMarkdown } from "mdast-util-from-markdown";
 import type { RootContent } from "mdast";
 import { FileError, resolveWithin } from "./files.js";
 import { link, lstat, mkdir, readdir, realpath, rename, rm, stat, writeFile } from "node:fs/promises";
-import { isAbsolute, join, relative, resolve } from "node:path";
+import { isAbsolute, join, relative, resolve, sep } from "node:path";
 import { promisify } from "node:util";
 import type { Message, SessionMeta } from "./types.js";
+import { toPosix } from "./workspace.js";
 
 const git = promisify(execFile);
 const transcriptRoot = (meta: SessionMeta) => meta.worktree && !meta.worktree.removed ? meta.worktree.repoRoot : meta.cwd;
@@ -57,7 +58,7 @@ export async function figureSnapshot(root: string) {
         if (entry.name.startsWith(".")) continue;
         const file = join(folder, entry.name);
         if (entry.isDirectory()) await walk(file);
-        else if (entry.isFile() && isFigure(file)) snapshot.set(relative(root, file), (await stat(file)).mtimeMs);
+        else if (entry.isFile() && isFigure(file)) snapshot.set(toPosix(relative(root, file)), (await stat(file)).mtimeMs);
       }
     } catch (error) { if (!unavailable(error)) throw error; }
   }
@@ -66,7 +67,7 @@ export async function figureSnapshot(root: string) {
 }
 
 function workspacePath(root: string, path: string) {
-  const pathFromRoot = relative(root, resolve(root, path));
+  const pathFromRoot = toPosix(relative(root, resolve(root, path)));
   return pathFromRoot && !pathFromRoot.startsWith("../") && pathFromRoot !== ".." && !isAbsolute(pathFromRoot) ? pathFromRoot : undefined;
 }
 
@@ -90,9 +91,9 @@ export async function fileSnapshot(root: string, limit = 30_000) {
       if (entry.name.startsWith(".") || skippedFolders.has(entry.name)) continue;
       const file = join(folder, entry.name);
       if (entry.isDirectory()) await walk(file, depth + 1);
-      else if (entry.isFile() && (binaryDocuments.test(entry.name) || textDocuments.test(entry.name) || isCode(relative(root, file)))) {
+      else if (entry.isFile() && (binaryDocuments.test(entry.name) || textDocuments.test(entry.name) || isCode(toPosix(relative(root, file))))) {
         const info = await stat(file).catch(() => undefined);
-        if (info) snapshot.set(relative(root, file), info.mtimeMs);
+        if (info) snapshot.set(toPosix(relative(root, file)), info.mtimeMs);
       }
     }
   }
@@ -117,9 +118,9 @@ export async function writtenElsewhere(root: string, written: Iterable<string>, 
   for (const path of written) {
     if (!isAbsolute(path) || !(binaryDocuments.test(path) || textDocuments.test(path))) continue;
     const absolute = await realpath(path).catch(() => undefined);
-    if (!absolute || absolute === real || absolute.startsWith(real + "/") || found.includes(absolute)) continue;
+    if (!absolute || absolute === real || absolute.startsWith(real + sep) || found.includes(toPosix(absolute))) continue;
     const info = await stat(absolute).catch(() => undefined);
-    if (info?.isFile() && info.mtimeMs >= startedAt - 1000) found.push(absolute);
+    if (info?.isFile() && info.mtimeMs >= startedAt - 1000) found.push(toPosix(absolute));
   }
   return found.slice(0, 8);
 }
@@ -156,7 +157,7 @@ export function referencedPaths(root: string, text: string) {
   for (const node of fromMarkdown(text).children) read(node);
   for (const ref of refs) { const url = definitions.get(ref); if (url) urls.push(url); }
   for (const url of urls) {
-    if (/^(?:[\w+.-]+:|\/\/)/.test(url)) continue;
+    if (/^(?:[\w+.-]+:|\/\/)/.test(url) && !/^[A-Za-z]:[\\/]/.test(url)) continue;
     try {
       const path = workspacePath(root, decodeURIComponent(url.split(/[?#]/, 1)[0]));
       if (path) paths.add(path);

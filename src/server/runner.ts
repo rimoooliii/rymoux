@@ -4,6 +4,7 @@ import { keep, snapshot as versionOf, versionStore, type VersionStore } from "./
 import { codeFile, resultFile } from "./codeFiles.js";
 import { EventEmitter } from "node:events";
 import { realpath } from "node:fs/promises";
+import { isAbsolute } from "node:path";
 import { createHash, randomUUID } from "node:crypto";
 import { fileSnapshot, writtenElsewhere, figureSnapshot, gitOverview, involvedPaths, transcriptPath, turnFigures, turnFiles, writeTranscript } from "./conversation.js";
 import { buildHandoff, editsNote, nativeHistory, reportLabel, requestBlock, sinceLast } from "./handoff.js";
@@ -738,7 +739,7 @@ export class Runner {
         const workdir = meta.cwd || this.store.sessionDir(meta.id);
         const files = filesBefore ? [...await turnFiles(workdir, filesBefore, figures, active.text).catch(() => []),
           ...await writtenElsewhere(workdir, active.written, active.startedAt).catch(() => [])].slice(0, 30) : [];
-        if (meta.cwd && active.cwd) await this.made?.(active.cwd, [...files, ...figures].filter((path) => !path.startsWith("/") && resultFile.test(path)),
+        if (meta.cwd && active.cwd) await this.made?.(active.cwd, [...files, ...figures].filter((path) => !isAbsolute(path) && resultFile.test(path)),
           (path) => !filesBefore?.has(path) && !figuresBefore?.has(path), files.some((path) => codeFile.test(path)));
         const reply = record("assistant", active.text, {
           runtimeId: config.id, roleName, model, status, error, sentContext, session, usage: active.usage, tools: active.tools.length ? active.tools : undefined,
