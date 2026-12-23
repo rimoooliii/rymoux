@@ -3,6 +3,13 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
+# Only a finished version: a tag v1.2.3 (no candidate), with nothing changed since.
+tag=$(git describe --exact-match --tags --match 'v*' --exclude '*-*' HEAD 2>/dev/null || true)
+if [[ -z "$tag" || -n $(git status --porcelain) ]]; then
+    printf '只从正式标签安装：先运行 git checkout v<版本号>，并确认没有未提交的改动。\n' >&2
+    exit 1
+fi
+
 target=/Applications/rymoux.app
 [[ -d /Applications/Rymoux.app && ! -d "$target" ]] && target=/Applications/Rymoux.app
 

@@ -1,7 +1,7 @@
 // Part of npm run check: every Chinese text that the user can see has its English.
 //   src/web      Chinese goes through say, sayWith or a table of Labels (the compiler then asks for the English).
 //   src/server, src/git, src/system   a text (with its gaps) is in src/i18n/fromServer.ts, or is listed below as written for the models.
-//   desktop/macos  say("中文", "English") side by side.
+//   desktop/macos, desktop/windows  say("中文", "English") side by side.
 // It reads the syntax, so nobody has to remember the rule.
 import { readdirSync, readFileSync } from "node:fs";
 import ts from "typescript";
@@ -81,8 +81,8 @@ for (const file of [...list("src/web"), ...list("src/server"), ...list("src/git"
   };
   visit(source);
 }
-// Swift: say("中文", "English"), or a sentence for the page, which finds its English there. SVGPrint is a command of its own.
-for (const file of list("desktop/macos").filter((name) => name.endsWith(".swift") && !name.endsWith("SVGPrint.swift"))) {
+// Swift and Rust: say("中文", "English"), or a sentence for the page, which finds its English there. SVGPrint is a command of its own.
+for (const file of [...list("desktop/macos"), ...list("desktop/windows/src")].filter((name) => /\.(?:swift|rs)$/.test(name) && !name.endsWith("SVGPrint.swift"))) {
   const code = readFileSync(file, "utf8").replace(/^\s*\/\/.*$/gm, "").replace(/\bsay\(\s*(?:"""[\s\S]*?"""|"(?:[^"\\]|\\.)*")/g, "say(").replace(/^.*\]\[title\] \?\? title$/gm, "");
   code.split("\n").forEach((line, index) => {
     if (!han.test(line)) return;

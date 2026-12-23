@@ -321,6 +321,7 @@ export const fromServer: Record<string, string | readonly [one: string, other: s
   "LaTeX 缺少宏包 {name}": "LaTeX is missing the package {name}",
   "XeLaTeX 无法加载所需字体": "XeLaTeX could not load a font it needs",
   "Pandoc 转换失败": "Pandoc could not convert it",
+  "无法访问 Windows 凭据管理器（{status}）。": "The Windows Credential Manager could not be reached ({status}).",
   // Windows：命令审查与安装提示
   "看不懂的命令不放行：{what}": "Not a command Rymoux recognises, so it was refused: {what}",
   "命令里有看起来像引号、横线或空格的特殊字符，不放行": "The command has characters that only look like quotes, dashes or spaces, so it was refused",

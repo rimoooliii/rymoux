@@ -9,7 +9,7 @@ use tauri::{
 };
 
 pub const LABEL: &str = "mya";
-const SIZES: [(&str, &str, &str, f64); 3] = [("mya-286", "小", "Small", 286.0), ("mya-396", "中", "Medium", 396.0), ("mya-528", "大", "Large", 528.0)];
+const SIZES: [(&str, f64); 3] = [("mya-286", 286.0), ("mya-396", 396.0), ("mya-528", 528.0)];
 
 #[derive(Default)]
 pub struct Activity {
@@ -112,9 +112,10 @@ pub fn options(app: &AppHandle) -> tauri::Result<Submenu<Wry>> {
 fn sizes(app: &AppHandle) -> tauri::Result<Vec<Box<dyn IsMenuItem<Wry>>>> {
     let values = app.state::<State>().settings.get();
     let mut items: Vec<Box<dyn IsMenuItem<Wry>>> = Vec::new();
-    for (id, chinese, english, height) in SIZES { items.push(Box::new(CheckMenuItem::with_id(app, id, say(chinese, english), values.mya_visible, (values.mya_height - height).abs() < 1.0, None::<&str>)?)); }
-    for (id, chinese, english) in [("mya-larger", "放大", "Larger"), ("mya-smaller", "缩小", "Smaller"), ("mya-corner", "移回右下角", "Back to the lower right")] {
-        items.push(Box::new(MenuItem::with_id(app, id, say(chinese, english), values.mya_visible, None::<&str>)?));
+    let names = [say("小", "Small"), say("中", "Medium"), say("大", "Large")];
+    for ((id, height), name) in SIZES.into_iter().zip(names) { items.push(Box::new(CheckMenuItem::with_id(app, id, name, values.mya_visible, (values.mya_height - height).abs() < 1.0, None::<&str>)?)); }
+    for (id, name) in [("mya-larger", say("放大", "Larger")), ("mya-smaller", say("缩小", "Smaller")), ("mya-corner", say("移回右下角", "Back to the lower right"))] {
+        items.push(Box::new(MenuItem::with_id(app, id, name, values.mya_visible, None::<&str>)?));
     }
     Ok(items)
 }
@@ -128,7 +129,7 @@ pub fn menu_event(app: &AppHandle, id: &str) -> bool {
         "mya-larger" => { let _ = scale_to(app, state.settings.get().mya_height * 1.15); }
         "mya-smaller" => { let _ = scale_to(app, state.settings.get().mya_height / 1.15); }
         "mya-corner" => { if let Some(mya) = window(app) { let _ = to_corner(&mya); remember(app); } }
-        _ => match SIZES.iter().find(|size| size.0 == id) { Some(size) => { let _ = scale_to(app, size.3); } None => return false },
+        _ => match SIZES.iter().find(|size| size.0 == id) { Some(size) => { let _ = scale_to(app, size.1); } None => return false },
     }
     apply(app);
     crate::changed(app);

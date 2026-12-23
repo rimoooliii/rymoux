@@ -1028,3 +1028,24 @@ ACP 的 `tool_call` / `tool_call_update` 只用于显示，压缩它们不省 to
 - **给模型的提示词**不翻译，逐字不变。只给新会话加一句：“语言：回复、会话标题和折叠标题都使用用户消息的语言。”是否加记在 SessionMeta.replyRules.language，第一轮时定下，已有会话不变。不含汉字的消息，兜底会话名可以到 40 个字符，在词的边界截断，不加中文前缀。
 - **不翻译**用户的内容：会话名、项目名、规范、收藏、自己起的角色和档次。内置的角色“通用”、档次“主力”“经济”没改过名时按语言显示，存储和发给模型的仍是中文。收藏卡片文件和 AGENTS.md 里的“## 约定”标题是文件格式，保持中文。
 - **英文用词**（全局统一，句首字母大写，不用感叹号，拼写用英式）：New conversation；Search conversations；Collection / Add to collection；Guidelines；Conventions；Roles；Second opinion；Independent review；Aside / Ask aside；Delegate；Tier；Principal；Associate；Changes；Undo turn；Resume；Working folder；Handover。问候语 Good morning / Good afternoon / Good evening / The small hours；输入框 Where shall we begin?；加载用语见 `src/web/Musing.tsx`。
+
+## 33. Windows 版与系统层（WIN1，0.6.0，2026-12-23，由执行者按用户指令写入）
+> 取代第 12 节第 7 条里“打开用固定命令”的写法（改由系统层决定，仍用 `execFile`、不经 shell）；第 12 节“明确不做：命令字符串分析”在 §23 已改，本节给出 Windows 上的做法。其余规则不变，Mac 版行为不变。
+
+**结构。** 一个仓库，界面和服务端共用。`src/system/types.ts` 是系统层的接口，`mac.ts`、`windows.ts` 各一份完整实现，启动时只加载本系统的一份；页面一侧是 `page.ts`（按键、用词）和 `page.css`（窗口按钮的位置、Windows 字体）。共用代码不判断系统，`scripts/check-system.ts` 检查。外壳各一份：Mac 仍是 Swift，Windows 是 Tauri 2（`desktop/windows`），两者与服务端的约定相同：环境变量 `RYMOUX_*`，标准输出里的地址、`companion`、`notice`、`deepseek-key-updated` 几种行，标准输入传密钥、关闭即退出；对页面提供同一组接口（`src/web/desktop.ts`）。
+
+**路径。** 会话里的文件一律是相对工作目录、用 `/` 的路径；绝对路径按系统的写法。代理给的路径不论斜杠方向、大小写、盘符写法，都先归到磁盘上的真实写法再比较（写入范围、锁、冲突检测都靠它）。设备名（`NUL`）、数据流（`a.txt:b`）、结尾的点和空格不算工作目录里的文件。
+
+**启动和结束程序。** 从不经过 shell。npm 装的命令在 Windows 上是 `.cmd`，从中找出真正的脚本或程序直接启动；找不到就当没装。工作目录里的同名文件不会被当成程序。结束 agent 时用系统的 `taskkill` 连同子进程一起结束；外壳把自己启动的一切放进一个作业对象，外壳退出或崩溃时由系统全部结束。为用户打开的软件不在其中。Windows 不让删除有程序停在里面的文件夹，所以移除工作树、移走项目文件夹之前，先让空闲的 agent 和终端离开。
+
+**换行符。** 差异按仓库自己的设置比较，只改换行符不算改动。撤回时，原本是 LF 的文件按字节写回，不受 Git 自动转换影响；Rymoux 自己的版本库从不转换。改 AGENTS.md 时保留原来的换行符。
+
+**命令审查（Windows）。** 与 Mac 相反：只放行明确认识的命令，其余一律拒绝。一行命令不说明是给 PowerShell、cmd 还是 Git Bash 的，三者对引号、转义和特殊符号的解释不同，所以只接受在三者里意思都一样的写法：普通的词和简单引号，用 `;`、`&&`、`||`、`|`、换行连接。变量、括号、反引号、`%`、`^`、重定向、看起来像引号或横线的字符都拒绝。`powershell -Command`、`cmd /c`、`bash -c`、`rx` 看里面的内容；`-EncodedCommand`、`iex`、`Start-Process`、下载和安装类命令、别名一律拒绝。白名单包括只读的 PowerShell 命令和常见的只读工具、只读的 Git、项目自己的检查命令（`npm test`、`npm run test|check|lint|build`、`node --test`、`python -m pytest`、cargo、go、dotnet、LaTeX 编译），逐个限制能写文件或能执行别的程序的选项。worker 会被告知可以用什么。
+
+**没有沙盒的运行时。** 原生 Windows 上 Claude Code 没有沙盒，“运行时”和“下派”两处如实说明；它那一档的 worker 默认只读，用户可以自己打开写入，之后换到这类运行时也会先关掉写入。
+
+**Windows 外壳。** 窗口没有系统标题栏，右上角是自己画的三个按钮，最右边一栏的标题栏让出位置，对话框打开时按钮仍在最上面。Mac 菜单里的功能放在托盘菜单和快捷键里。Mya 是另一个透明、置顶、不抢焦点的窗口，图和动作与 Mac 共用 `companion/`。通知、链接、单实例、选择文件夹、拖入文件与 Mac 一致；下载直接存到“下载”。正文用思源宋体（官方可变字重版，SIL 许可），构建时按提交号和校验值下载，不进仓库；不带苹果的字体。
+
+**安装包。** 只有 x64，内置 Node，不带任何一家的 CLI。程序装在 `%LOCALAPPDATA%\Programs\Rymoux`（不用 Tauri 默认的 `%LOCALAPPDATA%\Rymoux`，那是数据文件夹），只为当前用户安装，不要求管理员权限，没有代码签名。打包后扫描隐私。
+
+**自动测试。** PR 上两个系统都跑 check、test、build；打标签时再打安装包，并在云主机上安装、用假 agent 对话、关闭、模拟崩溃、卸载（`tests/windows-app.ts`）。`tests/look-webkit.ts` 逐像素比较两个版本在 Mac 上的关键界面。
