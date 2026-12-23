@@ -1,7 +1,8 @@
 // Files the code column shows as what they are rather than as text: tables, PDFs and web pages.
 import { csvParseRows, tsvParseRows } from "d3-dsv";
-import { useEffect, useMemo, useState } from "react";
+import { lazy, Suspense, useEffect, useMemo, useState } from "react";
 import { api, fileUrl } from "./api.js";
+import { pageSystem } from "../system/page.js";
 import { say } from "../i18n/index.js";
 
 export const isTable = (path: string) => /\.(?:csv|tsv)$/i.test(path);
@@ -22,8 +23,12 @@ export function TablePreview({ path, text }: { path: string; text: string }) {
   </table>{shown < body.length && <button type="button" className="table-more" onClick={() => setShown(shown + 2000)}>{say("还有 {count} 行", { count: body.length - shown })}</button>}</div>;
 }
 
+const Reader = lazy(() => import("./PdfReader.js"));
+
 export const PdfPreview = ({ session, path, version }: { session: string; path: string; version: string | number }) =>
-  <iframe key={version} className="code-frame" title={path} src={fileUrl(session, path) + "&inline=1&v=" + version} />;
+  pageSystem.pdfReader ? <Suspense fallback={<p className="code-empty">{say("正在读取…")}</p>}>
+    <Reader key={path + ":" + version} src={fileUrl(session, path) + "&v=" + version} />
+  </Suspense> : <iframe key={version} className="code-frame" title={path} src={fileUrl(session, path) + "&inline=1&v=" + version} />;
 
 /** A page of the working folder, in a sandbox of its own (see /preview on the server). */
 export function PagePreview({ session, path, version }: { session: string; path: string; version: string }) {

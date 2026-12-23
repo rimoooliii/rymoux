@@ -2,7 +2,11 @@
 // interface. Texts are written once, in the Mac's words; Windows puts its own words in.
 type Key = Pick<KeyboardEvent, "key" | "metaKey" | "ctrlKey" | "shiftKey" | "altKey">;
 export interface PageSystem {
-  nebula: { interval: number; seconds: number; pixels: number };
+  nebulaScale(dpr: number): number;
+  skyShortcut(event: Key): boolean;
+  markdownPreview: boolean;
+  pdfReader: boolean;
+  fitCompactSvg: boolean;
   /** `main`: the key of most shortcuts alone (⌘ on the Mac); `control`: Ctrl alone. */
   modifiers(event: Key): { main: boolean; control: boolean };
   /** A text of the interface in this system's words, its shortcuts in this system's keys. */
@@ -12,7 +16,9 @@ export interface PageSystem {
 }
 
 export const macPage: PageSystem = {
-  nebula: { interval: 32, seconds: Infinity, pixels: Infinity },
+  nebulaScale: dpr => Math.min(dpr, 1.5),
+  skyShortcut: () => false,
+  markdownPreview: false, pdfReader: false, fitCompactSvg: false,
   modifiers: ({ metaKey, ctrlKey }) => ({ main: metaKey && !ctrlKey, control: ctrlKey && !metaKey }),
   words: (text) => text,
   terminalLeaves: () => false,
@@ -24,7 +30,9 @@ const terms: [RegExp, string][] = [
   [/macOS keychain/g, "Windows Credential Manager"], [/\b[Kk]eychain\b/g, "Credential Manager"], [/\bFinder\b/g, "File Explorer"], [/\bTrash\b/g, "Recycle Bin"], [/\bRymoux for Mac\b/g, "Rymoux for Windows"], [/\bthis Mac\b/g, "this computer"],
 ];
 export const windowsPage: PageSystem = {
-  nebula: { interval: 50, seconds: 8, pixels: 1_200_000 },
+  nebulaScale: dpr => dpr,
+  skyShortcut: ({ key, ctrlKey, altKey, shiftKey, metaKey }) => key === "F9" && ctrlKey && altKey && shiftKey && !metaKey,
+  markdownPreview: true, pdfReader: true, fitCompactSvg: true,
   modifiers: ({ metaKey, ctrlKey }) => ({ main: ctrlKey && !metaKey, control: ctrlKey && !metaKey }),
   words(text) {
     // "⌘⇧G" → "Ctrl+Shift+G"; Enter alone stands for itself.

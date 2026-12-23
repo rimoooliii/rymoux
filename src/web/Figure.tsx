@@ -2,6 +2,7 @@ import { createContext, useContext, useEffect, useRef, useState, type ReactNode 
 import { createPortal } from "react-dom";
 import type { CustomRendererProps } from "streamdown";
 import type { OpenFile } from "./codeLink.js";
+import { pageSystem } from "../system/page.js";
 import { Icon } from "./Icon.js";
 import { say } from "../i18n/index.js";
 
@@ -108,7 +109,7 @@ function ImageFigure({ src, alt, label, actions, footer, open, onError }: {
   src: string; alt: string; label: string; actions?: ReactNode; footer?: ReactNode; open?: () => void; onError?: () => void;
 }) {
   const [expanded, setExpanded] = useState<HTMLElement | null>();
-  return <span className="image-figure" role="group" aria-label={label}>
+  return <span className="image-figure" data-vector={/\.svg$/i.test(label) || (src.startsWith("blob:") && !!actions) || undefined} role="group" aria-label={label}>
     <img className="figure-preview" src={src} alt={alt || label} onError={onError} onClick={(event) => setExpanded(event.currentTarget)} />
     <span className="figure-actions">
       {actions}
@@ -173,10 +174,15 @@ export function fitSvg(text: string) {
   return result;
 }
 function fitSvgNow(text: string) {
+  if (pageSystem.fitCompactSvg && !/<svg\b[^>]*\sxmlns\s*=/.test(text)) {
+    text = text.replace(/<svg\b/, '<svg xmlns="http://www.w3.org/2000/svg"');
+  }
   const doc = new DOMParser().parseFromString(text, "image/svg+xml");
   const root = doc.documentElement;
   if (root.localName !== "svg" || root.getElementsByTagName("parsererror").length) return text;
-  const box = (root.getAttribute("viewBox") ?? "").trim().split(/[\s,]+/).map(Number);
+  const explicit = root.getAttribute("viewBox");
+  const fallback = pageSystem.fitCompactSvg ? "0 0 " + ["width", "height"].map(key => (root.getAttribute(key) ?? "").replace(/px$/, "")).join(" ") : "";
+  const box = (explicit ?? fallback).trim().split(/[\s,]+/).map(Number);
   if (box.length !== 4 || box.some((n) => !Number.isFinite(n)) || box[2] <= 0 || box[3] <= 0) return text;
   const probe = root.cloneNode(true) as Element;
   for (const node of [probe, ...probe.querySelectorAll("*")]) {
@@ -187,17 +193,35 @@ function fitSvgNow(text: string) {
   }
   const host = document.createElement("div");
   host.style.cssText = "position:fixed;left:-10000px;top:0;width:1px;height:1px;overflow:hidden;visibility:hidden;pointer-events:none";
-  host.append(document.importNode(probe, true));
+  if (pageSystem.fitCompactSvg) {
+    // Measure in the SVG's own coordinates. A paper-coloured canvas is not a chart mark.
+    host.style.width = box[2] + "px";
+    host.style.height = box[3] + "px";
+    const paper = probe.querySelector(":scope > rect");
+    if (paper && !paper.hasAttribute("transform") && !paper.hasAttribute("stroke") &&
+        /^(?:white|#fff(?:fff)?|none|transparent)$/i.test(paper.getAttribute("fill") ?? "") &&
+        Number(paper.getAttribute("x")) === box[0] && Number(paper.getAttribute("y")) === box[1] &&
+        ["width", "height"].every((key, i) => paper.getAttribute(key) === "100%" || Number(paper.getAttribute(key)) === box[i + 2])) paper.remove();
+  }
+  const mount = pageSystem.fitCompactSvg ? host.attachShadow({ mode: "closed" }) : host;
+  mount.append(document.importNode(probe, true));
   document.body.append(host);
   let drawn: DOMRect | undefined;
-  try { drawn = (host.firstElementChild as SVGGraphicsElement).getBBox(); } catch { drawn = undefined; } finally { host.remove(); }
+  try { drawn = (mount.firstElementChild as SVGGraphicsElement).getBBox(); } catch { drawn = undefined; } finally { host.remove(); }
   if (!drawn || !drawn.width || !drawn.height) return text;
   const [x, y, width, height] = box;
   const slack = Math.max(width, height) * 0.01;
-  if (drawn.x >= x - slack && drawn.y >= y - slack && drawn.x + drawn.width <= x + width + slack && drawn.y + drawn.height <= y + height + slack) return text;
-  const pad = Math.max(drawn.width, drawn.height) * 0.02;
+  const sparse = pageSystem.fitCompactSvg && drawn.width < width * 0.75 && drawn.height < height * 0.75 &&
+    !root.querySelector("foreignObject, animate, animateTransform, filter, marker");
+  if (!sparse && drawn.x >= x - slack && drawn.y >= y - slack && drawn.x + drawn.width <= x + width + slack && drawn.y + drawn.height <= y + height + slack) return text;
+  const pad = Math.max(drawn.width, drawn.height) * (sparse ? 0.055 : 0.02);
   const fitted = [drawn.x - pad, drawn.y - pad, drawn.width + 2 * pad, drawn.height + 2 * pad];
   root.setAttribute("viewBox", fitted.map((n) => +n.toFixed(3)).join(" "));
+  if (pageSystem.fitCompactSvg) {
+    root.setAttribute("width", String(fitted[2]));
+    root.setAttribute("height", String(fitted[3]));
+    return new XMLSerializer().serializeToString(doc);
+  }
   // Keep the drawing's scale: width and height grow or shrink with the viewBox.
   for (const [name, size, was] of [["width", fitted[2], width], ["height", fitted[3], height]] as const) {
     const match = /^([\d.]+)([a-z%]*)$/i.exec(root.getAttribute(name) ?? "");

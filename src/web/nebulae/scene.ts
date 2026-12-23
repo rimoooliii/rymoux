@@ -243,7 +243,9 @@ export class Scene {
   // Every visit starts at another moment of the drift.
   private readonly phase = Array.from({ length: 6 }, () => Math.random() * 1000);
 
-  constructor(canvas: HTMLCanvasElement, private readonly material: Material, private readonly nebula: Nebula) {
+  private readonly ratio: number;
+  constructor(canvas: HTMLCanvasElement, material: Material, private readonly nebula: Nebula) {
+    this.ratio = material.width / material.height;
     const gl = canvas.getContext("webgl2", { alpha: false, antialias: false, depth: false, powerPreference: "low-power" });
     if (!gl) throw new Error("WebGL is not available");
     this.gl = gl;
@@ -251,17 +253,23 @@ export class Scene {
       const program = gl.createProgram();
       sources.forEach((source, index) => {
         const shader = gl.createShader(index ? gl.FRAGMENT_SHADER : gl.VERTEX_SHADER)!;
-        gl.shaderSource(shader, source); gl.compileShader(shader); gl.attachShader(program, shader);
+        gl.shaderSource(shader, source); gl.compileShader(shader); gl.attachShader(program, shader); gl.deleteShader(shader);
       });
       gl.linkProgram(program);
       if (!gl.getProgramParameter(program, gl.LINK_STATUS)) throw new Error(gl.getAttachedShaders(program)!.map((shader) => gl.getShaderInfoLog(shader)).join("\n"));
       // Asked for once: each question goes to the graphics process and waits for its answer.
       return { program, at: Object.fromEntries(uniforms.map((name) => [name, gl.getUniformLocation(program, name)])) };
     });
+    for (const { program, at } of this.programs) {
+      gl.useProgram(program);
+      gl.uniform1i(at.image, 0); gl.uniform1i(at.relief, 1); gl.uniform1i(at.sprites, 2);
+      gl.uniform1f(at.quiet, 1); gl.uniform1f(at.page, ["sky", "around", "nowhere"].indexOf(nebula.page));
+    }
     [material.image, material.depth, material.sprites].forEach((bitmap, unit) => {
       gl.activeTexture(gl.TEXTURE0 + unit);
       gl.bindTexture(gl.TEXTURE_2D, gl.createTexture());
-      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, bitmap);
+      // The depth sampler reads red only. Keep the original eight bits at every pixel.
+      gl.texImage2D(gl.TEXTURE_2D, 0, unit === 1 ? gl.R8 : gl.RGBA, unit === 1 ? gl.RED : gl.RGBA, gl.UNSIGNED_BYTE, bitmap);
       gl.generateMipmap(gl.TEXTURE_2D);
       gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR);
       gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
@@ -271,13 +279,20 @@ export class Scene {
     // The picture's own stars, and once more, mirrored and spread wide, as the far background beyond its borders.
     // Around a black hole the picture is shown much larger than the sky: the stars are brought closer together.
     const pack = nebula.hole ? 0.42 : 1, packed = (value: number) => 0.5 + (value - 0.5) * pack;
-    const list = material.stars.map(([x, y, r, ...rest]) => [packed(x), packed(y), r * pack, ...rest]).flatMap(([x, y, r, red, green, blue, cut = -1, half = 0]) => [
-      [x, y, cut >= 0 ? half * pack : r, 0, red, green, blue, cut],
-      ...cut < 0 ? [[(1 - x) * 2.4 - 0.7, y * 2.4 - 0.7, r * 0.6, 1, red, green, blue, -1]] : [],
-    ]);
-    this.count = list.length;
+    this.count = material.stars.reduce((n, star) => n + (star[6] >= 0 ? 1 : 2), 0);
+    const points = new Float32Array(this.count * 8);
+    let offset = 0;
+    for (const [sx, sy, radius, red, green, blue, cut = -1, half = 0] of material.stars) {
+      const x = packed(sx), y = packed(sy), r = radius * pack;
+      points.set([x, y, cut >= 0 ? half * pack : r, 0, red, green, blue, cut], offset);
+      offset += 8;
+      if (cut < 0) {
+        points.set([(1 - x) * 2.4 - 0.7, y * 2.4 - 0.7, r * 0.6, 1, red, green, blue, -1], offset);
+        offset += 8;
+      }
+    }
     gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer());
-    gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(list.flat()), gl.STATIC_DRAW);
+    gl.bufferData(gl.ARRAY_BUFFER, points, gl.STATIC_DRAW);
     for (const at of [0, 1]) { gl.enableVertexAttribArray(at); gl.vertexAttribPointer(at, 4, gl.FLOAT, false, 32, at * 16); gl.vertexAttribDivisor(at, 1); }
   }
 
@@ -288,22 +303,21 @@ export class Scene {
   }
 
   draw(view: View, time: number) {
-    const { gl, material, nebula } = this, canvas = gl.canvas as HTMLCanvasElement;
+    const { gl, ratio, nebula } = this, canvas = gl.canvas as HTMLCanvasElement;
     const width = Math.round(view.width * view.scale), height = Math.round(view.height * view.scale);
     if (canvas.width !== width || canvas.height !== height) { canvas.width = width; canvas.height = height; }
     gl.viewport(0, 0, width, height);
     // Lengths are in halves of the window's height. The picture covers the window with room for the drift.
-    const frame = [view.width / view.height, 1], ratio = material.width / material.height;
+    const frame = [view.width / view.height, 1];
     const high = (nebula.whole ? 2 * Math.min(1, frame[0] / 1.25) : Math.max(2, 2 * frame[0] / ratio)) * nebula.zoom, size = [high * ratio, high];
     // As far off centre as asked, but never so far that the picture's border comes into the window.
     const centre = nebula.centre.map((value, axis) => { const spare = Math.max(0, 0.465 - (frame[axis] * 1.1 + 0.08) / size[axis]); return 0.5 + Math.max(-spare, Math.min(spare, value - 0.5)); });
     const eye = this.eye(time);
     this.programs.forEach(({ program, at }, index) => {
       gl.useProgram(program);
-      gl.uniform1i(at.image, 0); gl.uniform1i(at.relief, 1); gl.uniform1i(at.sprites, 2);
       gl.uniform2fv(at.frame, frame); gl.uniform2fv(at.size, size); gl.uniform2fv(at.centre, centre);
       gl.uniform3fv(at.eye, eye); gl.uniform3fv(at.paper, view.paper);
-      gl.uniform1f(at.time, time); gl.uniform1f(at.scale, view.scale); gl.uniform1f(at.dark, Number(view.dark)); gl.uniform1f(at.quiet, 1); gl.uniform1f(at.page, ["sky", "around", "nowhere"].indexOf(nebula.page));
+      gl.uniform1f(at.time, time); gl.uniform1f(at.scale, view.scale); gl.uniform1f(at.dark, Number(view.dark));
       gl.uniform4f(at.hole, nebula.hole?.x ?? 0, nebula.hole?.y ?? 0, (nebula.hole?.ring ?? 0) * size[0], Number(Boolean(nebula.hole)));
       if (!index) {
         gl.disable(gl.BLEND);

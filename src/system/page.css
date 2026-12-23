@@ -21,8 +21,26 @@
 @font-face { font-family: "Rymoux Serif"; src: url("/assets/source-han-serif.woff2") format("woff2"); font-weight: 200 900; font-display: swap; }
 [data-desktop="windows"] .app:has(.side-pane.open) .side-pane .pane-header,
 [data-desktop="windows"] .app:not(:has(.side-pane.open)) .code-pane .pane-header,
-[data-desktop="windows"] .app:not(:has(.side-pane.open, .code-pane)) :is(.pane-slot, .app) > .main > .pane-header { padding-right: calc(var(--window-buttons) + 2px); }
-[data-desktop="windows"] .app:not(:has(.side-pane.open, .code-pane)) > .main > .pane-header { padding-right: calc(var(--window-buttons) + 2px); }
+[data-desktop="windows"] .app:not(:has(.side-pane.open, .code-pane)) :is(.pane-slot, .app) > .main > .pane-header { padding-right: calc(var(--window-buttons) + 10px); }
+[data-desktop="windows"] .app:not(:has(.side-pane.open, .code-pane)) > .main > .pane-header { padding-right: calc(var(--window-buttons) + 10px); }
 [data-desktop="windows"] .figure-toolbar { margin-right: var(--window-buttons); }
 [data-desktop="windows"] * { scrollbar-width: thin; scrollbar-color: color-mix(in srgb, var(--text) 24%, transparent) transparent; }
 [data-desktop="windows"] :is(.side-tabs, .turn-marks, .result-files) { scrollbar-width: none; }
+
+[data-desktop="windows"] .brand { display: none; }
+[data-desktop="windows"] .sidebar-top { justify-content: flex-end; }
+[data-desktop="windows"] .window-buttons button { color: var(--muted); }
+[data-desktop="windows"] .window-buttons button:not(:last-child):hover { color: var(--text); }
+[data-desktop="windows"] .window-buttons::before { content: ""; position: absolute; top: 33%; bottom: 33%; left: 0; border-left: 1px solid var(--border); }
+[data-desktop="windows"] .pane-actions { max-width: 100%; }
+[data-desktop="windows"] .app[data-sky] > :not(.nebula),
+[data-desktop="windows"] .app[data-sky] .nebula-credit,
+[data-desktop="windows"]:has(.app[data-sky]) .window-buttons { visibility: hidden; pointer-events: none; }
+[data-desktop="windows"] .app[data-sky] .nebula { position: fixed; inset: 0; z-index: 100; cursor: none; pointer-events: auto; }
+
+[data-desktop="windows"] .markdown .image-figure[data-vector] {
+  width: min(100%, 640px); margin-inline: auto; padding: 12px 16px; border-radius: 12px;
+}
+[data-desktop="windows"] .image-figure[data-vector] .figure-preview {
+  width: 100%; height: auto; max-height: min(44vh, 400px); object-fit: contain;
+}

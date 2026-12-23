@@ -55,9 +55,12 @@ test("the page's Windows look comes with the desktop app only", () => {
   for (const rule of rules) expect(rule).toMatch(/data-desktop="(?:macos|windows)"/);
 });
 
-test("Windows limits foreground animation work and the Mac keeps its original cadence", () => {
-  expect(windowsPage.nebula.interval).toBeGreaterThanOrEqual(50);
-  expect(windowsPage.nebula.seconds).toBeLessThanOrEqual(8);
-  expect(windowsPage.nebula.pixels).toBeLessThanOrEqual(1200000);
-  expect(macPage.nebula).toEqual({ interval: 32, seconds: Infinity, pixels: Infinity });
+test("native nebula resolution and a dedicated four-key shortcut on Windows", () => {
+  for (const dpr of [1, 1.5, 2, 2.5, 3]) expect(windowsPage.nebulaScale(dpr)).toBe(dpr);
+  expect(macPage.nebulaScale(2)).toBe(1.5);
+  expect(windowsPage.skyShortcut(press("Ctrl+Alt+Shift+F9"))).toBe(true);
+  expect(macPage.skyShortcut(press("Ctrl+Alt+Shift+F9"))).toBe(false);
+  for (const keys of ["Ctrl+Alt+F9", "Alt+Shift+F9", "Ctrl+Shift+F9", "Ctrl+Alt+Shift+F8"]) {
+    expect(windowsPage.skyShortcut(press(keys))).toBe(false);
+  }
 });

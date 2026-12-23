@@ -155,13 +155,23 @@ function MessageLink({ href, title, children, "data-reference": claim }: Compone
 const Strong = ({ children }: ComponentProps<"strong">) => <strong>{children}</strong>;
 const figureComponents = { img: WorkspaceFigure, a: MessageLink, strong: Strong };
 
-function resolveMessageLinks({ sessionId, cwd, origin }: { sessionId?: string; cwd?: string; origin: string }) {
+function resolveMessageLinks({ sessionId, cwd, origin, documentPath }: { sessionId?: string; cwd?: string; origin: string; documentPath?: string }) {
   const root = urlPath(cwd);
-  const base = origin + root.split("/").map(encodeURIComponent).join("/") + "/";
+  const base = origin + root.split("/").map(encodeURIComponent).join("/") + "/" + (documentPath ?? "").split("/").map(encodeURIComponent).join("/");
   return (tree: Root) => {
     function visit(node: RootContent) {
       if (node.type !== "element" || node.tagName === "pre") return;
       for (const name of ["href", "src"]) if (typeof node.properties[name] === "string") node.properties[name] = linkTarget(cwd, node.properties[name]);
+      if (documentPath && node.tagName === "img" && typeof node.properties.src === "string") {
+        const src = node.properties.src;
+        delete node.properties.src;
+        if (src && !/^(?:[a-z][a-z\d+.-]*:|\/)/i.test(src)) {
+          try {
+            const url = new URL(src, base);
+            if (url.origin === origin && url.pathname.startsWith(root + "/")) node.properties.src = origin + url.pathname.slice(root.length);
+          } catch { /* Invalid image path. */ }
+        }
+      }
       // `src/a.py:12` in a reply opens the code column at that line.
       const only = node.tagName === "code" && node.children.length === 1 && node.children[0].type === "text" ? node.children[0].value : "";
       if (sessionId && only && /^[^\s'"`$<>|;&*?=()]+$/.test(only) && codeFile.test(codeLocation(only).path) && !/^(?:[a-z][a-z\d+.-]*:\/\/|~|\.\.)/i.test(only)) {
@@ -220,8 +230,9 @@ function renderKatex(base: Readonly<Record<string, string>>) {
   };
 }
 
-export function RenderMarkdown({ text, streaming = false, macros = emptyMacros, sessionId, codeControls = true, cwd, open, allowFigureSave = false, verify = false }: {
+export function RenderMarkdown({ text, streaming = false, macros = emptyMacros, sessionId, codeControls = true, cwd, documentPath, open, allowFigureSave = false, verify = false }: {
   verify?: boolean;
+  documentPath?: string;
   text: string; streaming?: boolean; macros?: Readonly<Record<string, string>>; sessionId?: string; codeControls?: boolean;
   cwd?: string; open?: OpenFile; allowFigureSave?: boolean;
 }) {
@@ -245,11 +256,11 @@ export function RenderMarkdown({ text, streaming = false, macros = emptyMacros, 
   // Mermaid diagrams are drawn by MermaidFence (into an image, cached), not by Streamdown's own plugin.
   const plugins = basePlugins;
   const controls = useMemo(() => ({ table: false, code: codeControls, mermaid: { copy: true, fullscreen: true, panZoom: false, download: false } }), [codeControls]);
-  const rehypePlugins = useMemo(() => [[renderKatex, macros], [resolveMessageLinks, { sessionId, cwd, origin }],
+  const rehypePlugins = useMemo(() => [[renderKatex, macros], [resolveMessageLinks, { sessionId, cwd, origin, documentPath }],
     [harden, { defaultOrigin: origin,
       allowDataImages: false, allowedImagePrefixes: sessionId ? [origin + "/"] : [],
       allowedLinkPrefixes: ["*"], linkBlockPolicy: "text-only", imageBlockPolicy: "remove" }], ...(verify && !streaming ? [referenceLinks] : [])] as NonNullable<ComponentProps<typeof Streamdown>["rehypePlugins"]>,
-  [macros, sessionId, cwd, origin, verify, streaming]);
+  [macros, sessionId, cwd, origin, documentPath, verify, streaming]);
   const urlTransform = useCallback((url: string, key: string) => {
     if (key === "href") return url.startsWith(origin + "/api/sessions/") ? url.slice(origin.length) : /^https?:\/\//i.test(url) ? url : "";
     if (!sessionId || !url) return "";

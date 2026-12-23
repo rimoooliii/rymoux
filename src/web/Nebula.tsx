@@ -30,7 +30,6 @@ export function NebulaView({ nebula, leaving, gone }: { nebula: Nebula; leaving?
   useEffect(() => {
     const node = canvas.current!, box = holder.current!, left = new AbortController(), { signal } = left;
     const still = matchMedia("(prefers-reduced-motion: reduce)"), night = matchMedia("(prefers-color-scheme: dark)");
-    const budget = pageSystem.nebula;
     let scene: Scene | undefined, view: View | undefined, frame = 0, before = 0, time = 40;
     const paint = () => { if (scene && view) scene.draw(view, time); };
     // Size and colours are read when they change, not while drawing.
@@ -38,22 +37,21 @@ export function NebulaView({ nebula, leaving, gone }: { nebula: Nebula; leaving?
       const { width, height } = box.getBoundingClientRect(), chosen = document.documentElement.dataset.appearance;
       if (!width || !height) return;
       const paper = getComputedStyle(box).backgroundColor.match(/[\d.]+/g)!.slice(0, 3).map((value) => Number(value) / 255) as [number, number, number];
-      view = { width, height, scale: Math.min(devicePixelRatio, 1.5, Math.sqrt(budget.pixels / (width * height))), dark: chosen === "dark" || (chosen !== "light" && night.matches), paper };
+      view = { width, height, scale: pageSystem.nebulaScale(devicePixelRatio), dark: chosen === "dark" || (chosen !== "light" && night.matches), paper };
       if (!frame) paint();
     };
     const tick = (now: number) => {
       frame = requestAnimationFrame(tick);
-      if (now - before < budget.interval) return;
+      if (now - before < 32) return;
       time += Math.min(0.1, (now - before) / 1000);
       before = now;
       paint();
-      if (time >= 40 + budget.seconds) settle();
     };
     // Runs only while the window is in front; otherwise the last picture stays.
     const settle = () => {
       cancelAnimationFrame(frame);
       frame = 0;
-      const moving = scene && time < 40 + budget.seconds && !still.matches && !document.hidden && document.hasFocus();
+      const moving = scene && !still.matches && !document.hidden && document.hasFocus();
       node.dataset.state = !scene ? "loading" : moving ? "moving" : "still";
       if (moving) { before = performance.now(); frame = requestAnimationFrame(tick); }
     };
@@ -64,6 +62,7 @@ export function NebulaView({ nebula, leaving, gone }: { nebula: Nebula; leaving?
       look(); settle();
       size.observe(box);
       appearance.observe(document.documentElement, { attributeFilter: ["data-appearance"] });
+      window.addEventListener("resize", look, { signal });
       night.addEventListener("change", look, { signal });
       still.addEventListener("change", settle, { signal });
       document.addEventListener("visibilitychange", settle, { signal });

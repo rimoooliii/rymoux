@@ -9,7 +9,7 @@ import { docOf, docsVersion, lockDocs, openDoc, resolveClash, retrySave, showLin
 import { codeColumn, fileName, type CodeRef, type OpenFile } from "./codeLink.js";
 import { FigureContext, WorkspaceFigure } from "./Figure.js";
 import { Icon } from "./Icon.js";
-import { QuoteButtons } from "./Message.js";
+import { QuoteButtons, RenderMarkdown } from "./Message.js";
 import { readPreference, writePreference } from "./preferences.js";
 import { askConfirm, askText, MenuItem, MenuSeparator } from "./ui.js";
 import { desktopHandlers } from "./desktop.js";
@@ -211,7 +211,14 @@ export function CodePane({ session, cwd, files, active, line, locked, revision, 
   }
   // Tables show as tables and pages as code, until switched.
   const [switched, setSwitched] = useState<string[]>([]);
-  const preview = doc?.kind === "text" && (isTable(doc.path) ? !switched.includes(doc.path) : isPage(doc.path) && switched.includes(doc.path));
+  const markdown = pageSystem.markdownPreview && doc?.kind === "text" && /\.(md|markdown|mdown)$/i.test(doc.path);
+  useEffect(() => {
+    if (line && active && markdown) setSwitched(items => items.includes(active) ? items : [...items, active]);
+  }, [line?.token, active, markdown]);
+  useEffect(() => {
+    setSwitched(items => items.every(path => files.includes(path)) ? items : items.filter(path => files.includes(path)));
+  }, [files]);
+  const preview = doc?.kind === "text" && (markdown || isTable(doc.path) ? !switched.includes(doc.path) : isPage(doc.path) && switched.includes(doc.path));
   async function runFile(path: string, edit = false) {
     try {
       const known = await api<{ command?: string; confirmed: boolean }>(`/sessions/${session}/command?path=${encodeURIComponent(path)}`);
@@ -261,8 +268,8 @@ export function CodePane({ session, cwd, files, active, line, locked, revision, 
       <div className="pane-lead">{leading}{fold && <button type="button" className="icon-button" aria-label={folded ? say("展开主会话") : say("收起主会话")} title={(folded ? say("展开主会话") : say("收起主会话")) + pageSystem.words("（⌘⇧J）")} onClick={fold}><Icon name={folded ? "showMain" : "foldMain"} /></button>}{tabs ?? fileTabs}</div>
       <div className="pane-actions">
         {locked ? <span className="code-status">{say("AI 操作中，只能看")}</span> : doc?.kind === "text" && <span className={"code-status " + doc.status} role="status">{say(statusText[doc.status])}</span>}
-        {doc?.kind === "text" && (isTable(doc.path) || isPage(doc.path)) && <button type="button" className="run-button" onClick={() => setSwitched(switched.includes(doc.path) ? switched.filter((path) => path !== doc.path) : [...switched, doc.path])}>
-          {preview ? isTable(doc.path) ? say("看文字") : say("看代码") : isTable(doc.path) ? say("看表格") : say("预览")}</button>}
+        {doc?.kind === "text" && (markdown || isTable(doc.path) || isPage(doc.path)) && <button type="button" className="run-button" onClick={() => setSwitched(switched.includes(doc.path) ? switched.filter((path) => path !== doc.path) : [...switched, doc.path])}>
+          {markdown ? preview ? say("源码") : say("预览") : preview ? isTable(doc.path) ? say("看文字") : say("看代码") : isTable(doc.path) ? say("看表格") : say("预览")}</button>}
         <button type="button" className={"icon-button" + (terminal ? " on" : "")} aria-label={say("终端")} aria-pressed={terminal} title={terminal ? say("收起终端，里面的程序继续运行（⌃`）") : say("终端（⌃`）")} onClick={() => setTerminal(!terminal)}><Icon name="terminal" size={15} /></button>
         {running ? <button type="button" className="run-button" title={say("停止运行")} onClick={() => void stopRun(session).catch(report)}><Icon name="stop" size={12} />{say("停止")}</button>
           : doc?.kind === "text" && codeFile.test(doc.path) && <button type="button" className="run-button" title={say("运行这个文件")} onClick={() => void runFile(doc.path)}><Icon name="play" size={12} />{say("运行")}</button>}
@@ -278,6 +285,11 @@ export function CodePane({ session, cwd, files, active, line, locked, revision, 
         {listed && <FileTree session={session} active={active} revision={revision + changed} open={(path) => { select(path); if (pane.current!.clientWidth < 520) showList(false); }} menu={(x, y, path, file) => setMenu({ x, y, path, file })} />}
         <div className="code-view">
           {!doc ? <p className="code-empty">{say("从左边的列表选一个文件，或把文件从访达拖到这里。")}</p>
+            : preview && markdown ? <article key={doc.path} className="markdown code-markdown">
+              <RenderMarkdown text={textNow(doc)} sessionId={session} cwd={cwd} documentPath={doc.path} open={(path, how) => {
+                if (how?.system) system(path); else if (path) select(path);
+              }} />
+            </article>
             : preview && isTable(doc.path) ? <TablePreview key={doc.path} path={doc.path} text={textNow(doc)} />
             : preview ? <PagePreview session={session} path={doc.path} version={doc.hash} />
             : doc.kind === "pdf" ? <PdfPreview session={session} path={doc.path} version={revision + changed} />

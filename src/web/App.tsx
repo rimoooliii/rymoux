@@ -236,7 +236,28 @@ export function App() {
   // Behind each new conversation, another nebula. It fades once the first message is sent; going to a conversation that
   // was already there takes it away at once.
   const [loaded, setLoaded] = useState(false);
+  const [sky, setSky] = useState(false);
   const [nebula, setNebula] = useState<{ item: Nebula; leaving?: boolean }>();
+  useEffect(() => {
+    if (!nebula || selected || nebula.leaving) { setSky(false); return; }
+    function viewSky(event: KeyboardEvent) {
+      if (event.isComposing || covered()) return;
+      const toggle = pageSystem.skyShortcut(event);
+      if (!toggle && !sky) return;
+      if (!toggle && event.key === "F11") return;
+      event.preventDefault();
+      event.stopImmediatePropagation();
+      if (!event.repeat && (toggle || event.key === "Escape")) setSky(!sky);
+    }
+    window.addEventListener("keydown", viewSky, true);
+    return () => window.removeEventListener("keydown", viewSky, true);
+  }, [nebula, selected, sky]);
+  useEffect(() => {
+    if (!sky) return;
+    const previous = document.activeElement;
+    if (previous instanceof HTMLElement) previous.blur();
+    return () => { if (previous instanceof HTMLElement && previous.isConnected) previous.focus({ preventScroll: true }); };
+  }, [sky]);
   const begun = useRef<string>(undefined);
   useLayoutEffect(() => {
     if (!selected) { if (loaded) setNebula({ item: nextNebula() }); }
@@ -703,7 +724,7 @@ export function App() {
     {!sideOpen && selected && <button type="button" className="icon-button" aria-label={say("打开协作侧栏")}
       title={say("协作侧栏（⌘.）")} onClick={() => void openSide().catch(report)}><Icon name="side" /></button>}
   </>;
-  return <div ref={app} className={"app" + (leftOpen ? "" : " sidebar-hidden") + (split ? " split" : "") + (full ? " main-folded" : "") + (drawer ? " drawer" : "") + (resizing ? " resizing" : "") + (nebula ? " with-nebula" : "")}
+  return <div ref={app} data-sky={sky || undefined} className={"app" + (leftOpen ? "" : " sidebar-hidden") + (split ? " split" : "") + (full ? " main-folded" : "") + (drawer ? " drawer" : "") + (resizing ? " resizing" : "") + (nebula ? " with-nebula" : "")}
     data-narrow-main={windowWidth - leftTrack - codeTrack - sideTrack <= 560 || undefined}
     style={{ gridTemplateColumns: full ? `${leftTrack}px 0px minmax(0, 1fr) ${sideTrack}px` : `${leftTrack}px minmax(0, 1fr) ${codeTrack}px ${sideTrack}px` }}>
     <aside className="sidebar" id="session-sidebar" inert={!leftOpen} aria-hidden={!leftOpen}>

@@ -1241,3 +1241,19 @@ body.resizing iframe { pointer-events: none; }
 .view-note { display: flex; align-items: center; gap: 5px; margin: 6px 8px 0 auto; font-size: 12.5px; color: var(--muted); }
 .code-tabs .side-tab:not(.active, :hover, :focus-within) > button { display: none; }
 .menu.context .menu-label { overflow-wrap: anywhere; }
+
+.code-markdown { min-width: 0; min-height: 0; overflow: auto; padding: 16px clamp(16px, 4%, 40px) 64px; user-select: text; }
+.code-markdown > div { max-width: var(--column); margin-inline: auto; }
+
+.pdf-reader { display: grid; grid-template-rows: 32px minmax(0, 1fr); min-height: 0; min-width: 0; }
+.pdf-controls { display: flex; gap: 2px; align-items: center; justify-content: center; font: 12px var(--sans); color: var(--muted); font-variant-numeric: tabular-nums; }
+.pdf-controls button, .pdf-controls input { display: grid; place-items: center; height: 24px; min-width: 24px; padding: 0 4px; border-radius: 6px; }
+.pdf-controls input { width: 4ch; border: 0; text-align: center; font: inherit; background: var(--sunken); color: var(--text); }
+.pdf-controls button:disabled { opacity: .35; }
+.pdf-controls button:hover:not(:disabled) { background: var(--hover); color: var(--text); }
+.pdf-controls button:nth-of-type(2) { margin-right: 10px; }
+.pdf-scroll { overflow: auto; position: relative; overscroll-behavior: contain; padding: 12px 16px; background: var(--sunken); cursor: grab; user-select: none; overflow-anchor: none; }
+.pdf-scroll:active { cursor: grabbing; }
+.pdf-sheet { margin: auto; position: relative; overflow: hidden; background: white; box-shadow: var(--shadow-input); }
+.pdf-sheet + .pdf-sheet { margin-top: 12px; }
+.pdf-sheet canvas { position: absolute; }
