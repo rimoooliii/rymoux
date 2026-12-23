@@ -37,7 +37,7 @@ fn create(app: &AppHandle) -> tauri::Result<WebviewWindow> {
     let mya = WebviewWindowBuilder::new(app, LABEL, WebviewUrl::App("companion/desktop.html".into()))
         .title("Mya").initialization_script(include_str!("../shell/mya.js")).data_directory(state.variant.data.join("webview"))
         .inner_size(size(settings.mya_height).width, settings.mya_height)
-        .additional_browser_args(&crate::browser_arguments()).transparent(true).decorations(false).shadow(false).resizable(false).skip_taskbar(true).focused(false).focusable(false).visible(false)
+        .transparent(true).decorations(false).shadow(false).resizable(false).skip_taskbar(true).focused(false).focusable(false).visible(false)
         .on_page_load(|window, payload| if payload.event() == PageLoadEvent::Finished { show_activity(window.app_handle()) })
         .build()?;
     // Where she was, if that is still on a screen.

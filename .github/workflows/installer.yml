@@ -55,17 +55,19 @@ jobs:
         run: gh run download "$(gh api "repos/$GITHUB_REPOSITORY/actions/artifacts?name=Rymoux-Windows&per_page=100" --jq '[.artifacts[] | select(.expired | not)] | max_by(.created_at).workflow_run.id')" -n Rymoux-Windows -D dist/windows
       - name: Install it, use it, close it, remove it
         shell: pwsh
-        timeout-minutes: 10
+        timeout-minutes: 6
         run: node --import tsx tests/windows-app.ts (Get-Item dist/windows/*-setup.exe).FullName evidence
       - uses: actions/upload-artifact@v7
         if: always()
         with: { name: screenshots, path: evidence, if-no-files-found: ignore }
+      # A candidate is there to be tried, even if something above went wrong; a finished version is not.
       - name: What to look at on a real computer
+        if: success() || (contains(github.ref_name, '-') && !cancelled())
         run: node scripts/windows-checklist.mjs > dist/windows/checklist.md
       - uses: actions/upload-artifact@v7
         with: { name: checklist, path: dist/windows/checklist.md }
       - name: Release
-        if: startsWith(github.ref, 'refs/tags/v')
+        if: startsWith(github.ref, 'refs/tags/v') && (success() || (contains(github.ref_name, '-') && !cancelled()))
         shell: bash
         env: { GH_TOKEN: "${{ github.token }}" }
         run: |

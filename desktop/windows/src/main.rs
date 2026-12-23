@@ -82,7 +82,7 @@ fn main_window(app: &AppHandle) -> tauri::Result<()> {
     let state = app.state::<State>();
     let origin = state.origin();
     let window = WebviewWindowBuilder::new(app, "main", WebviewUrl::App("start.html".into()))
-        .title("Rymoux").inner_size(1160.0, 780.0).min_inner_size(600.0, 420.0).center().decorations(false).shadow(true).additional_browser_args(&browser_arguments())
+        .title("Rymoux").inner_size(1160.0, 780.0).min_inner_size(600.0, 420.0).center().decorations(false).shadow(true)
         // The page takes dropped files itself, as in a browser.
         .disable_drag_drop_handler()
         .data_directory(state.variant.data.join("webview"))
@@ -132,12 +132,6 @@ fn quit(app: &AppHandle) {
 /// Without the `\\?\` that Windows puts before a resolved path: Node takes that for another file than the one it names.
 fn plain(path: PathBuf) -> PathBuf {
     match path.to_str().and_then(|text| text.strip_prefix(r"\\?\")) { Some(rest) if !rest.starts_with("UNC") => PathBuf::from(rest), _ => path }
-}
-/// The web views' arguments. A port to drive them from a test only when it is asked for (tests/windows-app.ts).
-pub fn browser_arguments() -> String {
-    // The first are what Tauri passes by itself; naming any replaces them.
-    let usual = "--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection";
-    match std::env::var("RYMOUX_SHELL_DEBUG_PORT").ok().and_then(|port| port.parse::<u16>().ok()) { Some(port) => format!("{usual} --remote-debugging-port={port}"), None => usual.to_string() }
 }
 fn start(app: &AppHandle) {
     status(app, &say("正在启动 Rymoux…", "Waking Rymoux…"));

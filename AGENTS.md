@@ -90,5 +90,5 @@ Mac 只从正式标签安装（`v<版本号>`，不带 `-rc`）：先 `git check
 
   后两类在同一个任务里把两边都写完。Windows 做不到的，记进 `docs/windows.md` 的对照表并说明原因。
 - 界面文字按 Mac 的说法写（访达、废纸篓、⌘），Windows 的说法由 `src/system/page.ts` 换；新增了只有 Mac 才有的词，`tests/system-page.test.ts` 会报错，在那里补上。
-- 打标签后 GitHub 自动生成 Windows 安装包，在云主机上装好、用一轮、关掉、卸载，并附一份真机检查清单，只列这次改动涉及的项目（清单写在 `docs/windows.md`，每项标明涉及哪些文件；加了 Windows 上看得见的功能，就加一项）。
+- 打标签后 GitHub 自动生成 Windows 安装包，在云主机上装好、启动、关掉、卸载，并附一份真机检查清单，只列这次改动涉及的项目（清单写在 `docs/windows.md`，每项标明涉及哪些文件；加了 Windows 上看得见的功能，就加一项）。
 - 在 Windows 上修的问题也走分支和 PR 合并，不另外维护一份代码。

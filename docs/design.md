@@ -1048,4 +1048,4 @@ ACP 的 `tool_call` / `tool_call_update` 只用于显示，压缩它们不省 to
 
 **安装包。** 只有 x64，内置 Node，不带任何一家的 CLI。程序装在 `%LOCALAPPDATA%\Programs\Rymoux`（不用 Tauri 默认的 `%LOCALAPPDATA%\Rymoux`，那是数据文件夹），只为当前用户安装，不要求管理员权限，没有代码签名。打包后扫描隐私。
 
-**自动测试。** PR 上两个系统都跑 check、test、build；打标签时再打安装包，并在云主机上安装、用假 agent 对话、关闭、模拟崩溃、卸载（`tests/windows-app.ts`）。`tests/look-webkit.ts` 逐像素比较两个版本在 Mac 上的关键界面。
+**自动测试。** PR 上两个系统都跑 check、test、build；打标签时再打安装包，并在云主机上安装、启动、关闭、模拟崩溃、卸载（`tests/windows-app.ts`）；界面操作按 `docs/windows.md` 在真机上检查。`tests/look-webkit.ts` 逐像素比较两个版本在 Mac 上的关键界面。

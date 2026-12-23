@@ -1306,7 +1306,8 @@ if (process.argv[1] && system.key(fileURLToPath(import.meta.url)) === system.key
   const port = Number(process.env.RYMOUX_SERVER_PORT || 4317);
   const token = randomBytes(32).toString("hex");
   const root = process.env.RYMOUX_DATA_DIR || system.dataFolder();
-  const firstRun = !existsSync(root);
+  // The desktop app may have made the folder already, for its own web view.
+  const firstRun = !existsSync(join(root, "settings.json"));
   const store = new Store(root);
   // The desktop app discards stderr, so what the server reports there also goes to the error log.
   const errors = new ErrorLog(root), print = console.error;
