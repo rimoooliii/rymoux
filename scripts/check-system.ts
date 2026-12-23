@@ -1,7 +1,6 @@
 // Part of npm run check: shared code never asks which system it runs on. What differs is in src/system, both systems
 // complete (the compiler sees to that, and here: nothing in the interface is optional), or in the desktop apps.
 import { readdirSync, readFileSync } from "node:fs";
-import { join } from "node:path";
 import ts from "typescript";
 
 const signs: [RegExp, string][] = [
@@ -13,7 +12,7 @@ const signs: [RegExp, string][] = [
 ];
 const problems: string[] = [];
 const list = (folder: string): string[] => readdirSync(folder, { withFileTypes: true }).flatMap((entry) => entry.isDirectory()
-  ? ["codex-types", "nebulae"].includes(entry.name) || join(folder, entry.name) === join("src", "system") ? [] : list(join(folder, entry.name)) : [join(folder, entry.name)]);
+  ? ["codex-types", "nebulae"].includes(entry.name) || folder + "/" + entry.name === "src/system" ? [] : list(folder + "/" + entry.name) : [folder + "/" + entry.name]);
 for (const file of list("src").filter((name) => /\.(?:tsx?|css)$/.test(name))) {
   let text = readFileSync(file, "utf8");
   // Comments may name systems; code may not.

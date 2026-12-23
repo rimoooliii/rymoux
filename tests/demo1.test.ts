@@ -1,6 +1,6 @@
 // DEMO1: a variant's data folder, link scheme and first run; runtimes that are not installed; the exported diagnostics.
 import { execFile } from "node:child_process";
-import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, writeFile } from "node:fs/promises";
 import { homedir, tmpdir, userInfo } from "node:os";
 import { join } from "node:path";
 import { promisify } from "node:util";
@@ -8,11 +8,11 @@ import { afterEach, beforeEach, expect, test } from "vitest";
 import { anonymous, ErrorLog } from "../src/server/diagnostics.js";
 import { createApp } from "../src/server/index.js";
 import { Store } from "../src/server/store.js";
-import { onWindows, repository, rx } from "./here.js";
+import { onWindows, repository, rx, remove } from "./here.js";
 
 let root: string;
 beforeEach(async () => { root = await mkdtemp(join(tmpdir(), "rymoux-demo1-")); });
-afterEach(async () => { await rm(root, { recursive: true, force: true }); });
+afterEach(async () => { await remove(root); });
 
 async function setup(firstRun = false) {
   const store = new Store(join(root, "data"));

@@ -1,10 +1,11 @@
-import { mkdtemp, mkdir, rm, symlink, utimes, writeFile } from "node:fs/promises";
+import { mkdtemp, mkdir, symlink, utimes, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, test } from "vitest";
 import { createApp } from "../src/server/index.js";
 import { Runner } from "../src/server/runner.js";
 import { defaultSettings, Store } from "../src/server/store.js";
+import { remove } from "./here.js";
 
 test("records new and modified figures once per turn and responds to the figure preference", async () => {
   const root = await mkdtemp(join(tmpdir(), "rymoux-ux2-"));
@@ -66,5 +67,5 @@ test("records new and modified figures once per turn and responds to the figure 
     expect(prompts[1]).toContain("角色设定已更新");
     expect((await store.messages(session.id)).at(-1)?.session).toBe("resumed");
     expect(starts).toBe(1);
-  } finally { runner.close(); await rm(root, { recursive: true, force: true }); }
+  } finally { runner.close(); await remove(root); }
 });

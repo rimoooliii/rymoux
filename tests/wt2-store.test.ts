@@ -1,12 +1,13 @@
-import { appendFile, mkdtemp, rename, rm, writeFile } from "node:fs/promises";
+import { appendFile, mkdtemp, rename, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, onTestFinished, test } from "vitest";
 import { record, Store } from "../src/server/store.js";
+import { remove } from "./here.js";
 
 test("lists and searches without JSONL reads, including after edits and restart", async () => {
   const root = await mkdtemp(join(tmpdir(), "rymoux-index-"));
-  onTestFinished(() => rm(root, { recursive: true, force: true }));
+  onTestFinished(() => remove(root));
   let store = new Store(root);
   await store.init();
   const { id } = await store.create({}, "codex");

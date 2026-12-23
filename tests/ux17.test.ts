@@ -12,10 +12,11 @@ import { record, Store } from "../src/server/store.js";
 import type { Runtime } from "../src/server/types.js";
 import { RenderMarkdown } from "../src/web/Message.js";
 import { isScratch } from "../src/web/Files.js";
+import { remove } from "./here.js";
 
 let root: string;
 beforeEach(async () => { root = await mkdtemp(join(tmpdir(), "rymoux-ux17-")); });
-afterEach(async () => { await rm(root, { recursive: true, force: true }); });
+afterEach(async () => { await remove(root); });
 
 test("specs: used for the project, for one conversation or for one message; agents list and read them", async () => {
   const store = new Store(join(root, "data"));

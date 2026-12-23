@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { promisify } from "node:util";
 import { expect, test } from "vitest";
 import { longOutput, report, summarize } from "../src/server/compress.js";
-import { rx } from "./here.js";
+import { rx, remove } from "./here.js";
 
 const filler = (count: number) => Array.from({ length: count }, (_, index) => "  ok step " + index).join("\n");
 
@@ -119,7 +119,7 @@ test("rx runs the command, passes its status through and saves the whole output"
     expect(saved).toContain("# exit 3 after");
     const missing = await promisify(execFile)(rx[0], [...rx.slice(1), "no-such-command-rymoux"], { env: { ...process.env, RYMOUX_RX_DIR: folder } }).catch((error) => error);
     expect(missing.code).toBe(127);
-  } finally { await rm(folder, { recursive: true, force: true }); }
+  } finally { await remove(folder); }
 });
 
 test("the Claude Code hook replaces only long Bash output, never an rx call", async () => {
@@ -138,5 +138,5 @@ test("the Claude Code hook replaces only long Bash output, never an rx call", as
     expect(await hook({ tool_name: "Bash", tool_input: { command: "ls" }, tool_response: { stdout: "a\nb", stderr: "" } })).toBe("");
     expect(await hook({ tool_name: "Read", tool_input: {}, tool_response: long })).toBe("");
     expect(await readdir(folder)).toHaveLength(1);
-  } finally { await rm(folder, { recursive: true, force: true }); }
+  } finally { await remove(folder); }
 });

@@ -1,5 +1,5 @@
 // Windows.
-import { execFile, execFileSync, spawn } from "node:child_process";
+import { execFile, execFileSync, spawn, spawnSync } from "node:child_process";
 import { existsSync, lstatSync, readFileSync, realpathSync } from "node:fs";
 import { mkdir, readFile, rename, rm, writeFile } from "node:fs/promises";
 import { createRequire } from "node:module";
@@ -109,8 +109,8 @@ export const windows: System = {
     return { file: existsSync(beside) ? beside : process.execPath, args: [target, ...args] };
   },
   end(child) {
-    // The whole tree at once, while its root is still there to find the rest by.
-    if (child.pid && child.exitCode === null) spawn(join(systemRoot, "System32", "taskkill.exe"), ["/pid", String(child.pid), "/T", "/F"], { ...quiet, stdio: "ignore" }).once("error", () => child.kill());
+    // The whole tree at once, while its root is still there to find the rest by; and waited for, as a kill elsewhere is.
+    if (child.pid && child.exitCode === null) spawnSync(join(systemRoot, "System32", "taskkill.exe"), ["/pid", String(child.pid), "/T", "/F"], { ...quiet, stdio: "ignore", timeout: 5000 });
   },
   dsh: () => "dsh",
   installGuide: {
@@ -167,6 +167,11 @@ export const windows: System = {
   fromGit: (path) => normalize(path),
   git: ["-c", "core.longpaths=true", "-c", "core.safecrlf=false"],
   gitExact: ["-c", "core.autocrlf=false"],
+  async convertedByGit(root, paths) {
+    // Git for Windows writes CRLF unless told otherwise; agents and many editors write LF.
+    const ends = await Promise.all(paths.map(async (path) => { const bytes = await readFile(join(root, path)).catch(() => undefined); return bytes && !bytes.includes(0) && bytes.includes("\n") && !bytes.includes("\r\n"); }));
+    return paths.filter((_, index) => ends[index]);
+  },
   likeBefore: (before, text) => before.includes("\r\n") && !/(?:^|[^\r])\n/.test(before) ? text.replace(/\r?\n/g, "\r\n") : text,
   async replace(from, to) {
     // A virus scanner or an indexer may hold a file for a moment after it was written, and Windows then refuses.

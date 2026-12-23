@@ -3,6 +3,7 @@ import { join } from "node:path";
 import { expect, test } from "vitest";
 import { createWorktree, inspectRepository, removeWorktree, reviewWorktree } from "../../src/git/worktree.js";
 import { repository } from "./fixture.js";
+import { onWindows } from "../here.js";
 
 test("creates parallel checkouts from a pinned revision and discovers them from a nested directory", async () => {
   const { cwd, root, git, write } = await repository();
@@ -35,7 +36,7 @@ test("creates parallel checkouts from a pinned revision and discovers them from 
 
 test("reports detached, locked and missing checkouts without opening them or pruning their entries", async () => {
   const { cwd, root, git } = await repository();
-  const path = join(root, "draft\n1");
+  const path = join(root, onWindows ? "draft 1" : "draft\n1");
   await git("worktree", "add", "--detach", path, "HEAD");
   const { worktree } = await createWorktree(cwd, { path: join(root, "other"), branch: "topic", base: "HEAD" });
   await git("worktree", "lock", "--reason", "保留草稿", worktree.path);

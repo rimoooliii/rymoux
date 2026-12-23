@@ -15,10 +15,11 @@ import { inkMarkdown, inkMarks } from "../src/web/ink.js";
 import { RenderMarkdown, splitConventions } from "../src/web/Message.js";
 import { specFromFile } from "../src/web/Specs.js";
 import { youngTableaux } from "../src/web/tableau.js";
+import { remove } from "./here.js";
 
 let root: string;
 beforeEach(async () => { root = await mkdtemp(join(tmpdir(), "rymoux-ux18-")); });
-afterEach(async () => { await rm(root, { recursive: true, force: true }); });
+afterEach(async () => { await remove(root); });
 const html = (text: string, streaming = false) => renderToStaticMarkup(createElement(RenderMarkdown, { text, streaming }));
 const words = (text: string, streaming = false) => html(text, streaming).replace(/<annotation[\s\S]*?<\/annotation>/g, "").replace(/<[^>]+>/g, "");
 

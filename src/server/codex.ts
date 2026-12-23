@@ -88,6 +88,7 @@ export function codexMcpArgs(host?: AgentHost, timeoutSeconds = 300) {
 export class CodexRuntime implements Runtime {
   private child?: ChildProcessWithoutNullStreams;
   private ended?: ChildProcessWithoutNullStreams;
+  private closed?: ChildProcessWithoutNullStreams;
   private peer?: ReturnType<typeof appServerConnection>;
   private models: Model[] = [];
   private selected = new Map<string, { model?: string; effort?: string; mode?: string }>();
@@ -100,7 +101,7 @@ export class CodexRuntime implements Runtime {
   constructor(private config: RuntimeConfig, private emit: (event: RunEvent) => void, private log?: (packet: unknown) => void, private host?: AgentHost) {}
 
   get alive() {
-    return this.child?.pid !== undefined && this.child.exitCode === null && this.child.signalCode === null && this.child !== this.ended;
+    return this.child?.pid !== undefined && this.child.exitCode === null && this.child.signalCode === null && this.child !== this.ended && this.child !== this.closed;
   }
 
   private async connect(cwd: string) {
@@ -142,6 +143,7 @@ export class CodexRuntime implements Runtime {
         async ({ params }) => ({ decision: await this.permission(params, "修改文件", { kind: "edit", paths: this.itemPaths.get(params.itemId) }) }));
     const peer = appServerConnection(client, child, this.log);
     this.peer = peer;
+    void peer.closed.then(() => { this.closed = child; });
     child.once("close", () => {
       for (const id of this.pending.keys()) this.respond(id, null);
       peer.close(new Error("Codex app-server 进程退出"));

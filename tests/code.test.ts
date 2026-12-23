@@ -13,7 +13,7 @@ import { keep, keptTurns, snapshot, versionStore } from "../src/server/versions.
 import { titleFrom } from "../src/server/title.js";
 import { quotedText, splitQuoted } from "../src/web/quoted.js";
 import type { RunEvent, Runtime } from "../src/server/types.js";
-import { desktopApp, onWindows } from "./here.js";
+import { desktopApp, onWindows, remove } from "./here.js";
 
 let root: string, project: string;
 beforeEach(async () => {
@@ -21,7 +21,7 @@ beforeEach(async () => {
   project = join(root, "physics");
   await mkdir(join(project, "src"), { recursive: true });
 });
-afterEach(async () => { await rm(root, { recursive: true, force: true }); });
+afterEach(async () => { await remove(root); });
 
 async function setup(work: (text: string, emit: (event: RunEvent) => void) => Promise<void> = async () => {}) {
   const store = new Store(join(root, "data"));
@@ -134,6 +134,7 @@ test("a question about quoted code is named after the question", () => {
 for (const kind of ["a folder without Git", "a Git repository"]) test("a turn is taken back and brought forward again; what changed later is left alone unless asked: " + kind, async () => {
   if (kind === "a Git repository") {
     execFileSync("git", ["init", "-q", project]);
+    execFileSync("git", ["-C", project, "config", "core.autocrlf", "false"]);
     await writeFile(join(project, ".gitattributes"), "*.txt text eol=lf\n");
   }
   let work: () => Promise<void> = async () => {};
@@ -283,9 +284,9 @@ test("a file outside the folder opens only when dropped on the column or named b
   await writeFile(outside, "a = 1\n"); await writeFile(named, "b = 1\n"); await writeFile(join(project, "in.py"), "c = 1\n");
   const open = (id: string, path: string) => call(id + "/code?path=" + encodeURIComponent(path));
   expect((await open(main.id, outside)).status).toBe(400);
-  expect((await call(main.id + "/dropped", "POST", { paths: [outside, join(project, "in.py"), project] })).body).toEqual([outside, "in.py"]);
+  expect((await call(main.id + "/dropped", "POST", { paths: [outside, join(project, "in.py"), project] })).body).toEqual([outside.replaceAll("\\", "/"), "in.py"]);
   const { body } = await open(main.id, outside);
-  expect(body).toMatchObject({ path: outside, text: "a = 1\n" });
+  expect(body).toMatchObject({ path: outside.replaceAll("\\", "/"), text: "a = 1\n" });
   expect((await call(main.id + "/code", "PUT", { path: outside, text: "a = 2\n", hash: body.hash })).status).toBe(200);
   expect(await readFile(outside, "utf8")).toBe("a = 2\n");
   expect((await open(other.id, outside)).status).toBe(400);

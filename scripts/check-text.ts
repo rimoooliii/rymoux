@@ -4,7 +4,6 @@
 //   desktop/macos  say("中文", "English") side by side.
 // It reads the syntax, so nobody has to remember the rule.
 import { readdirSync, readFileSync } from "node:fs";
-import { join } from "node:path";
 import ts from "typescript";
 import { english } from "../src/i18n/english.js";
 import { fromServer } from "../src/i18n/fromServer.js";
@@ -41,7 +40,7 @@ for (const [key, value] of [...Object.entries(english), ...Object.entries(fromSe
   if (han.test(text.replaceAll("## 约定", "").replace("语言", ""))) problems.push(`Chinese in the English: ${text}`);
 }
 
-const list = (folder: string): string[] => readdirSync(folder, { withFileTypes: true }).flatMap((entry) => entry.isDirectory() ? ["codex-types", "dev", "nebulae"].includes(entry.name) ? [] : list(join(folder, entry.name)) : [join(folder, entry.name)]);
+const list = (folder: string): string[] => readdirSync(folder, { withFileTypes: true }).flatMap((entry) => entry.isDirectory() ? ["codex-types", "dev", "nebulae"].includes(entry.name) ? [] : list(folder + "/" + entry.name) : [folder + "/" + entry.name]);
 function pieces(node: ts.Node): string {
   if (ts.isStringLiteralLike(node)) return node.text;
   if (ts.isTemplateExpression(node)) return node.head.text + node.templateSpans.map(({ literal }) => "{}" + literal.text).join("");

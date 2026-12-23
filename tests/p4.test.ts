@@ -1,4 +1,4 @@
-import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, readFile, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Hono } from "hono";
@@ -9,6 +9,7 @@ import { saveAttachment } from "../src/server/files.js";
 import { createApp } from "../src/server/index.js";
 import { record, Store } from "../src/server/store.js";
 import type { RunEvent } from "../src/server/types.js";
+import { remove } from "./here.js";
 
 test("DeepSeek goes through a fake HTTP endpoint, streams text, injects project memory and omits PDFs", async () => {
   const cwd = await mkdtemp(join(tmpdir(), "rymoux-deepseek-test-"));
@@ -60,7 +61,7 @@ test("DeepSeek goes through a fake HTTP endpoint, streams text, injects project 
     expect(await readFile(join(store.sessionDir(session.id), "messages.jsonl"), "utf8")).not.toContain(key);
   } finally {
     vi.unstubAllEnvs();
-    await rm(cwd, { recursive: true, force: true });
+    await remove(cwd);
   }
 });
 
@@ -82,5 +83,5 @@ test("exports Markdown and JSONL through authenticated downloads and updates set
         handoff: { recentTurns: 4, maxChars: 5000, memoryMaxChars: 2000 } }) });
     expect(patch.status).toBe(200);
     expect(await store.settings()).toMatchObject({ activeRuntimeId: "codex", debugProtocolLog: true });
-  } finally { await rm(root, { recursive: true, force: true }); }
+  } finally { await remove(root); }
 });

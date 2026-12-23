@@ -1,4 +1,4 @@
-import { mkdtemp, readdir, rm, appendFile, stat, readFile } from "node:fs/promises";
+import { mkdtemp, readdir, appendFile, stat, readFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
@@ -8,7 +8,7 @@ import { createApp, watchNotices } from "../src/server/index.js";
 import { watchCompanion } from "../src/server/companion.js";
 import { Conflict, Runner } from "../src/server/runner.js";
 import { record, Store } from "../src/server/store.js";
-import { repository } from "./here.js";
+import { repository, remove } from "./here.js";
 
 const config = { id: "google", label: "Fake", kind: "acp" as const,
   command: process.execPath, args: ["--import", import.meta.resolve("tsx"), repository("tests/fake-agent.ts")] };
@@ -24,7 +24,7 @@ beforeEach(async () => {
 });
 afterEach(async () => {
   runner.close();
-  await rm(root, { force: true, recursive: true });
+  await remove(root);
 });
 
 test("native notices distinguish waiting, resolution, completion, failure and cancellation, named by session", async () => {

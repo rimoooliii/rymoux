@@ -13,10 +13,11 @@ import { searchAll, type Piece } from "../src/server/search.js";
 import { record, Store } from "../src/server/store.js";
 import type { SessionSummary } from "../src/server/types.js";
 import { neighbour, shortcutFor } from "../src/web/shortcuts.js";
+import { remove } from "./here.js";
 
 let root: string, store: Store;
 beforeEach(async () => { root = await mkdtemp(join(tmpdir(), "rymoux-ux19-")); store = new Store(join(root, "data")); await store.init(); });
-afterEach(async () => { await rm(root, { recursive: true, force: true }); });
+afterEach(async () => { await remove(root); });
 const read = (pieces: Piece[]) => pieces.map(({ text, tex }) => text ?? "⟨" + tex + "⟩").join("");
 const marked = (pieces: Piece[]) => pieces.filter(({ hit }) => hit).map(({ text, tex }) => text ?? tex);
 

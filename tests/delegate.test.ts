@@ -25,7 +25,7 @@ async function setup(options: { git?: boolean; delegation?: Partial<DelegationSe
   await writeFile(join(cwd, "notes.md"), "notes\n");
   if (options.git) {
     const git = (...args: string[]) => execFileSync("git", args, { cwd, stdio: "pipe" });
-    git("init", "-q"); git("-c", "user.email=t@x", "-c", "user.name=t", "add", "-A"); git("-c", "user.email=t@x", "-c", "user.name=t", "commit", "-qm", "init");
+    git("init", "-q"); git("config", "core.autocrlf", "false"); git("-c", "user.email=t@x", "-c", "user.name=t", "add", "-A"); git("-c", "user.email=t@x", "-c", "user.name=t", "commit", "-qm", "init");
   }
   store = new Store(join(root, "data"));
   await store.init();

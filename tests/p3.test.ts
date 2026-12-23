@@ -6,6 +6,7 @@ import { createApp } from "../src/server/index.js";
 import { Store } from "../src/server/store.js";
 import { loadProject, projectMacros } from "../src/server/project.js";
 import type { Attachment } from "../src/server/types.js";
+import { remove } from "./here.js";
 
 test("uploads source as inert text and retains binary files without enabling arbitrary workspace reads", async () => {
   const root = await mkdtemp(join(tmpdir(), "rymoux-uploads-"));
@@ -46,7 +47,7 @@ test("uploads source as inert text and retains binary files without enabling arb
     await writeFile(join(folder, "local.html"), source);
     await symlink(join(folder, "local.html"), join(folder, "2026-12-13_123456_1.html"));
     expect((await get("attachments/2026-12-13_123456_1.html")).status).toBe(400);
-  } finally { await rm(root, { recursive: true, force: true }); }
+  } finally { await remove(root); }
 });
 
 test("uploads to the configured directory, rejects traversal, symlinks and oversized or unsupported files", async () => {
@@ -83,5 +84,5 @@ test("uploads to the configured directory, rejects traversal, symlinks and overs
     await rm(join(cwd, ".aiclient/project.json"));
     expect(await loadProject(cwd)).toMatchObject({ attachmentsDir: "attachments", injectForNoFileAccess: ["AGENTS.md"] });
     expect(await projectMacros(cwd)).toBe("");
-  } finally { await rm(root, { recursive: true, force: true }); }
+  } finally { await remove(root); }
 });

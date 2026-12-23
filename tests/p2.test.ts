@@ -6,7 +6,7 @@ import { buildHandoff } from "../src/server/handoff.js";
 import { CodexRuntime } from "../src/server/codex.js";
 import { record } from "../src/server/store.js";
 import type { RunEvent } from "../src/server/types.js";
-import { repository } from "./here.js";
+import { repository, remove } from "./here.js";
 
 test("handoff uses complete recent turns, escapes delimiters, and keeps pins within required content", () => {
   const old = record("user", "older message");
@@ -52,6 +52,6 @@ test("uses app-server model capabilities, thread IDs, native restore, and reply 
   } finally {
     runtime.kill();
     resumed.kill();
-    await rm(cwd, { recursive: true, force: true });
+    await remove(cwd);
   }
 });

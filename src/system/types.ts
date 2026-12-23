@@ -81,6 +81,8 @@ export interface System {
   git: string[];
   /** Options for Git commands that must keep files byte for byte. */
   gitExact: string[];
+  /** Those of `paths` (relative to `root`) that Git would put back with other line ends than they have now. */
+  convertedByGit(root: string, paths: string[]): Promise<string[]>;
   /** `text` with the line ends of the file it replaces. */
   likeBefore(before: string, text: string): string;
   /** Puts `from` in the place of `to`, at once. */

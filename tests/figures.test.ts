@@ -1,4 +1,4 @@
-import { mkdtemp, mkdir, readFile, rm, symlink } from "node:fs/promises";
+import { mkdtemp, mkdir, readFile, symlink } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, test } from "vitest";
@@ -6,6 +6,7 @@ import { createApp } from "../src/server/index.js";
 import { maxSvgBytes } from "../src/server/files.js";
 import { Store } from "../src/server/store.js";
 import { workspaceImagePath } from "../src/web/Figure.js";
+import { remove } from "./here.js";
 
 test("normalizes workspace images and rejects absolute paths outside the workspace", () => {
   const origin = "http://127.0.0.1:4317";
@@ -50,5 +51,5 @@ test("saves unique SVGs only under the workspace and serves them with the image 
     expect((await save(svg, "/api/sessions/" + escapedSession.id)).status).toBe(400);
     const side = await data.create({ cwd, parentId: session.id }, "codex");
     expect((await save(svg, "/api/sessions/" + side.id)).status).toBe(201);
-  } finally { await rm(root, { recursive: true, force: true }); }
+  } finally { await remove(root); }
 });

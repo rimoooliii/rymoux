@@ -5,6 +5,7 @@ import { expect, test } from "vitest";
 import { Runner } from "../src/server/runner.js";
 import { defaultSettings, Store } from "../src/server/store.js";
 import type { Runtime } from "../src/server/types.js";
+import { remove } from "./here.js";
 
 const [claude, codex] = defaultSettings.runtimes;
 
@@ -45,7 +46,7 @@ test("retrying one agent's turn keeps the other agents' CLI sessions", async () 
     const replies = (await store.messages(meta.id)).filter(({ role }) => role === "assistant");
     expect(replies.map(({ session }) => session)).toEqual([undefined, "new", "resumed"]);
     expect(prompts.at(-1)?.text).not.toContain("<handoff");
-  } finally { runner.close(); await rm(root, { recursive: true, force: true }); }
+  } finally { runner.close(); await remove(root); }
 });
 
 test("side tabs run at the same time, each with its own agent process", async () => {
@@ -66,5 +67,5 @@ test("side tabs run at the same time, each with its own agent process", async ()
     while (prompts.length < 2) await new Promise((resolve) => setTimeout(resolve, 5));
     release();
     await runner.settle();
-  } finally { runner.close(); await rm(root, { recursive: true, force: true }); }
+  } finally { runner.close(); await remove(root); }
 });

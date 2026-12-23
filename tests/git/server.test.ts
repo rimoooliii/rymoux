@@ -6,13 +6,14 @@ import { AcpRuntime } from "../../src/server/acp.js";
 import { createApp } from "../../src/server/index.js";
 import { record, Store } from "../../src/server/store.js";
 import { repository } from "./fixture.js";
+import { repository as repositoryFile, onWindows } from "../here.js";
 
 async function project() {
   const repo = await repository();
   const store = new Store(join(repo.root, "data"));
   const { app, runner } = await createApp({ store, port: 4317, token: "fixture",
     factory: (config, emit) => new AcpRuntime({ ...config, command: process.execPath,
-      args: ["--import", import.meta.resolve("tsx"), new URL("../fake-agent.ts", import.meta.url).pathname] }, emit) });
+      args: ["--import", import.meta.resolve("tsx"), repositoryFile("tests/fake-agent.ts")] }, emit) });
   onTestFinished(() => runner.close());
   const folder = join(repo.cwd, "chapter");
   await mkdir(folder);
@@ -27,7 +28,7 @@ async function project() {
 test("reviews the whole checkout, restricts patches to literal listed paths and identifies binary files", async () => {
   const { git, write, call, patch } = await project();
   await git("config", "diff.relative", "true");
-  const renamed = "推导\t新\n名.txt";
+  const renamed = onWindows ? "推导 新 名.txt" : "推导\t新\n名.txt";
   await git("mv", "old name.txt", renamed);
   await git("rm", "notes.md");
   await write("a.txt", "added\n");

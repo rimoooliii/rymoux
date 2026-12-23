@@ -126,6 +126,7 @@ export const mac: System = {
   fromGit: (path) => path,
   git: [],
   gitExact: [],
+  convertedByGit: async () => [],
   likeBefore: (_before, text) => text,
   replace: (from, to) => rename(from, to),
   removeFolder: (path) => rm(path, { recursive: true, force: true }),

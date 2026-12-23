@@ -8,7 +8,7 @@ import { mkdir, readFile, realpath, rm, writeFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import { join, sep } from "node:path";
 import { system } from "../system/index.js";
-import { repositoryRoot, snapshotTree } from "../git/changes.js";
+import { putBack, repositoryRoot, snapshotTree } from "../git/changes.js";
 import { walk } from "./workspace.js";
 
 /** `gitDir`: the store of a folder that is not in a repository. */
@@ -112,7 +112,9 @@ export async function plan(store: VersionStore, from: string, to: string) {
 export async function switchTo(store: VersionStore, to: string, paths: string[]) {
   const listed = new Set((await git(store, ["ls-tree", "-r", "--name-only", "-z", to])).split("\0"));
   const present = paths.filter((path) => listed.has(path));
-  if (present.length) await git(store, ["restore", "--source=" + to, "--worktree", "--pathspec-from-file=-", "--pathspec-file-nul"], present.join("\0") + "\0");
+  const restore = (files: string[]) => git(store, ["restore", "--source=" + to, "--worktree", "--pathspec-from-file=-", "--pathspec-file-nul"], files.join("\0") + "\0");
+  // Rymoux's own store never converts anything.
+  if (present.length) await (store.gitDir ? restore(present) : putBack(store.root, to, present, restore));
   for (const path of paths) if (!listed.has(path)) await rm(join(store.root, path), { force: true });
   return (await snapshot(store))!;
 }

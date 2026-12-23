@@ -2,7 +2,7 @@ import { displayTitle } from "./title.js";
 import { matchesAll, matchMessage, searchTerms, type Span, type Term } from "./match.js";
 import { system } from "../system/index.js";
 import { randomUUID } from "node:crypto";
-import { mkdir, open, readFile, readdir, realpath, rm, writeFile } from "node:fs/promises";
+import { mkdir, open, readFile, readdir, realpath, rm, truncate, writeFile } from "node:fs/promises";
 import { basename, join } from "node:path";
 import type { Message, ProjectDisplay, Role, SessionMeta, SessionSummary, Settings, RuntimeConfig } from "./types.js";
 import { defaultDelegation, normalizeDelegation } from "./tiers.js";
@@ -261,7 +261,7 @@ export class Store {
         // Only scan new bytes. Discard a torn final record, never a complete line.
         const tail = handle.createReadStream({ start: index.end, end: size - 1, autoClose: false });
         indexBytes(index, Buffer.concat(await tail.toArray()));
-        if (index.end < size) await handle.truncate(index.end);
+        if (index.end < size) await truncate(this.historyPath(id), index.end);
       }
       message.seq = index.seq + 1;
       const line = JSON.stringify(message) + "\n";

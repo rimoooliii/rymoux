@@ -7,6 +7,7 @@ import { createApp } from "../src/server/index.js";
 import { record, Store } from "../src/server/store.js";
 import { titleFrom } from "../src/server/title.js";
 import { writeTranscript } from "../src/server/conversation.js";
+import { remove } from "./here.js";
 
 test("automatic titles put the topic first in questions, quotations and worker tasks", () => {
   expect(titleFrom("> 请帮我核对狄拉克方程\n\n为什么？")).toBe("狄拉克方程核对");
@@ -88,5 +89,5 @@ test("deletion removes a single message, prior agent context, pins, search hits 
     expect((await call("/" + manual.id + "/messages/" + one.id, "DELETE")).status).toBe(200);
     expect((await store.get(manual.id))?.title).toBe("请保留原名");
     expect(await store.messages(manual.id)).toEqual([]);
-  } finally { runner.close(); await rm(root, { recursive: true, force: true }); }
+  } finally { runner.close(); await remove(root); }
 });

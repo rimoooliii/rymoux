@@ -2,7 +2,7 @@
 // conversation's project roles before its first message, the advanced settings round trip, command review and
 // recovery points.
 import { execFileSync } from "node:child_process";
-import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
@@ -13,10 +13,11 @@ import { academicWriting } from "../src/server/project.js";
 import { record, Store } from "../src/server/store.js";
 import type { Message, Runtime } from "../src/server/types.js";
 import { recoveryPoint, takeSnapshot } from "../src/server/workspace.js";
+import { remove } from "./here.js";
 
 let root: string;
 beforeEach(async () => { root = await mkdtemp(join(tmpdir(), "rymoux-fix1-")); });
-afterEach(async () => { await rm(root, { recursive: true, force: true }); });
+afterEach(async () => { await remove(root); });
 
 async function app() {
   const store = new Store(join(root, "data"));
@@ -156,7 +157,7 @@ test("command review: Git state and recursive deletes are refused through rx, sh
 
 test("recovery points: a commit of the whole work tree (untracked files, not ignored ones) under refs/rymoux/, newest 20 kept, branches and index untouched", async () => {
   const git = (...args: string[]) => execFileSync("git", args, { cwd: root, encoding: "utf8" });
-  git("init", "-q");
+  git("init", "-q"); git("config", "core.autocrlf", "false");
   await writeFile(join(root, ".gitignore"), "secret.txt\n");
   await writeFile(join(root, "a.txt"), "a\n");
   git("add", "-A"); git("-c", "user.email=t@x", "-c", "user.name=t", "commit", "-qm", "init");

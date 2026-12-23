@@ -1,6 +1,6 @@
 // UX13: a conversation without a folder (side tabs too) lists the documents its agent delivered, including those its
 // edit tools wrote outside the folder; only listed outside files can be opened.
-import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
@@ -8,10 +8,11 @@ import { writtenElsewhere } from "../src/server/conversation.js";
 import { createApp } from "../src/server/index.js";
 import { Store } from "../src/server/store.js";
 import type { Runtime } from "../src/server/types.js";
+import { remove } from "./here.js";
 
 let root: string;
 beforeEach(async () => { root = await mkdtemp(join(tmpdir(), "rymoux-ux13-")); });
-afterEach(async () => { await rm(root, { recursive: true, force: true }); });
+afterEach(async () => { await remove(root); });
 
 test("a side session without a folder lists what its agent delivered, in its own folder and through its edit tools elsewhere", async () => {
   const store = new Store(join(root, "data"));
@@ -37,7 +38,7 @@ test("a side session without a folder lists what its agent delivered, in its own
   await vi.waitFor(() => expect(runner.isRunning(side.id)).toBe(false));
   const reply = (await store.messages(side.id)).at(-1)!;
   const real = await import("node:fs/promises").then(({ realpath }) => realpath(outside));
-  expect(reply.files).toEqual(["paper.pdf", real]);
+  expect(reply.files).toEqual(["paper.pdf", real.replaceAll("\\", "/")]);
   // An absolute path opens only when a reply of this session listed it.
   expect((await call(`/api/sessions/${side.id}/open`, { path: join(root, "elsewhere.pdf") })).status).toBe(400);
   runner.close();

@@ -1,5 +1,5 @@
 import { execFile } from "node:child_process";
-import { mkdir, mkdtemp, readFile, rm, symlink, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { promisify } from "node:util";
@@ -7,6 +7,7 @@ import { expect, test } from "vitest";
 import { collectExportImages } from "../src/server/export.js";
 import { createApp } from "../src/server/index.js";
 import { record, Store } from "../src/server/store.js";
+import { remove, onWindows } from "./here.js";
 
 const svg = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 10 10"><circle cx="5" cy="5" r="4"/></svg>';
 const png = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/wcAAgAB/aw2RBcAAAAASUVORK5CYII=", "base64");
@@ -42,7 +43,7 @@ test("collects workspace images, embedded SVG, turn figures and image attachment
       ["generated.png", "figure-3.png"], ["附件图.png", "figure-4.png"],
     ]);
     expect(entries[0].filter((part) => typeof part === "string").join("")).not.toContain("[outside]:");
-  } finally { await rm(temp, { recursive: true, force: true }); }
+  } finally { await remove(temp); }
 });
 
 test("rewrites ZIP Markdown to bundled filenames and keeps selected messages in timeline order", async () => {
@@ -67,8 +68,9 @@ test("rewrites ZIP Markdown to bundled filenames and keeps selected messages in 
     await writeFile(archive, Buffer.from(await response.arrayBuffer()));
     const files = join(temp, "archive");
     await mkdir(files);
-    // The tar of both systems reads ZIP files, by the program's whole path: Git brings another tar.
-    await promisify(execFile)(process.platform === "win32" ? join(process.env.SystemRoot!, "System32", "tar.exe") : "/usr/bin/tar", ["-xf", archive, "-C", files]);
+    // As the user would open it: with what the system has for ZIP files.
+    if (onWindows) await promisify(execFile)("powershell.exe", ["-NoProfile", "-NonInteractive", "-Command", "Add-Type -AssemblyName System.IO.Compression.FileSystem; [IO.Compression.ZipFile]::ExtractToDirectory($env:RYMOUX_FROM, $env:RYMOUX_TO)"], { env: { ...process.env, RYMOUX_FROM: archive, RYMOUX_TO: files } });
+    else await promisify(execFile)("/usr/bin/ditto", ["-x", "-k", archive, files]);
     const markdown = await readFile(join(files, "两幅图.md"), "utf8");
     expect(markdown).toContain("![图甲](<figures/figure-1.svg>)");
     expect(markdown).toContain("![图丙](<figures/figure-1.svg>)");
@@ -76,5 +78,5 @@ test("rewrites ZIP Markdown to bundled filenames and keeps selected messages in 
     expect(markdown).not.toContain("排除乙");
     expect(markdown).not.toContain(cwd);
     expect(await readFile(join(files, "figures", "figure-1.svg"), "utf8")).toBe(svg);
-  } finally { await rm(temp, { recursive: true, force: true }); }
+  } finally { await remove(temp); }
 });

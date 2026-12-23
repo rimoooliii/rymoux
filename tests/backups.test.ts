@@ -1,15 +1,15 @@
 // The installer keeps the newest three backups of the data folder and moves only its own older ones to the Trash.
 import { execFileSync } from "node:child_process";
-import { chmod, mkdir, mkdtemp, readdir, rm, writeFile } from "node:fs/promises";
+import { chmod, mkdir, mkdtemp, readdir, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, onTestFinished, test } from "vitest";
-import { repository } from "./here.js";
+import { repository, remove } from "./here.js";
 
 // The Mac's installer and its backups; Windows has an installer of its own that leaves the data alone.
 test.skipIf(process.platform === "win32")("installing keeps three backups; anything the installer did not make stays", async () => {
   const root = await mkdtemp(join(tmpdir(), "rymoux 备份 "));
-  onTestFinished(() => rm(root, { recursive: true, force: true }));
+  onTestFinished(() => remove(root));
   const home = join(root, "home"), trash = join(root, "trash"), program = join(root, "app");
   await mkdir(trash, { recursive: true });
   await writeFile(program, `#!/bin/sh\n[ "$1" = --trash-project-folder ] && mv "$2" "${trash}/"\n`);

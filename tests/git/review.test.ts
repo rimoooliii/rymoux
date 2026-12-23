@@ -3,6 +3,7 @@ import { join } from "node:path";
 import { expect, test } from "vitest";
 import { getWorktreeStatus, reviewWorktree } from "../../src/git/worktree.js";
 import { repository } from "./fixture.js";
+import { onWindows } from "../here.js";
 
 test("shows the full checkout when a caller opens a subdirectory and Git defaults to relative diffs", async () => {
   const { cwd, git, write } = await repository();
@@ -16,7 +17,7 @@ test("shows the full checkout when a caller opens a subdirectory and Git default
 
 test("keeps both sides of a rename and separates staged, unstaged, untracked and ignored paths", async () => {
   const { cwd, git, write } = await repository();
-  const path = "推导 1\t表\n格.txt";
+  const path = onWindows ? "推导 1 表 格.txt" : "推导 1\t表\n格.txt";
   await git("mv", "old name.txt", path);
   await write("notes.md", "start\nstaged\n");
   await git("add", "notes.md");
@@ -47,8 +48,9 @@ test("compares the tracked result directly to a divergent base and reports binar
   await git("commit", "-m", "Add base-only file");
   await git("commit", "--allow-empty", "-m", "Advance base");
   await git("switch", "topic");
-  await write("plot\t1.bin", "\0sample");
-  await git("add", "plot\t1.bin");
+  const plot = onWindows ? "plot 1.bin" : "plot\t1.bin";
+  await write(plot, "\0sample");
+  await git("add", plot);
 
   const review = await reviewWorktree(cwd, "main");
   expect(review).toMatchObject({
@@ -57,5 +59,5 @@ test("compares the tracked result directly to a divergent base and reports binar
   expect(review.files).toHaveLength(3);
   expect(review.files).toContainEqual({ path: "main only.txt", additions: 0, deletions: 1 });
   expect(review.files).toContainEqual({ path: "notes.md", additions: 1, deletions: 1 });
-  expect(review.files).toContainEqual({ path: "plot\t1.bin", additions: null, deletions: null });
+  expect(review.files).toContainEqual({ path: plot, additions: null, deletions: null });
 });

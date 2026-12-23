@@ -8,10 +8,11 @@ import { judge } from "../src/server/runner.js";
 import { normalizeDelegation, resolveTier, tierGuide, defaultDelegation, dshFlash } from "../src/server/tiers.js";
 import { parseTasks } from "../src/server/delegate.js";
 import { changesSince, diffSince, restore, takeSnapshot } from "../src/server/workspace.js";
+import { remove } from "./here.js";
 
 let root: string;
 beforeEach(async () => { root = await mkdtemp(join(tmpdir(), "rymoux-units-")); });
-afterEach(async () => { await rm(root, { recursive: true, force: true }); });
+afterEach(async () => { await remove(root); });
 
 test("tiers: DLG1 profiles become tiers, unknown names fall back to the default tier, and the guide never names a model", () => {
   const migrated = normalizeDelegation({ primary: { runtimeId: "codex" }, economy: { runtimeId: "dsh" } });
@@ -63,7 +64,7 @@ test("worker rules: edits only inside writes, web only when allowed, no secrets 
   expect(ask("read", ["/p/keys/id_ed25519"])).toBe(false);
   expect(ask("fetch")).toBe(true);
   expect(ask("other", [], { title: "web_search" })).toBe(true);
-  expect(ask("execute")).toBe(true);
+  expect(ask("execute", [], { command: "git status" })).toBe(true);
   expect(ask("other", [], { mcp: { server: "ext", tool: "x" } })).toBe(false);
   expect(ask("switch_mode")).toBe(false);
   const offline = { ...policy, web: false, writes: [] };
@@ -82,7 +83,7 @@ for (const kind of ["git", "files"] as const) {
     await writeFile(join(folder, "node_modules", "x", "i.js"), "ignored\n");
     if (kind === "git") {
       const git = (...args: string[]) => execFileSync("git", args, { cwd: folder, stdio: "pipe" });
-      git("init", "-q"); git("-c", "user.email=t@x", "-c", "user.name=t", "add", "-A"); git("-c", "user.email=t@x", "-c", "user.name=t", "commit", "-qm", "init");
+      git("init", "-q"); git("config", "core.autocrlf", "false"); git("-c", "user.email=t@x", "-c", "user.name=t", "add", "-A"); git("-c", "user.email=t@x", "-c", "user.name=t", "commit", "-qm", "init");
     }
     const snapshot = await takeSnapshot(folder, join(root, "store"));
     expect(snapshot.kind).toBe(kind);
@@ -98,7 +99,7 @@ for (const kind of ["git", "files"] as const) {
     expect(diff.patch).toContain("diff --git a/src/new.ts b/src/new.ts");
     // The reverse patch undoes the worker's changes.
     await writeFile(join(root, "reverse.diff"), diff.reverse);
-    execFileSync("git", ["apply", join(root, "reverse.diff")], { cwd: folder, stdio: "pipe" });
+    execFileSync("git", ["-c", "core.autocrlf=false", "apply", join(root, "reverse.diff")], { cwd: folder, stdio: "pipe" });
     expect(await readFile(join(folder, "src", "a.ts"), "utf8")).toBe("one\ntwo\n");
     await expect(readFile(join(folder, "src", "new.ts"), "utf8")).rejects.toThrow();
     // Restoring a path puts back what the snapshot had: a deleted file returns, an added one goes.

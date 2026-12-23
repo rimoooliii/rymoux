@@ -1,4 +1,4 @@
-import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, test, vi } from "vitest";
@@ -7,6 +7,7 @@ import { createApp } from "../src/server/index.js";
 import { Conflict, Runner } from "../src/server/runner.js";
 import { defaultSettings, record, Store } from "../src/server/store.js";
 import type { Runtime, RuntimeFactory } from "../src/server/types.js";
+import { remove } from "./here.js";
 
 const claude = defaultSettings.runtimes[0];
 const codex = defaultSettings.runtimes[1];
@@ -57,7 +58,7 @@ test("preserves runtime bindings and sends only the unseen turns on return", asy
     expect(all.map(({ seq }) => seq)).toEqual([1, 2, 3, 4, 5, 6, 7, 8]);
     expect(sinceLast(all, 0, 4, {}, ".rymoux/conversations/main.md")).not.toContain("first question");
     expect(sinceLast(all, 0, 4, {}, ".rymoux/conversations/main.md")).toContain("更早的内容见完整对话记录文件");
-  } finally { runner.close(); await rm(root, { force: true, recursive: true }); }
+  } finally { runner.close(); await remove(root); }
 });
 
 test("migrates legacy sequences and groups sessions by work directory without editing their records", async () => {
@@ -82,7 +83,7 @@ test("migrates legacy sequences and groups sessions by work directory without ed
     expect((await store.summaries()).map(({ id }) => id)).toEqual([main.id]);
     expect((await store.summaries("", main.id)).map(({ id }) => id)).toEqual([side.id]);
     expect((await store.settings()).handoff.recentTurns).toBe(3);
-  } finally { await rm(root, { force: true, recursive: true }); }
+  } finally { await remove(root); }
 });
 
 test("separates main and side locks, shows side permissions and closes only the side runtime", async () => {
@@ -130,5 +131,5 @@ test("separates main and side locks, shows side permissions and closes only the 
     expect(runner.isBusy("main")).toBe(true);
     prompts.find(({ mode }) => mode === "workspace-write")!.finish();
     await runner.settle();
-  } finally { runner.close(); await rm(root, { force: true, recursive: true }); }
+  } finally { runner.close(); await remove(root); }
 });

@@ -99,6 +99,8 @@ export class AcpRuntime implements Runtime {
   private child?: ChildProcessWithoutNullStreams;
   /** The process this runtime has put an end to. */
   private ended?: ChildProcessWithoutNullStreams;
+  /** The process whose connection has closed: it is ending, though its exit may be reported later. */
+  private closed?: ChildProcessWithoutNullStreams;
   private connection?: ClientSideConnection;
   private sequence = 0;
   private permissions = new Map<string, (reply: RequestPermissionResponse) => void>();
@@ -127,7 +129,7 @@ export class AcpRuntime implements Runtime {
   }
 
   get alive() {
-    return this.child?.pid !== undefined && this.child.exitCode === null && this.child.signalCode === null && this.child !== this.ended;
+    return this.child?.pid !== undefined && this.child.exitCode === null && this.child.signalCode === null && this.child !== this.ended && this.child !== this.closed;
   }
 
   private async connect(cwd: string) {
@@ -195,6 +197,7 @@ export class AcpRuntime implements Runtime {
       }),
     });
     this.connection = connection;
+    void connection.closed.then(() => { this.closed = child; });
     try {
       const result = await connection.initialize({ protocolVersion: PROTOCOL_VERSION, clientCapabilities: {} });
       if (result.protocolVersion !== PROTOCOL_VERSION) throw new Error("ACP 协议版本不兼容");

@@ -2,7 +2,7 @@
 // untouched); search_history and read_history over the original conversations; :remember[…] written only on the
 // user's click and undoable; one-click cards; documents a turn delivers; hidden build folders are not figures.
 import { execFileSync, spawn } from "node:child_process";
-import { mkdir, mkdtemp, readFile, rm, utimes, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, utimes, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
@@ -15,11 +15,11 @@ import { library, writeCard } from "../src/server/knowledge.js";
 import { record, Store } from "../src/server/store.js";
 import type { Runtime } from "../src/server/types.js";
 import { splitConventions } from "../src/web/Message.js";
-import { repository } from "./here.js";
+import { repository, remove } from "./here.js";
 
 let root: string;
 beforeEach(async () => { root = await mkdtemp(join(tmpdir(), "rymoux-mem1-")); });
-afterEach(async () => { await rm(root, { recursive: true, force: true }); });
+afterEach(async () => { await remove(root); });
 
 async function seeded() {
   const store = new Store(join(root, "data"));

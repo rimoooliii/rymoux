@@ -360,7 +360,7 @@ export async function exportSession(format: ExportFormat, session: SessionMeta, 
     await writeFile(source, (format === "html" && macros ? macros + "\n\n" : "") + protectTableMathPipes(markdown), { mode: 0o600 });
     const filter = join(scratch, "images.lua");
     await writeFile(filter, restrictImages(to), { mode: 0o600 });
-    const args = [source, "--from=" + reader, "--standalone", "--lua-filter", filter, "--output", output];
+    const args = [source, "--from=" + reader, "--standalone", "--eol=lf", "--lua-filter", filter, "--output", output];
     if (format === "html") {
       const header = join(scratch, "header.html");
       await writeFile(header, htmlHeader, { mode: 0o600 });

@@ -1,12 +1,12 @@
 import { randomBytes } from "node:crypto";
-import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, test, vi } from "vitest";
 import { createApp } from "../src/server/index.js";
 import { Store } from "../src/server/store.js";
 import type { Status } from "../src/web/api.js";
-import { repository } from "./here.js";
+import { repository, remove } from "./here.js";
 
 test("upgrades the existing runtime list without disturbing DeepSeek API or duplicating Harness", async () => {
   const root = await mkdtemp(join(tmpdir(), "rymoux-upgrade-"));
@@ -34,7 +34,7 @@ test("upgrades the existing runtime list without disturbing DeepSeek API or dupl
     const reordered = (await store.settings()).runtimes;
     expect(reordered.map(r => r.id)).toEqual(ids);
     expect(reordered.find(r => r.id === "dsh")?.command).toBe("/custom/dsh");
-  } finally { await rm(root, { recursive: true, force: true }); }
+  } finally { await remove(root); }
 });
 
 test("loads ACP options on demand, asks on main, rejects side writes before figure approval and respects per-session choices", async () => {
@@ -96,5 +96,5 @@ test("loads ACP options on demand, asks on main, rejects side writes before figu
     for (const kind of ["edit", "execute", "other"]) await answer(main, kind, "no");
     await runner.settle();
     expect((await store.messages(side)).at(-1)?.content).toContain("本轮按需确认");
-  } finally { runner.close(); await rm(root, { recursive: true, force: true }); }
+  } finally { runner.close(); await remove(root); }
 });

@@ -1,6 +1,6 @@
 // What the tests need from the system they run on.
 import { execFileSync } from "node:child_process";
-import { chmod, writeFile } from "node:fs/promises";
+import { chmod, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -32,3 +32,6 @@ export async function desktopApp(folder: string, script: string) {
     { env: { ...process.env, RYMOUX_SOURCE: source, RYMOUX_APP: app }, stdio: "pipe" });
   return app;
 }
+
+/** Removes a test's folder; on Windows a program that has just ended may hold it for a moment. */
+export const remove = (path: string) => rm(path, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 });

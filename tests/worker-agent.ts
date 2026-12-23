@@ -19,6 +19,7 @@ import { Readable, Writable } from "node:stream";
 import { setTimeout as delay } from "node:timers/promises";
 import { promisify } from "node:util";
 import { AgentSideConnection, ndJsonStream, PROTOCOL_VERSION, type SessionConfigOption } from "@agentclientprotocol/sdk";
+import { rx } from "./here.js";
 
 const stream = ndJsonStream(Writable.toWeb(process.stdout), Readable.toWeb(process.stdin) as unknown as ReadableStream<Uint8Array>);
 const sessions = new Map<string, { cwd: string; scenario: string; args: string[]; model: string }>();
@@ -110,7 +111,7 @@ new AgentSideConnection((client) => ({
       await tool("edit", "edit", "src/a.ts");
       if (session.args[0] !== "skip") {
         await delay(20);
-        await promisify(execFile)(join(process.env.RYMOUX_REPO!, "bin", "rx"), ["sh", "-c", session.args.slice(session.args[0] === "then-edit" ? 1 : 0).join(" ")], { cwd: session.cwd }).catch(() => {});
+        await promisify(execFile)(rx[0], [...rx.slice(1), "sh", "-c", session.args.slice(session.args[0] === "then-edit" ? 1 : 0).join(" ")], { cwd: session.cwd }).catch(() => {});
         if (session.args[0] === "then-edit") { await delay(20); await writeFile(join(session.cwd, "src", "a.ts"), "// changed after the check\n"); await tool("edit", "edit", "src/a.ts"); }
       }
       await say(answer({ summary: "改好了并跑了检查" }));

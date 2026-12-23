@@ -7,7 +7,7 @@ import { copyFile, lstat, mkdir, mkdtemp, readFile, readdir, realpath, rm, stat,
 import { tmpdir } from "node:os";
 import { dirname, isAbsolute, join, relative, sep } from "node:path";
 import { promisify } from "node:util";
-import { repositoryRoot, snapshotTree } from "../git/changes.js";
+import { putBack, repositoryRoot, snapshotTree } from "../git/changes.js";
 import { system } from "../system/index.js";
 
 const run = promisify(execFile);
@@ -133,7 +133,7 @@ export async function restore(snapshot: Snapshot, paths: string[]) {
   if (snapshot.kind === "git") {
     for (const path of paths) {
       const listed = (await git(snapshot.root, ["ls-tree", snapshot.tree, "--", path])).trim();
-      if (listed) await git(snapshot.root, ["restore", "--source=" + snapshot.tree, "--worktree", "--", path]);
+      if (listed) await putBack(snapshot.root, snapshot.tree, [path], () => git(snapshot.root, ["restore", "--source=" + snapshot.tree, "--worktree", "--", path]));
       else await rm(join(snapshot.root, path), { force: true });
     }
     return failed;

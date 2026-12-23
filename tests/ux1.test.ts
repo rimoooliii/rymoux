@@ -5,6 +5,7 @@ import { expect, test } from "vitest";
 import { createApp } from "../src/server/index.js";
 import { record, Store } from "../src/server/store.js";
 import type { Runtime } from "../src/server/types.js";
+import { remove } from "./here.js";
 
 test("titles, searches, retries and edits the latest turn without deleting prior history", async () => {
   const root = await mkdtemp(join(tmpdir(), "rymoux-ux1-"));
@@ -38,7 +39,7 @@ test("titles, searches, retries and edits the latest turn without deleting prior
     await store.save({ ...old, updatedAt: undefined });
     await store.append(old.id, record("user", "历史", { createdAt: "2025-01-01T00:00:00.000Z" }));
     expect((await store.summaries()).at(-1)?.updatedAt).toBe("2025-01-01T00:00:00.000Z");
-  } finally { runner.close(); await rm(root, { recursive: true, force: true }); }
+  } finally { runner.close(); await remove(root); }
 });
 
 test("publishes a concise first-turn title before completion without leaking a split header into the answer", async () => {
@@ -74,7 +75,7 @@ test("publishes a concise first-turn title before completion without leaking a s
     expect(prompts[0]).toContain("名词");
     expect(prompts[1]).not.toContain("RYMOUX_TITLE:");
     expect((await store.get(session.id))?.title).toBe("康普顿散射截面推导");
-  } finally { runner.close(); await rm(root, { recursive: true, force: true }); }
+  } finally { runner.close(); await remove(root); }
 });
 
 test("DeepSeek names a new chat from system instructions, caps the title and skips manually named chats", async () => {
@@ -102,5 +103,5 @@ test("DeepSeek names a new chat from system instructions, caps the title and ski
     expect(prompts[1].memory).not.toContain("RYMOUX_TITLE:");
     expect([...(await store.get(a.id))!.title]).toHaveLength(16);
     expect((await store.get(b.id))!.title).toBe("我的标题");
-  } finally { runner.close(); await rm(root, { recursive: true, force: true }); }
+  } finally { runner.close(); await remove(root); }
 });

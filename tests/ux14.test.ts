@@ -7,10 +7,11 @@ import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { Runner } from "../src/server/runner.js";
 import { defaultSettings, Store } from "../src/server/store.js";
 import type { RunEvent, Runtime } from "../src/server/types.js";
+import { remove } from "./here.js";
 
 let root: string;
 beforeEach(async () => { root = await mkdtemp(join(tmpdir(), "rymoux-ux14-")); });
-afterEach(async () => { await rm(root, { recursive: true, force: true }); });
+afterEach(async () => { await remove(root); });
 
 test("a file the other conversation changed this turn is refused here; other files are fine", async () => {
   const store = new Store(join(root, "data"));

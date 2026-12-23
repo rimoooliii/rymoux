@@ -1,5 +1,5 @@
 import { execFile } from "node:child_process";
-import { copyFile, lstat, mkdtemp, rm, stat, utimes } from "node:fs/promises";
+import { copyFile, lstat, mkdtemp, rm, stat, utimes, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { promisify } from "node:util";
@@ -14,6 +14,16 @@ async function git(cwd: string, args: string[], index?: string) {
   const env = { ...process.env, LC_ALL: "C", ...(index && { GIT_INDEX_FILE: index }) };
   const { stdout } = await run("git", [...system.git, "--no-optional-locks", "--literal-pathspecs", ...args], { cwd, shell: false, env });
   return stdout;
+}
+
+/** Puts files back as `tree` has them: through Git, or byte for byte where Git would change the line ends the file has. */
+export async function putBack(root: string, tree: string, paths: string[], restore: (paths: string[]) => Promise<unknown>) {
+  const exact = await system.convertedByGit(root, paths), rest = paths.filter((path) => !exact.includes(path));
+  if (rest.length) await restore(rest);
+  for (const path of exact) {
+    const { stdout } = await run("git", [...system.git, "--no-optional-locks", "cat-file", "blob", tree + ":" + path], { cwd: root, shell: false, encoding: "buffer", maxBuffer: 256 * 1024 * 1024 });
+    await writeFile(join(root, path), stdout);
+  }
 }
 
 export async function repositoryRoot(cwd?: string) {
