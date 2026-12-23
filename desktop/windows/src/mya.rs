@@ -16,6 +16,8 @@ pub struct Activity {
     now: Mutex<(String, Option<Instant>)>,
     /// Where she was when a drag began.
     from: Mutex<Option<PhysicalPosition<i32>>>,
+    // Unrounded height and original anchor (twice the horizontal centre, bottom).
+    zoom: Mutex<Option<(f64, i32, i32)>>,
 }
 
 fn window(app: &AppHandle) -> Option<WebviewWindow> { app.get_webview_window(LABEL) }
@@ -65,17 +67,30 @@ fn remember(app: &AppHandle) {
 
 /// To a height, her feet staying where they are.
 fn scale_to(app: &AppHandle, height: f64) -> tauri::Result<()> {
+    resize(app, Some(height), 1.0, true)
+}
+fn resize(app: &AppHandle, height: Option<f64>, step: f64, finish: bool) -> tauri::Result<()> {
     let Some(mya) = window(app) else { return Ok(()) };
     let factor = mya.scale_factor()?;
     let limit = mya.current_monitor()?.map_or(900.0, |monitor| (monitor.work_area().size.height as f64 / factor).min(900.0));
     let (at, before) = (mya.outer_position()?, mya.outer_size()?);
-    let next = size(height.clamp(220.0, limit).round());
+    let state = app.state::<State>();
+    let mut zoom = state.activity.zoom.lock().unwrap();
+    let (previous, centre, bottom) = zoom.unwrap_or((state.settings.get().mya_height, at.x * 2 + before.width as i32, at.y + before.height as i32));
+    let target = height.unwrap_or(previous * step).clamp(220.0, limit);
+    let next = size(target.round());
     let after = next.to_physical::<u32>(factor);
-    if after == before { return Ok(()); }
-    mya.set_size(next)?;
-    mya.set_position(PhysicalPosition::new(at.x + (before.width as i32 - after.width as i32) / 2, at.y + before.height as i32 - after.height as i32))?;
-    app.state::<State>().settings.change(|values| values.mya_height = next.height);
-    remember(app);
+    let place = PhysicalPosition::new((centre - after.width as i32) / 2, bottom - after.height as i32);
+    if after != before || at != place {
+        crate::platform::resize_mya(&mya, place, after)?;
+    }
+    *zoom = (!finish).then_some((target, centre, bottom));
+    if finish {
+        state.settings.change(|values| {
+            values.mya_height = next.height;
+            values.mya_place = Some((place.x, place.y));
+        });
+    }
     Ok(())
 }
 
@@ -149,7 +164,7 @@ pub fn mya_move(app: AppHandle, state: tauri::State<State>, x: f64, y: f64) -> t
     mya.set_position(PhysicalPosition::new(from.x + (x * scale) as i32, from.y + (y * scale) as i32))
 }
 #[tauri::command]
-pub fn mya_scale(app: AppHandle, state: tauri::State<State>, factor: f64) -> tauri::Result<()> { scale_to(&app, state.settings.get().mya_height * factor) }
+pub fn mya_scale(app: AppHandle, factor: f64, finish: bool) -> tauri::Result<()> { resize(&app, None, factor, finish) }
 #[tauri::command]
 pub fn mya_menu(app: AppHandle) -> tauri::Result<()> {
     let Some(mya) = window(&app) else { return Ok(()) };

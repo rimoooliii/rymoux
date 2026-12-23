@@ -17,3 +17,8 @@ pub fn load_key(_service: &str) -> Result<Option<String>, String> { Ok(KEY.lock(
 pub fn save_key(_service: &str, key: Option<&str>) -> Result<(), String> { *KEY.lock().unwrap() = key.map(str::to_string); Ok(()) }
 pub fn notice(_identifier: &str, id: &str, title: &str, text: &str, _opened: impl Fn() + Send + 'static) { println!("notice {id}: {title} / {text}"); }
 pub fn forget_notice(_identifier: &str, _id: &str) {}
+
+pub fn resize_mya(window: &WebviewWindow, at: tauri::PhysicalPosition<i32>, size: tauri::PhysicalSize<u32>) -> tauri::Result<()> {
+    window.set_size(size)?;
+    window.set_position(at)
+}

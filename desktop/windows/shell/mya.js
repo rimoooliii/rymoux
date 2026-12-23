@@ -25,6 +25,29 @@
     if (moved) void invoke("mya_moved"); else window.mageInput?.("tap", ...at(event));
   });
   // A notch of the wheel is 100 pixels; a pinch arrives as small steps with Ctrl.
-  addEventListener("wheel", (event) => { event.preventDefault(); void invoke("mya_scale", { factor: Math.exp(-event.deltaY * (event.ctrlKey ? 0.01 : 0.0008)) }); }, { passive: false });
+  // One native resize per frame at most. Preserve every fractional wheel delta, even during IPC.
+  let pending = 0, busy = false, frame = 0, timer, done = false;
+  function schedule() {
+    if (!busy && !frame) frame = requestAnimationFrame(flush);
+  }
+  async function flush() {
+    frame = 0;
+    busy = true;
+    const delta = pending, finish = done;
+    pending = 0; done = false;
+    try { await invoke("mya_scale", { factor: Math.exp(delta), finish }); }
+    finally {
+      busy = false;
+      if (pending || done) schedule();
+    }
+  }
+  addEventListener("wheel", (event) => {
+    event.preventDefault();
+    pending -= event.deltaY * (event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? innerHeight : 1) * (event.ctrlKey ? 0.01 : 0.0008);
+    done = false;
+    schedule();
+    clearTimeout(timer);
+    timer = setTimeout(() => { done = true; schedule(); }, 160);
+  }, { passive: false });
   addEventListener("contextmenu", (event) => { event.preventDefault(); void invoke("mya_menu"); });
 })();

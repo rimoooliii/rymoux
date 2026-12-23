@@ -28,7 +28,21 @@ async function desktop() {
   const orbit = document.querySelector('#orbit');
   const magic = document.querySelector('#magic');
   const draw = mageRig(mage,art);
+  // A WebView2 resize clears all three canvases. Resize together just before painting.
+  const native = Boolean(window.__TAURI_INTERNALS__);
+  let resizing = true;
   function resize() {
+    if (native) {
+      // Reuse the same supersampled surface through small wheel steps. No atlas uploads between steps.
+      const height = Math.max(896, Math.ceil(innerHeight * devicePixelRatio / 128) * 128);
+      const width = Math.round(height * view.w / view.h);
+      for (const canvas of [mage, orbit, magic]) {
+        if (canvas.width !== width) canvas.width = width;
+        if (canvas.height !== height) canvas.height = height;
+      }
+      resizing = false;
+      return;
+    }
     const scale = Math.min(2,devicePixelRatio);
     for (const canvas of [mage,orbit,magic]) {
       canvas.width = Math.round(innerWidth*scale);
@@ -36,11 +50,12 @@ async function desktop() {
     }
   }
   resize();
-  addEventListener('resize',resize);
+  addEventListener('resize',native ? () => { resizing=true; } : resize);
   let last=0, frame, sleeping=false;
   function loop(now) {
     frame=requestAnimationFrame(loop);
     if (last && now-last < (sleeping?80:32)) return;
+    if (native && resizing) resize();
     if (resultUntil && now>=resultUntil) {
       player.setStatus('idle');
       resultUntil=0;

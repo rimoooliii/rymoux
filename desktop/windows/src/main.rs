@@ -245,7 +245,7 @@ fn tray_menu(app: &AppHandle) -> tauri::Result<Menu<tauri::Wry>> {
     Ok(menu)
 }
 fn tray(app: &AppHandle) -> tauri::Result<()> {
-    TrayIconBuilder::with_id("rymoux").icon(app.default_window_icon().expect("the icon is built in").clone()).tooltip("Rymoux").menu(&tray_menu(app)?).show_menu_on_left_click(false)
+    TrayIconBuilder::with_id("rymoux").icon(tauri::image::Image::from_bytes(include_bytes!("../icons/tray.png"))?).tooltip("Rymoux").menu(&tray_menu(app)?).show_menu_on_left_click(false)
         .on_tray_icon_event(|tray, event| if let TrayIconEvent::Click { button: MouseButton::Left, button_state: MouseButtonState::Up, .. } = event { show(tray.app_handle()) })
         .build(app)?;
     Ok(())
@@ -322,8 +322,8 @@ fn zoom(window: WebviewWindow, state: tauri::State<State>, step: i32) -> tauri::
 }
 #[tauri::command]
 fn shortcuts(app: AppHandle) {
-    let text = say("Ctrl+N 新会话 · Ctrl+K 搜索 · Ctrl+, 设置 · Ctrl+/ 快捷键\nCtrl+B 左侧会话列表 · Ctrl+. 右侧协作侧栏 · Ctrl+; 新的侧栏对话\nCtrl+Shift+] 下一个会话 · Ctrl+Shift+[ 上一个会话（也可用 Ctrl+Tab、Ctrl+Shift+Tab）\nEsc 停止回复 · Ctrl+Shift+I 模型与推理强度 · Ctrl+Shift+D 文件改动\nCtrl+J 代码栏 · Ctrl+Shift+J 收起或展开主会话（代码栏打开时）· Ctrl+` 终端\nCtrl+F 在对话中查找 · Ctrl+G 下一个 · Ctrl+Shift+G 上一个\nCtrl++ 放大 · Ctrl+- 缩小 · Ctrl+0 实际大小 · F11 全屏",
-        "Ctrl+N New conversation · Ctrl+K Search · Ctrl+, Settings · Ctrl+/ Shortcuts\nCtrl+B Conversations on the left · Ctrl+. Asides on the right · Ctrl+; New aside\nCtrl+Shift+] Next conversation · Ctrl+Shift+[ Previous conversation (also Ctrl+Tab, Ctrl+Shift+Tab)\nEsc Stop the reply · Ctrl+Shift+I Model and reasoning effort · Ctrl+Shift+D Changed files\nCtrl+J Code column · Ctrl+Shift+J Hide or show the conversation (while the code column is open) · Ctrl+` Terminal\nCtrl+F Find in conversation · Ctrl+G Next · Ctrl+Shift+G Previous\nCtrl++ Zoom in · Ctrl+- Zoom out · Ctrl+0 Actual size · F11 Full screen");
+    let text = say("Ctrl+N 新会话 · Ctrl+K 搜索 · Ctrl+, 设置 · Ctrl+/ 快捷键\nCtrl+B 左侧会话列表 · Ctrl+. 右侧协作侧栏 · Ctrl+; 新的侧栏对话\nCtrl+Shift+] 下一个会话 · Ctrl+Shift+[ 上一个会话（也可用 Ctrl+Tab、Ctrl+Shift+Tab）\nEsc 停止回复 · Ctrl+Shift+I 模型与推理强度 · Ctrl+Shift+D 文件改动\nCtrl+J 代码栏 · Ctrl+Shift+J 收起或展开主会话（代码栏打开时）· Ctrl+` 终端\nCtrl+F 在对话中查找 · Ctrl+G 下一个 · Ctrl+Shift+G 上一个\nCtrl++ 放大 · Ctrl+- 缩小 · Ctrl+0 实际大小 · F11 全屏\nCtrl+Alt+Shift+F9 纯星云（新会话中） · Esc 返回",
+        "Ctrl+N New conversation · Ctrl+K Search · Ctrl+, Settings · Ctrl+/ Shortcuts\nCtrl+B Conversations on the left · Ctrl+. Asides on the right · Ctrl+; New aside\nCtrl+Shift+] Next conversation · Ctrl+Shift+[ Previous conversation (also Ctrl+Tab, Ctrl+Shift+Tab)\nEsc Stop the reply · Ctrl+Shift+I Model and reasoning effort · Ctrl+Shift+D Changed files\nCtrl+J Code column · Ctrl+Shift+J Hide or show the conversation (while the code column is open) · Ctrl+` Terminal\nCtrl+F Find in conversation · Ctrl+G Next · Ctrl+Shift+G Previous\nCtrl++ Zoom in · Ctrl+- Zoom out · Ctrl+0 Actual size · F11 Full screen\nCtrl+Alt+Shift+F9 View nebula (new conversation) · Esc Return");
     let mut dialog = app.dialog().message(text).title(say("Rymoux 快捷键", "Rymoux shortcuts")).kind(MessageDialogKind::Info);
     if let Some(window) = page(&app) { dialog = dialog.parent(&window); }
     dialog.show(|_| {});

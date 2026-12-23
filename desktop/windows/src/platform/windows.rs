@@ -216,3 +216,12 @@ pub fn notice(identifier: &str, id: &str, title: &str, text: &str, opened: impl 
 pub fn forget_notice(identifier: &str, id: &str) {
     let _ = ToastNotificationManager::History().and_then(|history| history.RemoveGroupedTagWithId(&HSTRING::from(id), &HSTRING::from("rymoux"), &HSTRING::from(identifier)));
 }
+
+pub fn resize_mya(window: &WebviewWindow, at: tauri::PhysicalPosition<i32>, size: tauri::PhysicalSize<u32>) -> tauri::Result<()> {
+    use windows::Win32::{Foundation::HWND, UI::WindowsAndMessaging::{SetWindowPos, SWP_NOACTIVATE, SWP_NOZORDER}};
+    let hwnd = HWND(window.hwnd()?.0);
+    // One compositor update for both edges. Never activate or change the always-on-top order.
+    unsafe { SetWindowPos(hwnd, None, at.x, at.y, size.width as i32, size.height as i32, SWP_NOACTIVATE | SWP_NOZORDER) }
+        .map_err(|error| std::io::Error::other(error.to_string()))?;
+    Ok(())
+}
