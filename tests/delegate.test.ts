@@ -255,6 +255,8 @@ test("after a restart, running items are interrupted, their work kept, and the m
   // Simulate the process ending without a chance to clean up.
   runner.close();
   context.close();
+  // A process that has ended starts no more turns.
+  vi.spyOn(runner, "start").mockRejectedValue(new Error("ended"));
   const state = JSON.parse(await readFile(join(store.sessionDir(main.id), "delegation.json"), "utf8"));
   expect(state.items[0].status).toBe("running");
   const again = new Store(join(root, "data"));

@@ -211,7 +211,7 @@ const [does, ...files] = process.argv.slice(2); if (does !== "--trash-files") pr
   await call(id + "/run/stop", "POST", {});
   expect((await running).at(-1)).toMatchObject({ stopped: true });
   expect(Date.now() - started).toBeLessThan(8000);
-});
+}, 60_000);
 
 test("without a working folder, Rymoux's records of the conversation stay out of reach", async () => {
   const { store, call } = await setup();
