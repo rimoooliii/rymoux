@@ -12,8 +12,8 @@ import { allowOnce, isFigureWork } from "./figureWork.js";
 import { dshMode, effectiveMode, modeOption, unsafeMode, writesFiles } from "./modes.js";
 import { record, type Store } from "./store.js";
 import { delegateGuidance, historyGuidance, plainHistoryGuidance, rxGuidance } from "./delegateText.js";
+import { system } from "../system/index.js";
 import { overlayTree, normalizePath, within } from "./workspace.js";
-import { review } from "./commands.js";
 import { activeSpecs, listSpecs, specBlock } from "./specs.js";
 import type { AgentHost, Attachment, DelegationNote, Message, Permission, RunEvent, Runtime, RuntimeBinding, RuntimeConfig, RuntimeFactory, SessionKind, SessionMeta, ToolActivity, TurnInput, TurnStatus, TurnUsage, UserEdit } from "./types.js";
 
@@ -87,7 +87,7 @@ export function judge(policy: WorkerPolicy, folder: string | string[], permissio
   }
   if (permission.kind === "execute") {
     // rx-wrapped and shell-wrapped commands are looked through; Git state and recursive deletes stay out of reach.
-    const refused = review(permission.command ?? permission.title);
+    const refused = system.review(permission.command ?? permission.title);
     return refused ? { allow: false, reason: refused } : { allow: true, reason: "运行命令" };
   }
   return { allow: false, reason: "worker 不能做这类操作" };

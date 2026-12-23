@@ -1,3 +1,4 @@
+import { system } from "../system/index.js";
 import { createHash, randomUUID } from "node:crypto";
 import { link, lstat, mkdir, readFile, readdir, realpath, rename, rm, unlink, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
@@ -119,7 +120,7 @@ export async function save(root: string, name: string, text: string, hash: strin
     await writeFile(temp, text, { flag: "wx", mode: 0o600 });
     await checkVersion(root, name, hash);
     if (hash === null) await link(temp, path);
-    else await rename(temp, path);
+    else await system.replace(temp, path);
   } finally { await rm(temp, { force: true }); }
 }
 

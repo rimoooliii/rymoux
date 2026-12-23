@@ -6,6 +6,7 @@ import { readFile, writeFile } from "node:fs/promises";
 import { homedir, userInfo } from "node:os";
 import { join } from "node:path";
 import { promisify } from "node:util";
+import { system } from "../system/index.js";
 import { inLanguage, sayIn, type Label, type Language } from "../i18n/index.js";
 
 const kept = 200;
@@ -13,7 +14,7 @@ const kept = 200;
 /** Without the user's name, home folder, or anything that looks like a key. */
 export function anonymous(text: string, home = homedir(), user = userInfo().username) {
   const name = user.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-  return text.replace(/[\w.+-]+@[\w-]+(?:\.[\w-]+)+/g, "[email]").replaceAll(home, "~").replace(/\/Users\/[^/\s"':]+/g, "~")
+  return text.replace(/[\w.+-]+@[\w-]+(?:\.[\w-]+)+/g, "[email]").replaceAll(home, "~").replace(system.homeFolders, "~")
     .replace(new RegExp(`(?<![A-Za-z0-9])${name}(?![A-Za-z0-9])`, "gi"), "~")
     .replace(/\bBearer +[A-Za-z0-9._+-]+|\b(?:sk|ghp|gho|github_pat|AIza|xox[a-z])[-_A-Za-z0-9]{12,}/gi, "[redacted]");
 }
@@ -36,8 +37,10 @@ export class ErrorLog {
   }
 }
 
-const firstLine = async (command: string, args: string[]) =>
-  (await promisify(execFile)(command, args, { shell: false, timeout: 5000 })).stdout.trim().split("\n")[0];
+const firstLine = async (command: string, args: string[]) => {
+  const { file, args: all } = system.launch(command, args);
+  return (await promisify(execFile)(file, all, { shell: false, timeout: 5000 })).stdout.trim().split("\n")[0];
+};
 
 export async function diagnostics(errors: ErrorLog, runtimes: { label: string; state: string; commands: string[] }[], to: Language = "zh") {
   const states: Record<string, Label> = { connected: "已连接", "signed-out": "未登录", missing: "未安装", unknown: "无法确认" };
@@ -45,13 +48,14 @@ export async function diagnostics(errors: ErrorLog, runtimes: { label: string; s
     const versions = await Promise.all(commands.map(async (command) => `${command} ${await firstLine(command, ["--version"]).catch(() => sayIn(to, "（没有版本信息）"))}`));
     return `- ${label}${sayIn(to, "：")}${[states[state] ? sayIn(to, states[state]) : state, ...versions].join(sayIn(to, "；"))}`;
   }));
+  const { name, version } = await system.describe();
   // Each line: time, where it happened, what was said.
   const recent = (await errors.lines()).map((line) => line.split("  ").map((part) => ["服务", "回合", "崩溃"].includes(part) ? sayIn(to, part as "服务") : inLanguage(part, to)).join("  "));
   return anonymous([sayIn(to, "Rymoux 诊断信息（不含对话内容）"), "",
     sayIn(to, "导出时间：{time}", { time: new Date().toISOString() }),
     sayIn(to, "版本：{version}", { version: process.env.RYMOUX_VERSION || sayIn(to, "开发版") }),
     sayIn(to, "基于：{base}", { base: process.env.RYMOUX_BASE || sayIn(to, "未记录") }),
-    sayIn(to, "系统：macOS {version}，{machine}", { version: await firstLine("/usr/bin/sw_vers", ["-productVersion"]).catch(() => sayIn(to, "未知")), machine: process.arch }),
+    sayIn(to, "系统：{name} {version}，{machine}", { name, version: version ?? sayIn(to, "未知"), machine: process.arch }),
     "Node" + sayIn(to, "：") + process.version, "",
     sayIn(to, "各 CLI 的状态："), ...list, "",
     sayIn(to, "最近的错误（{count} 条）：", { count: recent.length }), ...recent].join("\n") + "\n");

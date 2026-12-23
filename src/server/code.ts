@@ -1,10 +1,9 @@
 // The code column's files: listing a folder, reading a text file, and saving it only when the file on disk is still the
 // one that was read, so that a change made elsewhere (an agent, another program) is never overwritten unseen.
 import { randomUUID } from "node:crypto";
-import { execFile } from "node:child_process";
-import { promisify } from "node:util";
-import { chmod, readdir, readFile, realpath, rename, rm, stat, writeFile } from "node:fs/promises";
+import { chmod, readdir, readFile, realpath, rm, stat, writeFile } from "node:fs/promises";
 import { extname, join } from "node:path";
+import { system } from "../system/index.js";
 import { FileError, resolveWithin } from "./files.js";
 import { normalizePath, sha256 } from "./workspace.js";
 
@@ -59,15 +58,15 @@ export async function writeCode(root: string, path: string, text: string, base: 
   try {
     await writeFile(scratch, next, { flag: "wx" });
     await chmod(scratch, mode);
-    await rename(scratch, file);
+    await system.replace(scratch, file);
   } finally { await rm(scratch, { force: true }); }
   return { before, hash: sha256(next) };
 }
 
-/** Moves files to the Trash (never a permanent removal). Only the Mac app can. */
+/** Moves files to the Trash (never a permanent removal). Only the desktop app can. */
 export async function trashFiles(root: string, paths: string[]) {
   if (!process.env.RYMOUX_EXECUTABLE) throw new FileError("请在 Mac 版 Rymoux 中使用废纸篓");
   const files = await Promise.all(paths.map((path) => resolveWithin(root, path)));
   for (const file of files) if (!(await stat(file)).isFile()) throw new FileError("只能移走文件");
-  if (files.length) await promisify(execFile)(process.env.RYMOUX_EXECUTABLE, ["--trash-files", ...files], { shell: false });
+  if (files.length) await system.trashFiles(files);
 }

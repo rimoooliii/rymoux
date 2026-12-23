@@ -7,6 +7,7 @@ import { promisify } from "node:util";
 import { fromMarkdown } from "mdast-util-from-markdown";
 import type { RootContent } from "mdast";
 import { accessibleFile, FileError } from "./files.js";
+import { system } from "../system/index.js";
 import type { Message, SessionMeta } from "./types.js";
 import katex from "katex";
 import { protectTableMathPipes } from "../web/protectTableMathPipes.js";
@@ -161,43 +162,6 @@ function markdownDocument(title: string, entries: Fragment[][], references: Map<
   return ["# " + title.replace(/[\r\n]+/g, " "), ...blocks, ...notice].join("\n\n") + "\n";
 }
 
-async function cropSvgThumbnail(input: string, thumbnail: string, cwd: string) {
-  const options = { shell: false, cwd };
-  // Quick Look pads its square thumbnail on the right and bottom.
-  const xpath = 'concat(/*[local-name()="svg"]/@width, "|", /*[local-name()="svg"]/@height, "|", /*[local-name()="svg"]/@viewBox)';
-  try {
-    const { stdout: dimensions } = await run("/usr/bin/xmllint", ["--nonet", "--xpath", xpath, input], options);
-    const [svgWidth, svgHeight, box] = dimensions.trim().split("|");
-    const lengths = /^(\d+(?:\.\d+)?)(px|pt|pc|cm|mm|in)?$/;
-    const units = { px: 1, pt: 96 / 72, pc: 16, cm: 96 / 2.54, mm: 96 / 25.4, in: 96 };
-    const pixels = (length: string) => {
-      const match = lengths.exec(length.trim());
-      return match ? Number(match[1]) * units[(match[2] ?? "px") as keyof typeof units] : 0;
-    };
-    const [, , viewWidth, viewHeight] = box.trim().split(/[\s,]+/).map(Number);
-    const widthInPixels = pixels(svgWidth);
-    const heightInPixels = pixels(svgHeight);
-    const ratio = widthInPixels && heightInPixels ? widthInPixels / heightInPixels : viewWidth / viewHeight;
-    if (!Number.isFinite(ratio) || ratio <= 0 || ratio === 1) return;
-    await run("/usr/bin/osascript", ["-l", "JavaScript", "-e", cropPng, thumbnail, String(ratio)], options);
-  } catch { /* The original Quick Look thumbnail remains usable. */ }
-}
-
-const cropPng = [
-  'ObjC.import("AppKit"); ObjC.import("CoreGraphics");',
-  "function run(args) {",
-  "  const source = $.NSBitmapImageRep.imageRepWithContentsOfFile(args[0]);",
-  "  const size = source.pixelsWide;",
-  "  if (!size || size !== source.pixelsHigh) return;",
-  "  const ratio = Number(args[1]);",
-  "  const width = Math.max(1, Math.min(size, Math.round(size * ratio)));",
-  "  const height = Math.max(1, Math.min(size, Math.round(size / ratio)));",
-  "  const crop = $.CGImageCreateWithImageInRect(source.CGImage, $.CGRectMake(0, 0, width, height));",
-  "  const png = $.NSBitmapImageRep.alloc.initWithCGImage(crop).representationUsingTypeProperties($.NSBitmapImageFileTypePNG, $());",
-  "  if (!png.writeToFileAtomically(args[0], true)) throw new Error('PNG write failed');",
-  "}",
-].join("\n");
-
 async function printImage(image: ExportImage, root: string | undefined, scratch: string) {
   if (image.mime === "image/png" || image.mime === "image/jpeg") return { data: image.data, ext: extname(image.name) };
   const name = image.name.slice(0, -extname(image.name).length);
@@ -213,29 +177,12 @@ async function printImage(image: ExportImage, root: string | undefined, scratch:
     try {
       await run("rsvg-convert", ["--format=pdf", "--output", output, input], options);
       return { data: await readFile(output), ext: ".pdf" };
-    } catch {
-      if (process.platform !== "darwin") return;
-    }
-    if (process.env.RYMOUX_EXECUTABLE) {
-      try {
-        await run(process.env.RYMOUX_EXECUTABLE, ["--svg-to-pdf", input, output], options);
-        return { data: await readFile(output), ext: ".pdf" };
-      } catch { /* Quick Look is the remaining conversion path. */ }
-    }
-    try {
-      await run("/usr/bin/qlmanage", ["-t", "-s", "2400", "-o", scratch, input], options);
-      const thumbnail = input + ".png";
-      await cropSvgThumbnail(input, thumbnail, scratch);
-      return { data: await readFile(thumbnail), ext: ".png" };
-    } catch { return; }
+    } catch { /* The system's own way is next. */ }
+    const printed = await system.printSvg(input, scratch);
+    return printed && { data: await readFile(printed.file), ext: printed.ext };
   }
-  if (process.platform === "darwin") {
-    const output = join(scratch, name + ".png");
-    try {
-      await run("/usr/bin/sips", ["-s", "format", "png", input, "--out", output], options);
-      return { data: await readFile(output), ext: ".png" };
-    } catch { return; }
-  }
+  const output = join(scratch, name + ".png");
+  if (await system.toPng(input, output)) return { data: await readFile(output), ext: ".png" };
 }
 
 const htmlHeader = [
@@ -361,7 +308,7 @@ function pandocFailure(error: unknown, label: string, scratch: string, to: Langu
     .filter((line) => !/^\s*(?:Command failed:|mktextfm:|running (?:xelatex|pandoc|quarto)\s)/i.test(line))
     .slice(-20).join("\n")
     .replaceAll(scratch, sayIn(to, "[临时目录]")).replaceAll(scratch.replace(/^\/private/, ""), sayIn(to, "[临时目录]"))
-    .replace(/(?:\/private)?\/(?:var\/folders|tmp)\/[^\s()"']+/g, sayIn(to, "[临时文件]"));
+    .replace(system.temporaryPaths, sayIn(to, "[临时文件]"));
   return new Error(label + " 导出失败：" + cause + (tail ? "\n" + tail : ""));
 }
 
@@ -399,7 +346,7 @@ export async function exportSession(format: ExportFormat, session: SessionMeta, 
     const stem = titleStem(title);
     async function archive() {
       const zip = join(scratch, "export.zip");
-      await run("/usr/bin/ditto", ["-c", "-k", bundle, zip], { shell: false });
+      await system.zip(bundle, zip);
       return result("zip", await readFile(zip));
     }
     if (format === "md") {
@@ -419,7 +366,7 @@ export async function exportSession(format: ExportFormat, session: SessionMeta, 
       await writeFile(header, htmlHeader, { mode: 0o600 });
       args.push("--to=html", "-H", header, "--metadata", "pagetitle=" + stem);
     } else {
-      args.push("-V", "CJKmainfont=Songti SC", "-V", "geometry:margin=22mm");
+      args.push("-V", "CJKmainfont=" + system.chineseFont, "-V", "geometry:margin=22mm");
       if (format === "latex") args.push("--to=latex");
       else args.push("--pdf-engine=xelatex", "--pdf-engine-opt=-no-shell-escape");
       {

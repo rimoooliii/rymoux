@@ -1,22 +1,18 @@
 // The run button: the user's own command for a file, run in the working folder as a terminal would, its output streamed to
 // the code column. Rymoux only suggests a command (the agent's last one that worked); it runs what the user confirmed.
-import { spawn, type ChildProcess } from "node:child_process";
+import { spawn, type ChildProcess, type ChildProcessByStdio } from "node:child_process";
+import type { Readable } from "node:stream";
 import { codeFile } from "./codeFiles.js";
 import { agentEnv } from "./acp.js";
 import type { Message } from "./types.js";
 import { walk } from "./workspace.js";
-import { existsSync } from "node:fs";
-import { join } from "node:path";
+import { system } from "../system/index.js";
 
 export type RunLine = { out: string } | { exit: number | null; stopped: boolean; ms: number; files: string[] };
-const quote = (path: string) => /^[\w@%+=:,./-]+$/.test(path) ? path : "'" + path.replaceAll("'", "'\\''") + "'";
-const programs: Record<string, string> = { js: "node", mjs: "node", cjs: "node", sh: "bash", bash: "bash", zsh: "zsh", jl: "julia", r: "Rscript", rb: "ruby", pl: "perl", lua: "lua", php: "php", go: "go run", swift: "swift", m: "octave", wl: "wolframscript -file", gp: "gnuplot" };
 
 /** An agent's command as the user would type it: without its shell wrapper, the change into this folder, and rx. */
 export function plainCommand(command: string, root: string) {
-  let line = command.trim();
-  const wrapped = /^(?:\/\S+\/)?(?:ba|z)?sh -l?i?c (['"])([\s\S]*)\1$/.exec(line);
-  if (wrapped && !wrapped[2].includes(wrapped[1])) line = wrapped[2].trim();
+  let line = system.unwrap(command.trim());
   const cd = /^cd (['"]?)([^'"]+?)\1 *&& *([\s\S]+)$/.exec(line);
   if (cd && cd[2].replace(/\/+$/, "") === root) line = cd[3];
   return line.replace(/^(?:\S*\/)?rx +/, "").replaceAll(root + "/", "").trim();
@@ -30,8 +26,8 @@ export function suggestCommand(messages: Message[], root: string, path: string) 
     if (!line.includes("\n") && line.split(/[\s'"=]/).some((word) => word === path || word === name || word.endsWith("/" + name)) && !/^(?:cat|sed|head|tail|less|grep|rg|ls|wc|git|diff|chmod|touch|rm|mv|cp)\b/.test(line)) return line;
   }
   const extension = (/\.(\w+)$/.exec(name)?.[1] ?? "").toLowerCase();
-  if (extension === "py") return (["env", ".venv", "venv"].map((folder) => folder + "/bin/python").find((python) => existsSync(join(root, python))) ?? "python3") + " " + quote(path);
-  return programs[extension] ? programs[extension] + " " + quote(path) : undefined;
+  const runner = extension === "py" ? system.python(root) : system.runners[extension];
+  return runner && runner + " " + system.quote(path);
 }
 
 /** Every file with when it changed; the result files of a run are those that are new or changed after it. */
@@ -57,9 +53,9 @@ export class Runs {
       start: async (controller) => {
         const send = (line: RunLine) => { try { controller.enqueue(encoder.encode(JSON.stringify(line) + "\n")); } catch { /* the page is gone; cancel() stops the run */ } };
         const before = await outputs(root, ignore);
-        // A login shell, for the PATH of the user's terminal. A process group of its own, so that stopping reaches what it started.
         if (run.stopped) { this.active.delete(session); send({ exit: null, stopped: true, ms: 0, files: [] }); try { controller.close(); } catch { /* cancelled */ } return; }
-        const child = run.child = spawn(process.env.SHELL ?? "/bin/zsh", ["-lc", command], { cwd: root, shell: false, detached: true, stdio: ["ignore", "pipe", "pipe"], env: { ...agentEnv(), PYTHONUNBUFFERED: "1" } });
+        const { file, args, options, env } = system.run(command);
+        const child = run.child = spawn(file, args, { ...options, cwd: root, shell: false, stdio: ["ignore", "pipe", "pipe"], env: { ...agentEnv(), PYTHONUNBUFFERED: "1", ...env } }) as ChildProcessByStdio<null, Readable, Readable>;
         let waiting = "", timer: ReturnType<typeof setTimeout> | undefined;
         const flush = () => { clearTimeout(timer); timer = undefined; if (waiting) send({ out: waiting }); waiting = ""; };
         for (const stream of [child.stdout, child.stderr]) {
@@ -84,8 +80,7 @@ export class Runs {
   stop(session: string) {
     const run = this.active.get(session);
     if (!run) return;
-    // Asked a second time: a program that ignored the first request is ended.
-    if (run.child?.pid) try { process.kill(-run.child.pid, run.stopped ? "SIGKILL" : "SIGTERM"); } catch { /* it just ended */ }
+    if (run.child) system.stopRun(run.child, run.stopped);
     run.stopped = true;
   }
   close() { for (const session of this.active.keys()) this.stop(session); }

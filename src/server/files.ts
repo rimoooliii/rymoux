@@ -1,7 +1,6 @@
-import { execFile } from "node:child_process";
 import { mkdir, realpath, stat, writeFile } from "node:fs/promises";
 import { basename, dirname, extname, isAbsolute, join, relative, resolve, sep } from "node:path";
-import { promisify } from "node:util";
+import { system } from "../system/index.js";
 import type { Attachment } from "./types.js";
 
 export class FileError extends Error {}
@@ -124,6 +123,5 @@ export async function openWorkspaceItem(root: string, path?: string, reveal = fa
     const ext = extname(destination).toLowerCase();
     if ((!types[ext] && !openableDocuments.has(ext)) || ext === ".svg") destination = dirname(destination);
   }
-  const command = process.platform === "darwin" ? "open" : process.platform === "win32" ? "explorer" : "xdg-open";
-  await promisify(execFile)(command, reveal && process.platform === "darwin" ? ["-R", destination] : [destination], { shell: false });
+  await (reveal ? system.reveal(destination) : system.open(destination));
 }

@@ -3,12 +3,12 @@
 // `rx --claude-hook` is the same summary as a Claude Code PostToolUse hook for long Bash results.
 import { spawn } from "node:child_process";
 import { appendFileSync, createWriteStream, mkdirSync, openSync, type WriteStream } from "node:fs";
-import { homedir } from "node:os";
 import { basename, join } from "node:path";
 import { randomBytes } from "node:crypto";
+import { system } from "../system/index.js";
 import { longOutput, plain, report, summarize } from "./compress.js";
 
-const directory = process.env.RYMOUX_RX_DIR || join(process.env.RYMOUX_DATA_DIR || join(homedir(), ".local-ai-client"), "rx");
+const directory = process.env.RYMOUX_RX_DIR || join(process.env.RYMOUX_DATA_DIR || system.dataFolder(), "rx");
 
 function openLog(command: string): { path?: string; stream?: WriteStream; error?: string } {
   const stamp = new Date().toISOString().replace(/[-:]/g, "").replace("T", "-").slice(0, 15);
@@ -38,7 +38,8 @@ async function run(argv: string[]) {
   log.stream?.write(`$ ${argv.join(" ")}\n# cwd ${process.cwd()}\n# started ${new Date().toISOString()}\n\n`);
   const chunks: string[] = [];
   const started = Date.now();
-  const child = spawn(argv[0], argv.slice(1), { stdio: ["inherit", "pipe", "pipe"], shell: false });
+  const { file, args } = system.launch(argv[0], argv.slice(1));
+  const child = spawn(file, args, { stdio: ["inherit", "pipe", "pipe"], shell: false });
   for (const stream of [child.stdout, child.stderr]) {
     stream.setEncoding("utf8");
     stream.on("data", (text: string) => { chunks.push(text); log.stream?.write(plain(text)); });
@@ -75,7 +76,7 @@ async function claudeHook() {
   const event = JSON.parse(input) as { tool_name?: string; tool_input?: { command?: string }; tool_response?: BashResponse };
   const response = event.tool_response;
   const command = event.tool_input?.command ?? "";
-  if (event.tool_name !== "Bash" || !response || typeof response.stdout !== "string" || /^\s*rx\s/.test(command)) return;
+  if (!system.shellTools.includes(event.tool_name ?? "") || !response || typeof response.stdout !== "string" || /^\s*rx\s/.test(command)) return;
   const output = [response.stdout, response.stderr].filter(Boolean).join("\n");
   if (!longOutput(output)) return;
   const log = openLog(command.trim().split(/\s+/)[0] ?? "bash");

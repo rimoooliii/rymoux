@@ -6,11 +6,11 @@ import { currentText, forgetOlder, folderStore, keep, plan, switchTo, textIn, ve
 import { codeFile } from "./codeFiles.js";
 import { Folders } from "./folders.js";
 import { displayTitle, historyTitle } from "./title.js";
-import { accessSync, constants, createReadStream, existsSync } from "node:fs";
+import { createReadStream, existsSync } from "node:fs";
 import { execFile } from "node:child_process";
 import { appendFile, mkdir, mkdtemp, realpath, rm, stat, writeFile } from "node:fs/promises";
 import { createHash, randomBytes, randomUUID } from "node:crypto";
-import { basename, delimiter, dirname, isAbsolute, join, relative } from "node:path";
+import { basename, delimiter, dirname, isAbsolute, join, relative, sep } from "node:path";
 import { homedir, tmpdir } from "node:os";
 import { fileURLToPath } from "node:url";
 import { Readable } from "node:stream";
@@ -50,6 +50,7 @@ import { changeMemory, inspectMemory, type MemoryAction } from "./memory.js";
 import { academicWriting, loadProject, projectMacros } from "./project.js";
 import type { AgentHost, Attachment, ConfigOption, ProjectDisplay, Role, RuntimeConfig, RuntimeFactory, SessionMeta, Settings } from "./types.js";
 import { sayIn, type Language } from "../i18n/index.js";
+import { system } from "../system/index.js";
 
 // dsh patch overlays. An overlay replaces a plugin's whole config, so the sandbox entry repeats dsh's own defaults
 // (dsh 0.3.0-rc.2) and only adds the rx log folder as a writable root.
@@ -77,10 +78,15 @@ function bridgeCommand() {
   return { command: process.execPath, args: ["--disable-warning=DEP0205", "--import", import.meta.resolve("tsx"), join(here, "mcpBridge.ts")] };
 }
 
+const launched = (command: string, args: string[], options: { timeout: number; maxBuffer?: number }) => {
+  const { file, args: all } = system.launch(command, args);
+  return promisify(execFile)(file, all, { ...options, shell: false });
+};
+
 async function refreshModels(store: Store, runtimeId: string) {
   const config = (await store.settings()).runtimes.find(({ id }) => id === runtimeId);
   if (!config?.command || config.kind !== "acp" || !hasCommand(config.command)) return false;
-  const version = (await promisify(execFile)(config.command, ["--version"], { shell: false, timeout: 5000 })).stdout.trim();
+  const version = (await launched(config.command, ["--version"], { timeout: 5000 })).stdout.trim();
   if (!version || (await store.settings()).cliVersions?.[runtimeId] === version) return false;
   const cwd = await mkdtemp(join(tmpdir(), "rymoux-models-"));
   const runtime = new AcpRuntime(config, () => {});
@@ -91,30 +97,10 @@ async function refreshModels(store: Store, runtimeId: string) {
     const current = await store.settings();
     await store.saveSettings({ ...current, configCache: { ...current.configCache, [runtimeId]: options }, cliVersions: { ...current.cliVersions, [runtimeId]: version } });
     return true;
-  } finally { runtime.kill(); await rm(cwd, { recursive: true, force: true }); }
+  } finally { runtime.kill(); await system.removeFolder(cwd); }
 }
 
-function findCommand(command: string) {
-  const candidates = isAbsolute(command) ? [command] : (process.env.PATH ?? "").split(delimiter).map((path) => join(path, command));
-  return candidates.find((path) => { try { accessSync(path, constants.X_OK); return true; } catch { return false; } });
-}
-export function hasCommand(command?: string) { return Boolean(command && findCommand(command)); }
-/** The sign-in command with the program's path: a terminal's PATH may not have it (just installed, or inside an app). */
-function signInWith([command, ...args]: string[]) {
-  return [(findCommand(command) ?? join(homedir(), ".local/bin", command)).replace(homedir() + "/", "~/"), ...args].join(" ");
-}
-
-// What to run in the terminal for a runtime that is not ready. The Claude Code adapter goes into ~/.local, which needs
-// no administrator password and is always on Rymoux's PATH.
-const installGuide: Record<string, { install: { command: string; run: string }[]; login: string[]; note: string }> = {
-  claude: { install: [{ command: "claude", run: "curl -fsSL https://claude.ai/install.sh | bash" },
-    { command: "claude-agent-acp", run: "npm install -g --prefix ~/.local @agentclientprotocol/claude-agent-acp@0.116.0" }],
-    login: ["claude", "auth", "login"], note: "在终端依次运行下面的命令，再点“重新检测”。npm 随 Node.js 安装（nodejs.org）。" },
-  codex: { install: [{ command: "codex", run: "curl -fsSL https://chatgpt.com/codex/install.sh | sh" }],
-    login: ["codex", "login"], note: "在终端依次运行下面的命令，再点“重新检测”。" },
-  google: { install: [{ command: "agy", run: "curl -fsSL https://antigravity.google/cli/install.sh | bash" }],
-    login: ["agy", "login"], note: "在终端依次运行下面的命令，再点“重新检测”。" },
-};
+export const hasCommand = (command?: string) => Boolean(command && system.find(command));
 
 class InputError extends Error {}
 
@@ -176,9 +162,9 @@ export async function createApp(opts: { store: Store; port: number; token: strin
   }
   await rm(join(patches, "dsh-worker.yml"), { force: true });
   const bridge = bridgeCommand();
-  const pathWithRx = rxDirectory.replace(/\/$/, "") + delimiter + (process.env.PATH ?? "");
+  const pathWithRx = system.onPath(rxDirectory) + delimiter + (process.env.PATH ?? "");
   // Claude Code can replace a tool result before the model sees it: long Bash output goes through rx's rules there.
-  const rxHook = { PostToolUse: [{ matcher: "Bash", hooks: [{ type: "command", command: JSON.stringify(join(rxDirectory, "rx")) + " --claude-hook", timeout: 30 }] }] };
+  const rxHook = { PostToolUse: [system.rxHook(rxDirectory)] };
   const hosts: Hosts = {
     delegates: (config) => config.kind === "acp" || config.kind === "app-server",
     prepare(key, config, role, session) {
@@ -399,7 +385,7 @@ export async function createApp(opts: { store: Store; port: number; token: strin
       discovered = probe.options ?? [];
     } finally {
       probe.kill();
-      await rm(cwd, { recursive: true, force: true });
+      await system.removeFolder(cwd);
     }
   }
   const installed = (config: RuntimeConfig) => Boolean(opts.factory) || !config.command || hasCommand(config.command);
@@ -447,10 +433,10 @@ export async function createApp(opts: { store: Store; port: number; token: strin
       const result = (state: string, hint?: string, commands?: string[]) => ({ id: config.id, state, hint, commands });
       if (opts.factory) return result(runner.options(config.id).length ? "connected" : "unknown");
       // Everything this runtime needs, each with its install command, and how to sign in afterwards.
-      const guide = installGuide[config.id];
+      const guide = system.installGuide[config.id];
       const absent = guide ? guide.install.filter(({ command }) => command === "claude" ? !hasCommand(command) : !installed(config)) : [];
       if (!installed(config) || absent.length) return result("missing", guide ? guide.note : `安装 ${config.command} 后重新打开 Rymoux。`,
-        guide && [...absent.map(({ run }) => run), signInWith(guide.login)]);
+        guide && [...absent.map(({ run }) => run), system.signIn(guide.login[0], guide.login.slice(1))]);
       if (config.id === "dsh") {
         const ready = discovered.length || runner.options(config.id).length || runner.options(config.id, "side").length;
         return result(ready ? "connected" : "unknown", "使用 DeepSeek Harness 自己的凭据。选择此 Agent 加载模型，发送时验证账号。");
@@ -467,9 +453,9 @@ export async function createApp(opts: { store: Store; port: number; token: strin
       const command = checks[config.id as keyof typeof checks];
       if (!command) return result("unknown");
       const [name, ...args] = command;
-      const signIn = "在终端运行下面的命令完成登录。", login = [signInWith(installGuide[config.id].login)];
+      const signIn = "在终端运行下面的命令完成登录。", login = [system.signIn(name, system.installGuide[config.id].login.slice(1))];
       try {
-        const { stdout, stderr } = await promisify(execFile)(name, args, { shell: false, timeout: 5000, maxBuffer: 64 * 1024 });
+        const { stdout, stderr } = await launched(name, args, { timeout: 5000, maxBuffer: 64 * 1024 });
         if (config.id === "claude") return JSON.parse(stdout).loggedIn === true ? result("connected") : result("signed-out", signIn, login);
         if (config.id === "codex") return /\blogged in\b/i.test(stdout + stderr) && !/not logged in/i.test(stdout + stderr) ? result("connected") : result("signed-out", signIn, login);
         return /not (?:logged|signed) in|authentication required/i.test(stdout + stderr) ? result("signed-out", signIn, login) : result("connected");
@@ -487,7 +473,7 @@ export async function createApp(opts: { store: Store; port: number; token: strin
   app.get("/api/diagnostics", async (c) => {
     const states = await checkRuntimes();
     return c.text(await diagnostics(errors, settings.runtimes.map((config) => ({ label: config.label, state: states.find(({ id }) => id === config.id)?.state ?? "unknown",
-      commands: [...new Set([...installGuide[config.id]?.install.map(({ command }) => command) ?? [], ...config.command ? [config.command] : []])].filter(hasCommand) })), spoken(c)));
+      commands: [...new Set([...system.installGuide[config.id]?.install.map(({ command }) => command) ?? [], ...config.command ? [config.command] : []])].filter(hasCommand) })), spoken(c)));
   });
   app.get("/api/settings", async (c) => {
     settings = await store.settings();
@@ -723,11 +709,9 @@ export async function createApp(opts: { store: Store; port: number; token: strin
       if (confirmPath !== path) throw new InputError("需要确认完整文件夹路径");
       const home = homedir();
       const data = await realpath(store.root);
-      const inside = (file: string, root: string) => file === root || file.startsWith(root + "/");
+      const inside = (file: string, root: string) => system.key(file) === system.key(root) || system.key(file).startsWith(system.key(root + sep));
       if (!process.env.RYMOUX_EXECUTABLE) throw new Conflict("请在 Mac 版 Rymoux 中使用废纸篓");
-      if (dirname(path) === "/" || inside(home, path) || inside(data, path) || inside(path, data)
-        || ["/System", "/Library", "/Applications", "/usr", "/bin", "/sbin", "/private/etc", "/private/var/db", join(home, "Library"), join(home, ".Trash")].some(root => inside(path, root))
-        || (dirname(path) === home && (basename(path).startsWith(".") || ["Desktop", "Documents", "Downloads", "Movies", "Music", "Pictures", "Public", "Applications"].includes(basename(path)))))
+      if (system.protectedFolder(path, home) || inside(data, path) || inside(path, data))
         throw new Conflict("无法移走系统目录、个人主目录或应用数据目录");
       const other = all.filter(s => s.cwd && !ids.has(s.parentId ?? s.id));
       const paths = await Promise.all(other.map(s => realpath(s.cwd!).catch(() => s.cwd!)));
@@ -737,7 +721,7 @@ export async function createApp(opts: { store: Store; port: number; token: strin
     if (!deleting) await copySessionFiles(store, affected, target);
     if (trash) {
       // Never fall back to permanent removal. Leave the sessions intact if Finder cannot trash the folder.
-      await promisify(execFile)(process.env.RYMOUX_EXECUTABLE!, ["--trash-project-folder", path], { shell: false });
+      await system.trashFolder(path);
     }
     if (deleting) {
       await removeSessions(affected.sort((a, b) => Number(!!b.parentId) - Number(!!a.parentId)), !trash);
@@ -986,7 +970,7 @@ export async function createApp(opts: { store: Store; port: number; token: strin
     return { root: dirname(file), inside: basename(file), name: path };
   }
   const codePath = async (meta: SessionMeta, path: unknown) => (await place(meta, path)).name;
-  // Files dropped on the column from the Finder: the Mac app says which; those outside the folder may be opened from then on.
+  // Files dropped on the column: the desktop app says which; those outside the folder may be opened from then on.
   app.post("/api/sessions/:id/dropped", async (c) => {
     const { paths } = await c.req.json<{ paths?: string[] }>(), meta = c.var.session;
     if (!Array.isArray(paths) || paths.some((path) => typeof path !== "string" || !isAbsolute(path))) throw new InputError("无效的文件路径");
@@ -1001,10 +985,10 @@ export async function createApp(opts: { store: Store; port: number; token: strin
     }
     return c.json(names);
   });
-  /** The programs that can open a file, its usual one first (the Mac app knows them). */
+  /** The programs that can open a file, its usual one first (the desktop app knows them). */
   async function programs(file: string) {
     if (!process.env.RYMOUX_EXECUTABLE) return [];
-    return JSON.parse((await promisify(execFile)(process.env.RYMOUX_EXECUTABLE, ["--apps-for", file], { shell: false })).stdout) as { name: string; path: string }[];
+    return system.appsFor(file);
   }
   app.get("/api/sessions/:id/apps", async (c) => {
     const { root, inside } = await place(c.var.session, c.req.query("path"));
@@ -1127,7 +1111,7 @@ export async function createApp(opts: { store: Store; port: number; token: strin
     if (inside && app !== undefined) {
       const file = await resolveWithin(root, inside);
       if (!(await programs(file)).some((program) => program.path === app)) throw new InputError("这个软件打不开这个文件");
-      await promisify(execFile)("open", ["-a", app, file], { shell: false });
+      await system.openWith(app, file);
       return c.json({ ok: true });
     }
     await openWorkspaceItem(root, inside, reveal === true);
@@ -1313,10 +1297,10 @@ export function watchNotices(runner: Runner, store: Store, send: (id: string, st
 if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
   const port = Number(process.env.RYMOUX_SERVER_PORT || 4317);
   const token = randomBytes(32).toString("hex");
-  const root = process.env.RYMOUX_DATA_DIR || join(homedir(), ".local-ai-client");
+  const root = process.env.RYMOUX_DATA_DIR || system.dataFolder();
   const firstRun = !existsSync(root);
   const store = new Store(root);
-  // The Mac app discards stderr, so what the server reports there also goes to the error log.
+  // The desktop app discards stderr, so what the server reports there also goes to the error log.
   const errors = new ErrorLog(root), print = console.error;
   console.error = (...parts: unknown[]) => { errors.add("服务", parts.map(errorMessage).join(" ")); print(...parts); };
   process.on("uncaughtExceptionMonitor", (error) => errors.add("崩溃", errorMessage(error)));

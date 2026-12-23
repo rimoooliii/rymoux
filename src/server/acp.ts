@@ -7,6 +7,7 @@ import { client, ClientSideConnection, ndJsonStream, PROTOCOL_VERSION } from "@a
 import type { AnyMessage, ClientApp, ContentBlock, RequestPermissionResponse, SessionConfigOption, SessionUpdate } from "@agentclientprotocol/sdk";
 import type { AgentHost, Binding, ConfigOption, RunEvent, Runtime, RuntimeConfig, TurnInput } from "./types.js";
 import { accessibleFile } from "./files.js";
+import { system } from "../system/index.js";
 
 export function appServerConnection(peer: ClientApp, child: ChildProcessWithoutNullStreams, log?: (packet: unknown) => void) {
   const stream = ndJsonStream(Writable.toWeb(child.stdin), Readable.toWeb(child.stdout) as unknown as ReadableStream<Uint8Array>);
@@ -36,7 +37,7 @@ export const appServerClient = client;
 /** The environment of an agent process: never the user's provider keys; only what Rymoux gives this process on
  * purpose (`host.env`, e.g. the DeepSeek key from the Keychain for dsh). */
 export function agentEnv(host?: AgentHost) {
-  const env = { ...process.env };
+  const env = system.environment();
   for (const name of ["ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "ANTHROPIC_BASE_URL", "OPENAI_API_KEY",
     "CODEX_API_KEY", "GEMINI_API_KEY", "GOOGLE_API_KEY", "DEEPSEEK_API_KEY"]) delete env[name];
   return { ...env, ...host?.env };
@@ -96,6 +97,8 @@ export function mapUpdate(update: SessionUpdate): RunEvent | undefined {
 
 export class AcpRuntime implements Runtime {
   private child?: ChildProcessWithoutNullStreams;
+  /** The process this runtime has put an end to. */
+  private ended?: ChildProcessWithoutNullStreams;
   private connection?: ClientSideConnection;
   private sequence = 0;
   private permissions = new Map<string, (reply: RequestPermissionResponse) => void>();
@@ -124,12 +127,13 @@ export class AcpRuntime implements Runtime {
   }
 
   get alive() {
-    return this.child?.pid !== undefined && this.child.exitCode === null && this.child.signalCode === null && !this.child.killed;
+    return this.child?.pid !== undefined && this.child.exitCode === null && this.child.signalCode === null && this.child !== this.ended;
   }
 
   private async connect(cwd: string) {
     if (this.alive && this.connection) return this.connection;
-    const child = spawn(this.config.command!, this.config.args ?? [], {
+    const { file, args } = system.launch(this.config.command!, this.config.args ?? []);
+    const child = spawn(file, args, {
       cwd, env: agentEnv(this.host), shell: false, stdio: ["pipe", "pipe", "pipe"],
     });
     this.child = child;
@@ -278,6 +282,6 @@ export class AcpRuntime implements Runtime {
 
   kill() {
     for (const id of this.permissions.keys()) this.respond(id, null);
-    this.child?.kill("SIGKILL");
+    if (this.child && this.child !== this.ended) system.end(this.ended = this.child);
   }
 }

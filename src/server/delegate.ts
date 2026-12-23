@@ -4,6 +4,7 @@
 // the worker's own run, verifies its quotes, and hands the report to delegate_wait or, later, to the main session as
 // a new message. Rymoux itself never runs a command a model wrote, and never undoes a change without the user.
 // Items are numbered d1, d2, … per main session; inside Rymoux an item is known by its main session and number.
+import { system } from "../system/index.js";
 import { appendFile, copyFile, mkdir, readFile, readdir, realpath, rename, rm, stat, writeFile } from "node:fs/promises";
 import { existsSync } from "node:fs";
 import { join, resolve, sep } from "node:path";
@@ -207,7 +208,7 @@ export class Delegations implements TurnHooks {
       const body = JSON.stringify({ ...state, items: state.items.map(({ activity: _activity, ...item }) => item) });
       const temporary = this.file(parent) + ".tmp";
       await writeFile(temporary, body, { mode: 0o600 });
-      await rename(temporary, this.file(parent));
+      await system.replace(temporary, this.file(parent));
     }).catch((error) => console.error("无法保存下派状态：" + errorMessage(error)));
     this.saving.set(parent, write);
     await write;

@@ -2,6 +2,7 @@
 // writing files under <cwd>/figures/, or running a plotting / TeX tool on files under figures/.
 // Anything with shell control characters, inline code (python -c / -m) or paths outside figures/ still asks.
 import { isAbsolute, relative, resolve, sep } from "node:path";
+import { system } from "../system/index.js";
 import type { Permission } from "./types.js";
 
 const tools = new Set(["python", "python3", "lualatex", "xelatex", "pdflatex", "latexmk", "pdftocairo", "dvisvgm", "mmdc", "gnuplot", "asy", "rsvg-convert"]);
@@ -23,7 +24,7 @@ export function figureCommand(cwd: string, raw: string) {
   let command = raw.trim();
   const wrapped = /^(?:\/(?:usr\/)?bin\/)?(?:ba|z)?sh\s+-l?c\s+(['"])([\s\S]*)\1$/.exec(command);
   if (wrapped) command = wrapped[2].trim();
-  if (/[;&|`$<>\n\\]|\(|\)/.test(command)) return false;
+  if (system.shellMeaning.test(command)) return false;
   const [program, ...args] = words(command);
   const file = program?.split("/").at(-1) ?? "";
   const name = /^python3(?:\.\d+)?$/.test(file) ? "python3" : file;

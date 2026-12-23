@@ -6,7 +6,7 @@ import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
-import { review } from "../src/server/commands.js";
+import { review } from "../src/system/bash.js";
 import { buildHandoff } from "../src/server/handoff.js";
 import { createApp } from "../src/server/index.js";
 import { academicWriting } from "../src/server/project.js";

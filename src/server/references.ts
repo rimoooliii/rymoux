@@ -1,8 +1,8 @@
+import { system } from "../system/index.js";
 import { lookup } from "node:dns/promises";
 import { get as getHttp, type IncomingMessage } from "node:http";
 import { get as getHttps } from "node:https";
 import { BlockList, isIP } from "node:net";
-import { networkInterfaces } from "node:os";
 import { setTimeout as delay } from "node:timers/promises";
 import { parse, type DefaultTreeAdapterTypes } from "parse5";
 
@@ -73,9 +73,7 @@ async function request(url: URL, accept: string, signal: AbortSignal) {
   const addresses = await lookup(url.hostname, { all: true, order: "ipv4first" });
   // A macOS TUN proxy can resolve all names to synthetic addresses. Only allow its DNS pool
   // over authenticated TLS, never a literal address, a gateway or an HTTP downgrade.
-  const synthetic = process.platform === "darwin" && url.protocol === "https:" &&
-    Object.entries(networkInterfaces()).some(([name, entries]) => name.startsWith("utun") &&
-      entries?.some(entry => entry.address === "198.18.0.1"));
+  const synthetic = url.protocol === "https:" && system.proxiesNames();
   if (!addresses.length || !addresses.every(({ address }) => publicAddress(address) ||
       (synthetic && address.startsWith("198.18.") && !/^198\.18\.0\.[0-3]$/.test(address)))) return;
   return new Promise<IncomingMessage>((resolve, reject) => {

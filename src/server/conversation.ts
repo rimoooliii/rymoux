@@ -1,3 +1,4 @@
+import { system } from "../system/index.js";
 import { builtCode, codeFile } from "./codeFiles.js";
 import { execFile } from "node:child_process";
 import { randomUUID } from "node:crypto";
@@ -207,7 +208,7 @@ export async function writeTranscript(meta: SessionMeta, messages: Message[], na
   try {
     await writeFile(scratch, lines.join("\n\n") + "\n", { flag: "wx", mode: 0o600 });
     if (mode === true) await link(scratch, file);
-    else await rename(scratch, file);
+    else await system.replace(scratch, file);
   } catch (reason) { if (mode !== true || (reason as NodeJS.ErrnoException).code !== "EEXIST") throw reason; }
   finally { await rm(scratch, { force: true }); }
 }

@@ -1,22 +1,21 @@
 import { displayTitle } from "./title.js";
 import { matchesAll, matchMessage, searchTerms, type Span, type Term } from "./match.js";
-import { existsSync } from "node:fs";
+import { system } from "../system/index.js";
 import { randomUUID } from "node:crypto";
-import { mkdir, open, readFile, readdir, realpath, rename, rm, writeFile } from "node:fs/promises";
+import { mkdir, open, readFile, readdir, realpath, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import type { Message, ProjectDisplay, Role, SessionMeta, SessionSummary, Settings, RuntimeConfig } from "./types.js";
 import { defaultDelegation, normalizeDelegation } from "./tiers.js";
 
-const desktopDsh = "/Applications/DeepSeek Harness.app/Contents/Resources/runtime/cli/bin/dsh";
 const harness = {
-  id: "dsh", label: "DeepSeek Harness", kind: "acp", command: existsSync(desktopDsh) ? desktopDsh : "dsh",
+  id: "dsh", label: "DeepSeek Harness", kind: "acp", command: system.dsh(),
   args: ["--profile", "acp"], readOnlyMode: "read-only",
 } satisfies RuntimeConfig;
 
 export const defaultSettings: Settings = {
   activeRuntimeId: "google", debugProtocolLog: false,
   handoff: { recentTurns: 3, maxChars: 30_000, memoryMaxChars: 15_000 },
-  delegation: defaultDelegation,
+  delegation: { ...defaultDelegation, tiers: system.startingTiers(defaultDelegation.tiers) },
   configCache: {},
   runtimes: [
     { id: "claude", label: "Claude Code", kind: "acp", command: "claude-agent-acp", readOnlyMode: "plan" },
@@ -45,7 +44,7 @@ export async function atomicJson(file: string, value: unknown) {
   const temp = file + "." + randomUUID() + ".tmp";
   try {
     await writeFile(temp, JSON.stringify(value, null, 2) + "\n", { mode: 0o600, flag: "wx" });
-    await rename(temp, file);
+    await system.replace(temp, file);
   } finally {
     await rm(temp, { force: true });
   }
@@ -247,7 +246,7 @@ export class Store {
     try {
       const body = lines.map((line) => JSON.stringify(line)).join("\n") + (lines.length ? "\n" : "");
       await writeFile(scratch, body, { mode: 0o600, flag: "wx" });
-      await rename(scratch, file);
+      await system.replace(scratch, file);
       const index: HistoryIndex = { end: Buffer.byteLength(body), seq: 0, lines: [] };
       for (const line of lines) indexMessage(index, line);
       this.histories.set(id, index);

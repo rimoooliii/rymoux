@@ -846,7 +846,7 @@ export const english = {
   "开发版": "development",
   "基于：{base}": "Built from: {base}",
   "未记录": "not recorded",
-  "系统：macOS {version}，{machine}": "System: macOS {version}, {machine}",
+  "系统：{name} {version}，{machine}": "System: {name} {version}, {machine}",
   "（没有版本信息）": "(no version)",
   "各 CLI 的状态：": "State of each CLI:",
   "最近的错误（{count} 条）：": "Recent errors ({count}):",

@@ -1,27 +1,12 @@
 // The terminal under the code: the user's own shell in the working folder, one per conversation. It goes on while the
 // column is closed or another conversation is on screen; a page that comes back gets the recent output again.
-import { chmodSync, cpSync, existsSync, mkdirSync } from "node:fs";
-import { createRequire } from "node:module";
-import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import type * as Pty from "node-pty";
+import { system } from "../system/index.js";
 import { agentEnv } from "./acp.js";
 
-const require = createRequire(import.meta.url);
-/** The Mac app carries the few files of node-pty it needs. In development they are copied from the package, whose
- * helper program is published without the permission to run. */
-function loadPty(data: string): typeof Pty {
-  const packaged = fileURLToPath(new URL("../../node-pty/", import.meta.url));
-  if (existsSync(packaged)) return require(packaged);
-  const source = dirname(require.resolve("node-pty/package.json")), copy = join(data, "node-pty"), native = join("prebuilds", process.platform + "-" + process.arch);
-  if (!existsSync(copy)) {
-    mkdirSync(join(copy, "prebuilds"), { recursive: true, mode: 0o700 });
-    for (const part of ["package.json", "lib", native]) cpSync(join(source, part), join(copy, part), { recursive: true });
-    chmodSync(join(copy, native, "spawn-helper"), 0o755);
-  }
-  return require(copy);
-}
-
+/** Where the desktop app carries the few files of node-pty it needs. */
+const packaged = fileURLToPath(new URL("../../node-pty/", import.meta.url));
 const kept = 200_000;
 interface Shell { pty: Pty.IPty; recent: string; readers: Set<ReadableStreamDefaultController<Uint8Array>> }
 export class Terminals {
@@ -33,9 +18,8 @@ export class Terminals {
     let shell = this.shells.get(session);
     if (shell) shell.pty.resize(cols, rows);
     else {
-      const pty = loadPty(this.data).spawn(process.env.SHELL ?? "/bin/zsh", ["-l"], { name: "xterm-256color", cols, rows, cwd,
-        // Without macOS's "Restored session" lines, which belong to the Terminal app's windows.
-        env: { ...agentEnv(), TERM_PROGRAM: "Rymoux", SHELL_SESSIONS_DISABLE: "1" } });
+      const { file, args, env } = system.terminal();
+      const pty = system.loadPty(packaged, this.data).spawn(file, args, { name: "xterm-256color", cols, rows, cwd, env: { ...agentEnv(), TERM_PROGRAM: "Rymoux", ...env } });
       const started: Shell = shell = { pty, recent: "", readers: new Set() };
       this.shells.set(session, started);
       pty.onData((text) => {

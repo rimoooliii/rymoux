@@ -30,6 +30,7 @@ import type { AgentHost, Binding, ConfigOption, RunEvent, Runtime, RuntimeConfig
 import { agentEnv, appServerClient, appServerConnection } from "./acp.js";
 import { accessibleFile } from "./files.js";
 import { readJson } from "./store.js";
+import { system } from "../system/index.js";
 
 const parse = <T>(value: unknown) => value as T;
 const decisions = [
@@ -86,6 +87,7 @@ export function codexMcpArgs(host?: AgentHost, timeoutSeconds = 300) {
 
 export class CodexRuntime implements Runtime {
   private child?: ChildProcessWithoutNullStreams;
+  private ended?: ChildProcessWithoutNullStreams;
   private peer?: ReturnType<typeof appServerConnection>;
   private models: Model[] = [];
   private selected = new Map<string, { model?: string; effort?: string; mode?: string }>();
@@ -98,12 +100,13 @@ export class CodexRuntime implements Runtime {
   constructor(private config: RuntimeConfig, private emit: (event: RunEvent) => void, private log?: (packet: unknown) => void, private host?: AgentHost) {}
 
   get alive() {
-    return this.child?.pid !== undefined && this.child.exitCode === null && this.child.signalCode === null && !this.child.killed;
+    return this.child?.pid !== undefined && this.child.exitCode === null && this.child.signalCode === null && this.child !== this.ended;
   }
 
   private async connect(cwd: string) {
     if (this.alive && this.peer) return this.peer;
-    const child = spawn(this.config.command!, [...this.config.args ?? [], ...codexMcpArgs(this.host)], {
+    const { file, args } = system.launch(this.config.command!, [...this.config.args ?? [], ...codexMcpArgs(this.host)]);
+    const child = spawn(file, args, {
       cwd, env: agentEnv(this.host), shell: false, stdio: ["pipe", "pipe", "pipe"],
     });
     this.child = child;
@@ -290,6 +293,6 @@ export class CodexRuntime implements Runtime {
 
   kill() {
     for (const id of this.pending.keys()) this.respond(id, null);
-    this.child?.kill("SIGKILL");
+    if (this.child && this.child !== this.ended) system.end(this.ended = this.child);
   }
 }
