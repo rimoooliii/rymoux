@@ -1,0 +1,9 @@
+{
+  "katexMacros": "memory/macros.tex",
+  "injectForNoFileAccess": [
+    "AGENTS.md",
+    "memory/notation.md"
+  ],
+  "attachmentsDir": "attachments",
+  "academicWriting": true
+}

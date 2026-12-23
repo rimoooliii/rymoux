@@ -1,0 +1,7 @@
+# Preface {.unnumbered}
+
+{{< include /_mathjax.qmd >}}
+
+This starter contains two short examples. The first uses a Gaussian density to show numbered equations, a numerical figure, and a worked example. The second uses a density matrix to show a TikZ diagram and a table.
+
+In this book, $\expect{A}$ denotes the expectation value of an observable. The notation lives in the project memory and can be used in both the book and rymoux.

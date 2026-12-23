@@ -1,0 +1,7 @@
+:::: {.content-visible when-format="html"}
+::: {.hidden}
+$$
+{{< include /memory/macros.tex >}}
+$$
+:::
+::::

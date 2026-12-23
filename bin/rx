@@ -1,0 +1,4 @@
+#!/bin/sh
+# Development launcher for rx. The installed app ships its own bin/rx beside its node.
+root=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd -P)
+exec node --disable-warning=DEP0205 --import "$root/node_modules/tsx/dist/loader.mjs" "$root/src/server/rx.ts" "$@"

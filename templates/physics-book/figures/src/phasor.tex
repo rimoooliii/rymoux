@@ -1,0 +1,15 @@
+\documentclass[tikz,border=9pt]{standalone}
+\usetikzlibrary{arrows.meta}
+\begin{document}
+\begin{tikzpicture}[scale=2.1,>=Stealth]
+  \draw[gray!30] (0,0) circle (1);
+  \draw[->] (-1.16,0)--(1.32,0) node[right] {$\mathrm{Re}$};
+  \draw[->] (0,-1.16)--(0,1.26) node[above] {$\mathrm{Im}$};
+  \coordinate (P) at (37:1);
+  \draw[dashed,gray] (P) -- (P |- 0,0) node[below,black] {$\cos\theta$};
+  \draw[dashed,gray] (P) -- (P -| 0,0) node[left,black] {$\sin\theta$};
+  \draw[->,very thick,blue!65!black] (0,0)--(P) node[above right,black] {$e^{i\theta}$};
+  \draw[->] (0.29,0) arc[start angle=0,end angle=37,radius=0.29];
+  \node at (18:0.43) {$\theta$};
+\end{tikzpicture}
+\end{document}

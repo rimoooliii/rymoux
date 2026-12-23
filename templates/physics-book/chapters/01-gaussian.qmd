@@ -1,0 +1,29 @@
+# A Gaussian density
+
+{{< include /_mathjax.qmd >}}
+
+A centered Gaussian has one scale parameter $\sigma>0$. We use
+
+$$
+p_\sigma(x)=\frac{1}{\sqrt{2\pi}\sigma}\exp\!\left(-\frac{x^2}{2\sigma^2}\right)
+$$ {#eq-gaussian}
+
+as its probability density. In @eq-gaussian, $p_\sigma(x)\dd x$ is the probability in an infinitesimal interval around $x$.
+
+![Gaussian densities with a common mean and two different widths.](/figures/out/gaussian){#fig-gaussian width="65%"}
+
+The smaller value of $\sigma$ in @fig-gaussian concentrates probability near the origin.
+
+::: {.callout-note}
+## Worked example
+
+To check normalization, set $z=x/\sigma$ so that $\dd x=\sigma\dd z$. Then
+
+$$
+\int_{-\infty}^{\infty}p_\sigma(x)\dd x
+  =\frac{1}{\sqrt{2\pi}}\int_{-\infty}^{\infty}\exp(-z^2/2)\dd z
+  =1 .
+$$
+
+The factor of $\sigma$ from the change of variables cancels the prefactor.
+:::

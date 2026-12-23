@@ -1,0 +1,12 @@
+[
+  {
+    "id": "physics-writer",
+    "name": "物理写作",
+    "instructions": "动笔前读 notation 和 style。推导完整，不跳步。新符号先查约定。不确定的物理结论标出，并给出可核查的参考文献。"
+  },
+  {
+    "id": "physics-figures",
+    "name": "作图",
+    "instructions": "只通过 figures/src 下的脚本出图，遵守样式文件，同时输出 SVG 和 PDF，在对话中使用相对路径内联 SVG。"
+  }
+]

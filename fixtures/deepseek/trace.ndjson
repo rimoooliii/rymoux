@@ -1,0 +1,2 @@
+{"event":"start","at":"2026-12-10T08:06:11.376Z"}
+{"step":"credential-preflight","error":"DEEPSEEK_[redacted] is not set or empty","requestsSent":0}

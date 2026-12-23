@@ -1,0 +1,13 @@
+\usepackage{xeCJK}
+\setCJKmainfont[BoldFont={Songti SC Bold}]{Songti SC}
+\setCJKsansfont[BoldFont={Heiti SC Medium}]{Heiti SC Light}
+\setCJKmonofont{Heiti SC Light}
+\setmonofont[Scale=0.86]{Menlo}
+\linespread{1.35}
+\setlength{\parindent}{0pt}
+\setlength{\parskip}{6pt}
+\usepackage{enumitem}
+\setlist{itemsep=2pt,parsep=0pt,topsep=2pt}
+% Chinese quotation marks take the Chinese font, not the Latin one.
+\xeCJKDeclareCharClass{FullLeft}{"2018, "201C}
+\xeCJKDeclareCharClass{FullRight}{"2019, "201D}

@@ -1,0 +1,30 @@
+project:
+  type: book
+  output-dir: _book
+
+book:
+  title: "Physics Book Starter"
+  output-file: physics-book
+  chapters:
+    - index.qmd
+    - chapters/01-gaussian.qmd
+    - chapters/02-observables.qmd
+
+format:
+  html:
+    html-math-method: mathjax
+    default-image-extension: svg
+  pdf:
+    documentclass: scrbook
+    pdf-engine: xelatex
+    default-image-extension: pdf
+    include-in-header:
+      - memory/macros.tex
+      - preamble.tex
+  latex:
+    documentclass: scrbook
+    pdf-engine: xelatex
+    default-image-extension: pdf
+    include-in-header:
+      - memory/macros.tex
+      - preamble.tex

@@ -1,0 +1,22 @@
+# A two-state observable
+
+{{< include /_mathjax.qmd >}}
+
+Let $\rho=\operatorname{diag}(p,1-p)$ be a density matrix, with $p\in[0,1]$. For the observable $A=\operatorname{diag}(1,2)$, the two outcomes are listed in @tbl-outcomes.
+
+| Outcome $a$ | Probability |
+|:------------|------------:|
+| $1$         | $p$         |
+| $2$         | $1-p$       |
+
+: Outcomes of the diagonal observable. {#tbl-outcomes}
+
+The expectation value is
+
+$$
+\expect{A}=\Tr(\rho A)=p+2(1-p)=2-p .
+$$ {#eq-expectation}
+
+In @eq-expectation, the density matrix has $\Tr(\rho)=1$. In the complex plane, the same two-state formalism uses amplitudes with a phase. @fig-phasor illustrates the decomposition of a unit phasor.
+
+![Projection of a unit phasor onto the real and imaginary axes.](/figures/out/phasor){#fig-phasor width="53%"}
