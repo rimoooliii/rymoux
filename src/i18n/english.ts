@@ -3,6 +3,12 @@
 // New conversation, Aside, Ask aside, Collection / Add to collection, Guidelines, Conventions, Roles, Delegate, Tier,
 // Principal, Associate, Changes, Undo turn, Resume, Second opinion, Independent review.
 export const english = {
+  "无法打开 PDF": "Could not open PDF",
+  "上一页": "Previous page",
+  "下一页": "Next page",
+  "页码": "Page number",
+  "适合宽度": "Fit width",
+  "PDF 密码": "PDF password",
   // ActivityPanel.tsx
   "完成 {done}/{count}": "{done}/{count} done",
   "检查通过 {passed}/{count}": "{passed}/{count} checks passed",
