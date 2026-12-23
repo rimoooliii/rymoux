@@ -1,6 +1,6 @@
 # rymoux S1 能力实测
 
-> 以下都是 Mac 上的实测。各运行时在 Windows 上的表现还没有用真实账号测过，见 `docs/windows.md`。
+> 以下都是 Mac 上的实测。Windows 上已用真实账号验证 Codex 和 Antigravity 的基本对话和改文件，见 `docs/windows.md`。
 
 > 适用版本：2026-12-10 的 S1 实测（claude-agent-acp 0.116.0、codex-acp 0.16.0、Antigravity ACP 1.5.28），对应 rymoux 0.1.x。之后各运行时的能力结论见 design.md §21（DLG1 探路）和 §23（0.5.13 现行规则）；Codex 已改用 app-server，DeepSeek Harness 已接入。
 
