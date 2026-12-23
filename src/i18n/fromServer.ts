@@ -321,6 +321,16 @@ export const fromServer: Record<string, string | readonly [one: string, other: s
   "LaTeX 缺少宏包 {name}": "LaTeX is missing the package {name}",
   "XeLaTeX 无法加载所需字体": "XeLaTeX could not load a font it needs",
   "Pandoc 转换失败": "Pandoc could not convert it",
+  // Windows：命令审查与安装提示
+  "看不懂的命令不放行：{what}": "Not a command Rymoux recognises, so it was refused: {what}",
+  "命令里有看起来像引号、横线或空格的特殊字符，不放行": "The command has characters that only look like quotes, dashes or spaces, so it was refused",
+  "命令里的 {character} 在不同的命令行里意思不同，不放行": "{character} means different things to different shells, so the command was refused",
+  "编码过的命令不放行": "Encoded commands are refused",
+  "不能用一条命令去运行另一段内容：{text}": "A command may not run other content: {text}",
+  "不能用命令下载或安装东西：{text}": "Commands may not download or install anything: {text}",
+  "别名不放行，请写全名 {name}": "Aliases are refused; write {name}",
+  "在 PowerShell 里依次运行下面的命令，再点“重新检测”。npm 随 Node.js 安装（nodejs.org）。": "Run these commands in PowerShell, one after the other, then choose “Check again”. npm comes with Node.js (nodejs.org).",
+  "在 PowerShell 里依次运行下面的命令，再点“重新检测”。": "Run these commands in PowerShell, one after the other, then choose “Check again”.",
   // Mac 应用
   "此页面无法访问 rymoux 本地设置。": "This page has no access to Rymoux’s local settings.",
   "无效的工作目录。": "Not a valid working folder.",

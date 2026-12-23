@@ -1,6 +1,6 @@
 // Part of npm run check: every Chinese text that the user can see has its English.
 //   src/web      Chinese goes through say, sayWith or a table of Labels (the compiler then asks for the English).
-//   src/server   a text (with its gaps) is in src/i18n/fromServer.ts, or is listed below as written for the models.
+//   src/server, src/git, src/system   a text (with its gaps) is in src/i18n/fromServer.ts, or is listed below as written for the models.
 //   desktop/macos  say("中文", "English") side by side.
 // It reads the syntax, so nobody has to remember the rule.
 import { readdirSync, readFileSync } from "node:fs";
@@ -20,6 +20,8 @@ const kept: Record<string, true | { in?: string[]; begins?: string[] }> = {
   "specs.ts": { in: ["specBlock", "listSpecsTool", "readSpecTool", "saveSpecTool", "listSessionsTool"] }, "conventions.ts": { begins: ["{}## 约定", "## 约定"] }, "tiers.ts": { in: ["abilities"], begins: ["可用档次", "- {}：{}", "（未写用途）"] }, "project.ts": { begins: ["Rymoux 会在对话中直接显示图片", "{}\n[项目记忆已截断]"] },
   "store.ts": { in: ["defaultRoles"] }, "deepseek.ts": { begins: ["[附件: ", "你无法访问用户的本地文件"] }, "conversation.ts": { in: ["writeTranscript", "transcript"], begins: ["附件：", "后台任务报告", "用户", "助手"] },
   "workspace.ts": { begins: ["Rymoux 恢复点"] },
+  "powershell.ts": { in: ["workerCommands", "refused"], begins: ["引号", "单引号里的选项", "没有参数", "脚本参数里的特殊字符", "uniq 的", "sort 的", "node 只能", "tsc 要加", "网络路径", "选项里的", "开头的 *", "空命令"] },
+  "page.ts": { in: ["terms"] },
   // A card is a file of its own, read back by these words.
   "knowledge.ts": { begins: ["[回到原对话", "关联　", "![图片]"] },
   "index.ts": { begins: ["无法写入协议日志", "worker 不能改规范库", "未知工具"] },
@@ -56,7 +58,7 @@ function fillings(node: ts.Node): ts.Node[] {
   return [node];
 }
 const nameOf = (node: ts.Node) => ((ts.isVariableDeclaration(node) || ts.isFunctionDeclaration(node) || ts.isMethodDeclaration(node)) && node.name ? node.name.getText() : ts.isBinaryExpression(node) && ts.isIdentifier(node.left) ? node.left.text : undefined);
-for (const file of [...list("src/web"), ...list("src/server"), ...list("src/git")].filter((name) => /\.tsx?$/.test(name))) {
+for (const file of [...list("src/web"), ...list("src/server"), ...list("src/git"), ...list("src/system")].filter((name) => /\.tsx?$/.test(name))) {
   const web = file.startsWith("src/web"), own = kept[file.split("/").at(-1)!];
   if (own === true) continue;
   const source = ts.createSourceFile(file, readFileSync(file, "utf8"), ts.ScriptTarget.Latest, true);

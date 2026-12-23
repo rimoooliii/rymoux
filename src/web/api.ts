@@ -3,7 +3,7 @@ import { say } from "../i18n/index.js";
 
 export interface Inflight { text: string; tools: ToolActivity[]; permissions: Permission[]; phase: "starting" | "thinking"; startedAt: number; thought: string; seq?: number }
 export interface SessionView { meta: SessionMeta; messages: Message[]; inflight: Inflight | null; /** Replies whose changes were taken back. */ undone?: string[] }
-export interface RuntimeInfo { id: string; label: string; available: boolean; installed?: boolean; reason?: string; options: ConfigOption[]; readOnlyMode?: string; sideOptions?: ConfigOption[] }
+export interface RuntimeInfo { id: string; label: string; available: boolean; installed?: boolean; /** Its agents work without a sandbox on this system. */ unsandboxed?: boolean; reason?: string; options: ConfigOption[]; readOnlyMode?: string; sideOptions?: ConfigOption[] }
 export interface Status { runtime: RuntimeInfo | null; runtimes: RuntimeInfo[]; locked: boolean; sideLocked?: boolean; firstRun?: boolean; contact?: { mail: string; version: string } }
 
 export async function api<T>(path: string, method = "GET", data?: unknown, signal?: AbortSignal): Promise<T> {

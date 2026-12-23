@@ -56,7 +56,7 @@ const readOnlyGit = new Set(["status", "diff", "log", "show", "blame", "annotate
   "whatchanged", "count-objects", "check-ignore", "check-attr", "var", "help", "version", "--version", "--help", "-h"]);
 const gitValueOptions = new Set(["-C", "-c", "--git-dir", "--work-tree", "--namespace", "--exec-path", "--config-env"]);
 
-function gitVerdict(args: string[]): string | undefined {
+export function gitVerdict(args: string[]): string | undefined {
   let i = 0;
   while (i < args.length && args[i].startsWith("-") && !readOnlyGit.has(args[i])) i += gitValueOptions.has(args[i]) ? 2 : 1;
   const sub = args[i], rest = args.slice(i + 1);

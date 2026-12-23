@@ -33,6 +33,7 @@ export function DelegationSection({ runtimes, report }: { runtimes: RuntimeInfo[
     void api<Stats>("/delegations/stats").then(setStats).catch(() => {});
   }, []);
   if (!delegation) return null;
+  const unsandboxed = (id: string) => Boolean(runtimes.find((runtime) => runtime.id === id)?.unsandboxed);
   const usable = runtimes.filter(({ id }) => id !== "deepseek");
   const change = (next: DelegationSettings) => { setDelegation(next); setDirty(true); };
   const update = (id: string, patch: Partial<Tier>) => change({ ...delegation, tiers: delegation.tiers.map((tier) => tier.id === id ? { ...tier, ...patch } : tier) });
@@ -71,7 +72,7 @@ export function DelegationSection({ runtimes, report }: { runtimes: RuntimeInfo[
         </div>
         <div className="tier-grid">
           <label>{say("名称")}<input value={builtIn(tier.name)} onChange={(event) => update(tier.id, { name: fromBuiltIn(event.target.value) })} /></label>
-          <label>{say("运行时")}<select value={tier.runtimeId} onChange={(event) => update(tier.id, { runtimeId: event.target.value, model: undefined, effort: undefined, ...(webUnsupported[event.target.value] && { web: false }) })}>
+          <label>{say("运行时")}<select value={tier.runtimeId} onChange={(event) => update(tier.id, { runtimeId: event.target.value, model: undefined, effort: undefined, ...(webUnsupported[event.target.value] && { web: false }), ...(unsandboxed(event.target.value) && { writes: false }) })}>
             {usable.map(({ id, label, installed }) => <option key={id} value={id}>{label}{installed === false ? say("（未安装）") : ""}</option>)}
           </select></label>
           <label>{say("模型")}<select value={tier.model ?? ""} onChange={(event) => update(tier.id, { model: event.target.value || undefined })}>
@@ -90,11 +91,12 @@ export function DelegationSection({ runtimes, report }: { runtimes: RuntimeInfo[
           <span>{say("能联网")}<small>{offline ?? say("可以搜索和打开网页；网页内容只作资料")}</small></span></label>
         <label className="checkbox"><input type="checkbox" checked={tier.writes} onChange={(event) => update(tier.id, { writes: event.target.checked })} />
           <span>{say("能改文件")}<small>{say("只改任务 writes 列出的文件，期间加锁；改别的文件会被拒绝；不超过主会话的权限")}</small></span></label>
+        {unsandboxed(tier.runtimeId) && <small className="tier-note">{say("{label} 在这个系统上没有沙盒：worker 的命令和改动直接作用在你的文件上，只有 Rymoux 的命令审查和范围检查拦着。所以这一档默认只读，要让它改文件，请自己勾选。", { label: runtime?.label ?? tier.runtimeId })}</small>}
         <small className="tier-note">{say("主 agent 看到的：{value}：{value2}；{abilities}", { value: builtIn(tier.name) || say("（未命名）"), value2: builtIn(tier.purpose) || say("（未写用途）"), abilities: sayKnown(abilities({ web: tier.web && !offline, writes: tier.writes })) })}</small>
       </details>;
     })}
     <div className="actions">
-      <button type="button" onClick={() => change({ ...delegation, tiers: [...delegation.tiers, { id: "tier-" + Date.now().toString(36), name: say("新档次"), purpose: "", runtimeId: usable[0]?.id ?? "claude", web: true, writes: true }] })}>{say("添加档次")}</button>
+      <button type="button" onClick={() => change({ ...delegation, tiers: [...delegation.tiers, { id: "tier-" + Date.now().toString(36), name: say("新档次"), purpose: "", runtimeId: usable[0]?.id ?? "claude", web: true, writes: !usable[0]?.unsandboxed }] })}>{say("添加档次")}</button>
     </div>
     <details className="advanced-settings"><summary>{say("上限与自动续")}</summary>
     <div className="tier-grid">

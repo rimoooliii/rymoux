@@ -1,4 +1,5 @@
 import { loadDraft, saveDraft } from "./drafts.js";
+import { pageSystem } from "../system/page.js";
 import { insideFolder } from "./paths.js";
 import { useEffect, useMemo, useRef, useState, type DragEvent as ReactDragEvent, type ReactNode } from "react";
 import katex from "katex";
@@ -222,7 +223,7 @@ export function SessionPane({ sessionId, status, roles, refreshStatus, refreshSe
         event.preventDefault(); open();
       }
       // The model menu holds the reasoning effort too.
-      if (event.metaKey && event.shiftKey && !event.altKey && ["i", "e"].includes(event.key.toLowerCase()) && mine() && !overlaid()) {
+      if (pageSystem.modifiers(event).main && event.shiftKey && !event.altKey && ["i", "e"].includes(event.key.toLowerCase()) && mine() && !overlaid()) {
         event.preventDefault(); pane.current?.querySelector<HTMLButtonElement>(".model-pill")?.click();
       }
       // Esc stops the reply, unless it belongs to something else: a menu or dialog, a field, an input method.

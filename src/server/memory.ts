@@ -117,7 +117,8 @@ export async function save(root: string, name: string, text: string, hash: strin
   const path = await location(root, name, true);
   const temp = join(dirname(path), "." + randomUUID() + ".tmp");
   try {
-    await writeFile(temp, text, { flag: "wx", mode: 0o600 });
+    const before = hash === null ? undefined : await read(root, name);
+    await writeFile(temp, before ? system.likeBefore(before.text, text) : text, { flag: "wx", mode: 0o600 });
     await checkVersion(root, name, hash);
     if (hash === null) await link(temp, path);
     else await system.replace(temp, path);

@@ -3,6 +3,7 @@ import appIcon from "../../desktop/macos/AppIcon.png";
 import type { ProjectDisplay, Role, SessionSummary } from "../server/types.js";
 import type { CardInput } from "../server/knowledge.js";
 import { KnowledgePanel } from "./KnowledgePanel.js";
+import { pageSystem } from "../system/page.js";
 import { SpecLibrary } from "./Specs.js";
 import { HistorySearch } from "./HistorySearch.js";
 import { api, type SessionView, type Status } from "./api.js";
@@ -691,14 +692,14 @@ export function App() {
   };
 
   const sidebarButton = <button type="button" className="icon-button" aria-controls="session-sidebar" aria-expanded={leftOpen}
-    aria-label={leftOpen ? say("隐藏侧边栏") : say("显示侧边栏")} title={(leftOpen ? say("隐藏侧边栏") : say("显示侧边栏")) + "（⌘B）"} onClick={() => showSidebar(!leftOpen)}><Icon name="panel" /></button>;
+    aria-label={leftOpen ? say("隐藏侧边栏") : say("显示侧边栏")} title={(leftOpen ? say("隐藏侧边栏") : say("显示侧边栏")) + pageSystem.words("（⌘B）")} onClick={() => showSidebar(!leftOpen)}><Icon name="panel" /></button>;
   const leading = !leftOpen && <>{sidebarButton}
     <button type="button" className="icon-button" aria-label={say("新会话")} title={say("新会话（⌘N）")} onClick={() => select()}><Icon name="compose" /></button></>;
   const sideButton = <>
     {selected && <ActivityButton session={selected} runtimes={status?.runtimes ?? []} open={activityOpen} setOpen={setActivityOpen} activity={activity} report={report}
       openCode={openCode} openWorker={showSideResult} openChanges={(parent, scope) => { select(parent); void openChanges(scope).catch(report); }} />}
     {selected && (editing ? <button type="button" className="ai-editing" title={say("AI 正在改文件。点击查看代码（只能看）")} onClick={() => codeOpen ? closeCode(selected) : openCode()}><RunMark state="running" /><span>{say("AI 操作中")}</span></button>
-      : <button type="button" className={"icon-button" + (codeOpen ? " on" : "")} aria-label={say("代码")} aria-pressed={codeOpen} title={(codeOpen ? say("合上代码栏") : say("打开代码栏")) + "（⌘J）"} onClick={() => codeOpen ? closeCode(selected) : openCode()}><Icon name="code" /></button>)}
+      : <button type="button" className={"icon-button" + (codeOpen ? " on" : "")} aria-label={say("代码")} aria-pressed={codeOpen} title={(codeOpen ? say("合上代码栏") : say("打开代码栏")) + pageSystem.words("（⌘J）")} onClick={() => codeOpen ? closeCode(selected) : openCode()}><Icon name="code" /></button>)}
     {!sideOpen && selected && <button type="button" className="icon-button" aria-label={say("打开协作侧栏")}
       title={say("协作侧栏（⌘.）")} onClick={() => void openSide().catch(report)}><Icon name="side" /></button>}
   </>;
@@ -715,7 +716,7 @@ export function App() {
         <label className="nav-row search"><Icon name="search" size={15} />
           <input ref={search} aria-label={say("搜索会话")} type="search" placeholder={say("搜索全部对话")} value={query} onChange={(event) => setQuery(event.target.value)}
             onKeyDown={(event) => { if (event.key === "Escape") { setQuery(""); event.currentTarget.blur(); } }} />
-          <kbd>⌘K</kbd>
+          <kbd>{pageSystem.words("⌘K")}</kbd>
         </label>
         <button type="button" className="nav-row" onClick={() => setKnowledge({})}><Icon name="book" size={15} />{say("收藏")}</button>
         <button type="button" className="nav-row" onClick={() => setSpecLibrary(true)}><Icon name="spec" size={15} />{say("规范")}</button>

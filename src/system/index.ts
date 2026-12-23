@@ -1,6 +1,5 @@
-// The system Rymoux runs on. This line is the only place in shared code that asks which it is.
-import { mac } from "./mac.js";
+// The system Rymoux runs on: the only place in shared code that asks which it is. Only its own part is loaded.
 import type { System } from "./types.js";
 
-export const system: System = mac;
+export const system: System = process.platform === "win32" ? (await import("./windows.js")).windows : (await import("./mac.js")).mac;
 export type { System } from "./types.js";

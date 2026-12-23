@@ -4,6 +4,7 @@ import { EditorView } from "@codemirror/view";
 import { lazy, Suspense, useCallback, useEffect, useRef, useState, useSyncExternalStore, type CSSProperties, type DragEvent, type ReactNode } from "react";
 import type { FolderEntry } from "../server/code.js";
 import { api, fileUrl } from "./api.js";
+import { pageSystem } from "../system/page.js";
 import { docOf, docsVersion, lockDocs, openDoc, resolveClash, retrySave, showLine, subscribeDocs, textNow, type Doc } from "./codeDocs.js";
 import { codeColumn, fileName, type CodeRef, type OpenFile } from "./codeLink.js";
 import { FigureContext, WorkspaceFigure } from "./Figure.js";
@@ -201,7 +202,7 @@ export function CodePane({ session, cwd, files, active, line, locked, revision, 
     }}
     onLostPointerCapture={() => { document.body.classList.remove("resizing", "rows"); if (belowHeight) writePreference("belowHeight", String(belowHeight)); }}
     onDoubleClick={() => { setBelowHeight(undefined); writePreference("belowHeight", ""); }} />;
-  // Files from the Finder: taken before the editor would paste their contents into the code.
+  // Files from the desktop: taken before the editor would paste their contents into the code.
   const [dropping, setDropping] = useState(false);
   const hasFiles = (event: DragEvent) => event.dataTransfer.types.includes("Files");
   async function dropped() {
@@ -257,7 +258,7 @@ export function CodePane({ session, cwd, files, active, line, locked, revision, 
     onDropCapture={(event) => { if (!hasFiles(event)) return; event.preventDefault(); event.stopPropagation(); setDropping(false); void dropped().catch(report); }}>
     {dropping && <div className="drop-zone" aria-hidden="true"><div><Icon name="code" size={20} /><span>{say("松开以在代码栏打开")}</span></div></div>}
     <header className="pane-header">
-      <div className="pane-lead">{leading}{fold && <button type="button" className="icon-button" aria-label={folded ? say("展开主会话") : say("收起主会话")} title={(folded ? say("展开主会话") : say("收起主会话")) + "（⌘⇧J）"} onClick={fold}><Icon name={folded ? "showMain" : "foldMain"} /></button>}{tabs ?? fileTabs}</div>
+      <div className="pane-lead">{leading}{fold && <button type="button" className="icon-button" aria-label={folded ? say("展开主会话") : say("收起主会话")} title={(folded ? say("展开主会话") : say("收起主会话")) + pageSystem.words("（⌘⇧J）")} onClick={fold}><Icon name={folded ? "showMain" : "foldMain"} /></button>}{tabs ?? fileTabs}</div>
       <div className="pane-actions">
         {locked ? <span className="code-status">{say("AI 操作中，只能看")}</span> : doc?.kind === "text" && <span className={"code-status " + doc.status} role="status">{say(statusText[doc.status])}</span>}
         {doc?.kind === "text" && (isTable(doc.path) || isPage(doc.path)) && <button type="button" className="run-button" onClick={() => setSwitched(switched.includes(doc.path) ? switched.filter((path) => path !== doc.path) : [...switched, doc.path])}>

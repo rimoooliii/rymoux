@@ -7,6 +7,7 @@ import { TypographyPreview } from "./dev/Typography.js";
 import { applyLanguage } from "./language.js";
 import { applyPreferences } from "./preferences.js";
 import "./styles.css";
+import "../system/page.css";
 applyPreferences();
 applyLanguage();
 window.addEventListener("languagechange", applyLanguage);

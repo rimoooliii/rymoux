@@ -42,6 +42,8 @@ export interface System {
   shellTools: string[];
   /** Why a worker may not run `line`, or undefined when it may. */
   review(line: string): string | undefined;
+  /** What a worker is told about commands, beyond what every worker is told; empty when there is nothing. */
+  workerNote: string;
   /** Characters that give a command line more meaning than its words. */
   shellMeaning: RegExp;
   /** Runtimes whose agents work here without a sandbox of their own. */

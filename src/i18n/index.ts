@@ -4,6 +4,11 @@
 import { english } from "./english.js";
 import { fromServer } from "./fromServer.js";
 
+const known = new Map<string, string>();
+/** The system's own words for things on the desktop, and its keys (src/system/page.ts); set by the page. */
+let wording = (text: string) => text;
+export const setWording = (words: (text: string) => string) => { wording = words; known.clear(); };
+
 export type Language = "zh" | "en";
 export type Text = keyof typeof english;
 type Names<Key> = Key extends `${string}{${infer Name}}${infer Rest}` ? Name | Names<Rest> : never;
@@ -37,7 +42,7 @@ export const fill = (text: string, params: Record<string, unknown>) => text.repl
 
 export function say<Key extends Text>(key: Key, ...rest: Params<Key, string | number>): string {
   const params = (rest[0] ?? {}) as Record<string, unknown>;
-  return fill(template(key, params, current), params);
+  return fill(wording(template(key, params, current)), params);
 }
 /** The same in a given language, for what the server writes into files. */
 export function sayIn<Key extends Text>(to: Language, key: Key, ...rest: Params<Key, string | number>): string {
@@ -50,11 +55,11 @@ export function sayIn<Key extends Text>(to: Language, key: Key, ...rest: Params<
 // such a text again.
 const escape = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 let patterns: { match: RegExp; key: string; names: string[] }[] | undefined;
-const known = new Map<string, string>();
 export function inLanguage(text: string, to?: Language): string;
 export function inLanguage(text: string | undefined, to?: Language): string | undefined;
 export function inLanguage(text: string | undefined, to = current) {
-  if (to === "zh" || !text || !/[\u3400-\u9fff]/.test(text)) return text;
+  if (!text || !/[\u3400-\u9fff]/.test(text)) return text;
+  if (to === "zh") return wording(text);
   const before = known.get(text);
   if (before !== undefined) return before;
   patterns ??= Object.keys(fromServer).filter((key) => key.includes("{")).sort((a, b) => b.replace(slot, "").length - a.replace(slot, "").length)
@@ -72,6 +77,7 @@ export function inLanguage(text: string | undefined, to = current) {
   if (result === text && text.includes("\n")) result = inLanguage(text.slice(0, text.indexOf("\n")), "en") + text.slice(text.indexOf("\n"));
   if (result === text && text.includes(" · ")) result = text.split(" · ").map((part) => inLanguage(part, "en")).join(" · ");
   if (known.size > 2000) known.clear();
+  result = wording(result);
   known.set(text, result);
   return result;
 }

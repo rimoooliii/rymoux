@@ -5,6 +5,7 @@ import { Terminal, type ITheme } from "@xterm/xterm";
 import { useEffect, useRef } from "react";
 import { api } from "./api.js";
 import { shortcutFor } from "./shortcuts.js";
+import { pageSystem } from "../system/page.js";
 import "@xterm/xterm/css/xterm.css";
 import { say } from "../i18n/index.js";
 
@@ -25,7 +26,7 @@ export function TerminalView({ session, ended, report }: { session: string; ende
     const fit = new FitAddon();
     view.loadAddon(fit);
     // The window's own shortcuts (⌘J, ⌃` and the rest) stay the window's.
-    view.attachCustomKeyEventHandler((event) => shortcutFor(event) === undefined);
+    view.attachCustomKeyEventHandler((event) => shortcutFor(event) === undefined && !pageSystem.terminalLeaves(event, view.hasSelection()));
     view.open(holder.current!);
     fit.fit();
     // Keys go one request after the other, so that they arrive in the order they were typed.

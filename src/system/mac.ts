@@ -87,6 +87,7 @@ export const mac: System = {
   rxHook: (folder) => ({ matcher: "Bash", hooks: [{ type: "command", command: JSON.stringify(join(folder, "rx")) + " --claude-hook", timeout: 30 }] }),
   shellTools: ["Bash"],
   review,
+  workerNote: "",
   shellMeaning: /[;&|`$<>\n\\]|\(|\)/,
   unsandboxed: [],
   startingTiers: (tiers) => tiers,

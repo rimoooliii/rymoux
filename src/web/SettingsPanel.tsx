@@ -170,7 +170,7 @@ export function SettingsPanel({ initialTab, contact, runtimes, busy, close, refr
       const check = checks?.find(({ id }) => id === entry.id);
       const stored = entry.id === "deepseek" && hasDeepSeekKey && check?.state === "signed-out";
       return <li key={entry.id}><strong>{entry.label}</strong><span>{stored ? say("已配置，首轮发送时验证") : check ? say(stateLabel[check.state]) : checks ? say("无法确认") : say("检测中…")}</span>
-        {!stored && check?.hint && <small>{inLanguage(check.hint)}</small>}{!stored && check?.commands?.map((command) => <small key={command}><code>{command}</code></small>)}</li>;
+        {entry.unsandboxed && <small>{say("在这个系统上没有沙盒：它执行的命令能访问你能访问的一切。请留意每次的确认，不要用自动模式处理不信任的内容。")}</small>}{!stored && check?.hint && <small>{inLanguage(check.hint)}</small>}{!stored && check?.commands?.map((command) => <small key={command}><code>{command}</code></small>)}</li>;
     })}</ul>
     <div className="actions"><button type="button" onClick={() => { void checkRuntimes(); void refresh().catch(report); }}>{say("重新检测")}</button></div>
     </>}

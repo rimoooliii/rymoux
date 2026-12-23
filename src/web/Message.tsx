@@ -147,7 +147,7 @@ function MessageLink({ href, title, children, "data-reference": claim }: Compone
     const query = new URLSearchParams(href.split("?")[1]), path = query.get("path"), line = Number(query.get("line")) || undefined;
     return path && open ? <button type="button" className="workspace-link" title={path + (line ? say(" 第 {line} 行", { line }) : "")} onClick={() => open(path, { line })}>{children}</button> : <>{children}</>;
   }
-  const desktop = typeof document !== "undefined" && document.documentElement.dataset.desktop === "macos";
+  const desktop = typeof document !== "undefined" && document.documentElement.dataset.desktop !== undefined;
   return <><a href={href} title={title} target={desktop ? undefined : "_blank"} rel="noopener noreferrer">{children}</a>
     {claim !== undefined && <ReferenceMark key={href} href={href} claim={claim} />}</>;
 }

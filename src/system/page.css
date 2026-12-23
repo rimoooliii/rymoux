@@ -1,0 +1,24 @@
+/* The page inside a desktop app: room for the window's own buttons, and on Windows its fonts and scroll bars. The app says
+   which it is (data-desktop); in a browser none of this applies. */
+[data-desktop="macos"] .sidebar-top { padding-left: 84px; }
+[data-desktop="macos"] .brand { display: none; }
+[data-desktop="macos"] .sidebar-top { justify-content: flex-end; }
+[data-desktop="macos"] .app.sidebar-hidden .main:not(.side-session) > .pane-header { padding-left: 84px; }
+[data-desktop="macos"] .app.main-folded.sidebar-hidden .code-pane .pane-header { padding-left: 84px; }
+
+/* Windows: the buttons are at the right, over the header of whichever pane is last (desktop/windows/shell/page.js). */
+:root[data-desktop="windows"] {
+  --window-buttons: 138px;
+  --sans: "Segoe UI Variable Text", "Segoe UI", "Microsoft YaHei UI", "Microsoft YaHei", sans-serif;
+  --serif-ui: "Rymoux Serif", Georgia, SimSun, serif;
+  --mono: "Cascadia Mono", Consolas, "Microsoft YaHei UI", monospace;
+}
+:root[data-desktop="windows"]:not([data-typography="interface"]) { --prose-font: "Rymoux Serif", Georgia, SimSun, serif; }
+/* Source Han Serif (SIL Open Font License); the installer puts it beside the page's own files. */
+@font-face { font-family: "Rymoux Serif"; src: url("/assets/source-han-serif.woff2") format("woff2"); font-weight: 200 900; font-display: swap; }
+[data-desktop="windows"] .app:has(.side-pane.open) .side-pane .pane-header,
+[data-desktop="windows"] .app:not(:has(.side-pane.open)) .code-pane .pane-header,
+[data-desktop="windows"] .app:not(:has(.side-pane.open, .code-pane)) :is(.pane-slot, .app) > .main > .pane-header { padding-right: calc(var(--window-buttons) + 8px); }
+[data-desktop="windows"] .app:not(:has(.side-pane.open, .code-pane)) > .main > .pane-header { padding-right: calc(var(--window-buttons) + 8px); }
+[data-desktop="windows"] * { scrollbar-width: thin; scrollbar-color: color-mix(in srgb, var(--text) 24%, transparent) transparent; }
+[data-desktop="windows"] :is(.side-tabs, .turn-marks, .result-files) { scrollbar-width: none; }

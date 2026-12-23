@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type RefObject } from "react";
 import { Icon } from "./Icon.js";
+import { pageSystem } from "../system/page.js";
 import { say } from "../i18n/index.js";
 
 // Find in the conversation (⌘F). Matches are painted with the CSS Custom Highlight API, so the rendered
@@ -114,7 +115,7 @@ export function FindBar({ scope, close, seed }: { scope: RefObject<HTMLElement |
   // ⌘G and ⌘⇧G step through the matches from anywhere in the window while the bar is open.
   useEffect(() => {
     const key = (event: KeyboardEvent) => {
-      if (!event.metaKey || event.altKey || event.key.toLowerCase() !== "g") return;
+      if (!pageSystem.modifiers(event).main || event.altKey || event.key.toLowerCase() !== "g") return;
       event.preventDefault(); step(event.shiftKey ? -1 : 1);
     };
     window.addEventListener("keydown", key);

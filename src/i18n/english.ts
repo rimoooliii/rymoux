@@ -748,6 +748,8 @@ export const english = {
   "输入新的密钥以替换": "Enter a new key to replace it",
   "粘贴 DeepSeek API Key": "Paste a DeepSeek API key",
   "已存入 macOS 钥匙串": "Stored in the macOS keychain",
+  "{label} 在这个系统上没有沙盒：worker 的命令和改动直接作用在你的文件上，只有 Rymoux 的命令审查和范围检查拦着。所以这一档默认只读，要让它改文件，请自己勾选。": "{label} has no sandbox on this system: a worker’s commands and edits act on your files directly, with only Rymoux’s review of commands and paths in between. So this tier starts read-only; tick the box yourself to let it edit files.",
+  "在这个系统上没有沙盒：它执行的命令能访问你能访问的一切。请留意每次的确认，不要用自动模式处理不信任的内容。": "No sandbox on this system: its commands can reach everything you can. Read each request before you allow it, and do not use the automatic mode on content you do not trust.",
   "保存到 macOS 钥匙串": "Store in the macOS keychain",
   "清除密钥": "Remove key",
   "保存密钥": "Save key",

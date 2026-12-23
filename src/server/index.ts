@@ -399,7 +399,7 @@ export async function createApp(opts: { store: Store; port: number; token: strin
     const dsh = config.id === "dsh";
     let options = live.length ? live : config.id === "codex" ? initialCodex : saved;
     if (dsh && !options.length) options = side.length ? side : discovered;
-    return { id: config.id, label: config.label, available: !reason, installed: installed(config), reason, readOnlyMode: config.readOnlyMode,
+    return { id: config.id, label: config.label, available: !reason, installed: installed(config), reason, ...(system.unsandboxed.includes(config.id) && { unsandboxed: true }), readOnlyMode: config.readOnlyMode,
       sideOptions: dsh && side.length ? [...side, dshMode] : side, options: dsh ? [...options, dshMode] : options };
   }
   // Whether a folder is inside a Git repository: decides if a new conversation can start in its own worktree.

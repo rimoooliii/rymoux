@@ -500,7 +500,7 @@ export class Delegations implements TurnHooks {
       ...(t.deliverable ? ["要交回：" + t.deliverable] : []),
       ...(t.context ? ["已知情况和当前怀疑：", t.context] : []),
       ...(deps.length ? ["前置任务的结果：", ...deps.map((dep) => `[${dep.id}] ` + JSON.stringify(this.compact(dep.report!)))] : []),
-      "</task>"].join("\n");
+      ...(system.workerNote ? ["命令：" + system.workerNote] : []), "</task>"].join("\n");
   }
   /** A report without its inline diff, for handing to a dependent or a successor. */
   private compact(report: ItemReport) {
