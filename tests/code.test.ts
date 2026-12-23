@@ -37,6 +37,8 @@ async function setup(work: (text: string, emit: (event: RunEvent) => void) => Pr
     return { status: response.status, body: lines ? (await response.text()).trim().split("\n").map((line) => JSON.parse(line)) : await response.json() as any };
   };
   const turn = async (id: string, text: string) => {
+    // The turn before is saved a moment before it counts as over.
+    await vi.waitFor(() => expect(runner.isRunning(id)).toBe(false));
     expect((await call(id + "/turns", "POST", { text })).status).toBe(202);
     await vi.waitFor(() => expect(runner.isRunning(id)).toBe(false));
   };
