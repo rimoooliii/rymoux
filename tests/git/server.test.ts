@@ -36,7 +36,7 @@ test("reviews the whole checkout, restricts patches to literal listed paths and 
   // A name that is a pattern as well: it must be taken for the file.
   const pattern = onWindows ? "[a-z].txt" : "*.txt";
   await write(pattern, "literal\n");
-  await git("add", "--", ":(literal)" + pattern);
+  await git("add", "--", "*.txt", ":(literal)" + pattern);
   await write("binary", "abc\0bytes");
   await write("-draft", "next\nstep\n");
   await write("-", "dash\n");

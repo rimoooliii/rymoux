@@ -1,0 +1,48 @@
+# The Windows installer: only for version tags, or when started by hand. It is built, installed, used and removed again on
+# a Windows machine; then it goes to the tag's release with a list of what to look at on a real computer.
+name: installer
+on:
+  workflow_dispatch:
+  push:
+    tags: ["v*"]
+concurrency:
+  group: installer-${{ github.ref }}
+  cancel-in-progress: true
+permissions:
+  contents: write
+jobs:
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+        with: { fetch-depth: 0 }
+      - uses: actions/setup-node@v7
+        with: { node-version: 26.15.0, cache: npm }
+      - uses: actions/cache@v6
+        with:
+          path: |
+            ~/.cargo/registry
+            desktop/windows/target
+          key: shell-${{ hashFiles('desktop/windows/Cargo.lock') }}
+      - run: npm ci --no-audit --no-fund
+      - run: npm run build:windows
+      - uses: actions/upload-artifact@v7
+        with: { name: Rymoux-Windows, path: dist/windows, if-no-files-found: error }
+      - name: Install it, use it, close it, remove it
+        shell: pwsh
+        run: node --import tsx tests/windows-app.ts (Get-Item dist/windows/*-setup.exe).FullName evidence
+      - uses: actions/upload-artifact@v7
+        if: ${{ !cancelled() }}
+        with: { name: screenshots, path: evidence, if-no-files-found: ignore }
+      - name: What to look at on a real computer
+        run: node scripts/windows-checklist.mjs > dist/windows/checklist.md
+      - uses: actions/upload-artifact@v7
+        with: { name: checklist, path: dist/windows/checklist.md }
+      - name: Release
+        if: startsWith(github.ref, 'refs/tags/v')
+        shell: bash
+        env: { GH_TOKEN: "${{ github.token }}" }
+        run: |
+          kind=$([[ "$GITHUB_REF_NAME" == *-* ]] && echo --prerelease || echo --latest)
+          gh release create "$GITHUB_REF_NAME" $kind --title "$GITHUB_REF_NAME" --notes-file dist/windows/checklist.md dist/windows/*-setup.exe dist/windows/*.sha256

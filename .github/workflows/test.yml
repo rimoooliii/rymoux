@@ -15,6 +15,8 @@ env:
   PANDOC: "3.10"
 jobs:
   windows:
+    # A candidate (v1.2.3-rc.1) is a commit of a pull request, which runs these tests already.
+    if: ${{ github.event_name == 'pull_request' || !contains(github.ref_name, '-') }}
     runs-on: windows-latest
     timeout-minutes: 20
     steps:

@@ -17,6 +17,7 @@ test("the agents that wait in a folder leave it, others stay, and the conversati
   await store.init();
   const config: RuntimeConfig = { id: "google", label: "Fake", kind: "acp", command: process.execPath, args: ["--import", import.meta.resolve("tsx"), repository("tests/fake-agent.ts")] };
   const made: AcpRuntime[] = [];
+  const alive = (folder: string) => made.filter((one) => one.folder === folder).at(-1)?.alive;
   const runner = new Runner(store, (runtime, emit) => { const one = new AcpRuntime(runtime, emit); made.push(one); return one; });
   const [here, beside] = [join(root, "book"), join(root, "bookshelf")];
   await mkdir(here); await mkdir(beside);
@@ -26,13 +27,13 @@ test("the agents that wait in a folder leave it, others stay, and the conversati
   await expect.poll(async () => (await store.messages(second.id)).at(-1)?.status).toBe("complete");
   // A turn that runs is never cut short.
   await runner.leave(root);
-  expect(made.map(({ alive }) => alive)).toEqual([true, false]);
+  expect([alive(here), alive(beside)]).toEqual([true, false]);
   await runner.stop(first.id);
   await runner.settle();
   await runner.leave(beside);
-  expect(made[0].alive).toBe(true);
+  expect(alive(here)).toBe(true);
   await runner.leave(here);
-  expect(made[0].alive).toBe(false);
+  expect(alive(here)).toBe(false);
   await remove(here);
   await mkdir(here);
   await runner.start((await store.get(first.id))!, "normal", config);
