@@ -1,8 +1,11 @@
-# The Windows installer: only for version tags, or when started by hand. It is built, installed, used and removed again on
+# The Windows installer: only for version tags, or when asked for by hand. It is built, installed, used and removed again on
 # a Windows machine; then it goes to the tag's release with a list of what to look at on a real computer.
+# By hand: "Run workflow", or a label on a pull request: "installer" builds one, "try-installer" tries the last one again.
 name: installer
 on:
   workflow_dispatch:
+  pull_request:
+    types: [labeled]
   push:
     tags: ["v*"]
 concurrency:
@@ -10,39 +13,52 @@ concurrency:
   cancel-in-progress: true
 permissions:
   contents: write
+  actions: read
+env:
+  TRY_ONLY: ${{ github.event.label.name == 'try-installer' }}
 jobs:
   windows:
+    if: ${{ github.event_name != 'pull_request' || github.event.label.name == 'installer' || github.event.label.name == 'try-installer' }}
     runs-on: windows-latest
-    timeout-minutes: 45
+    timeout-minutes: 40
     steps:
       - uses: actions/checkout@v7
         with: { fetch-depth: 0 }
       - uses: actions/setup-node@v7
         with: { node-version: 26.15.0, cache: npm }
+      - run: npm ci --no-audit --no-fund
       - uses: actions/cache/restore@v6
         id: crates
+        if: env.TRY_ONLY != 'true'
         with:
           path: |
             ~/.cargo/registry
             desktop/windows/target
           key: shell-${{ hashFiles('desktop/windows/Cargo.lock', 'desktop/windows/Cargo.toml') }}
-      - run: npm ci --no-audit --no-fund
       - run: npm run build:windows
+        if: env.TRY_ONLY != 'true'
       # Also when what follows fails: building the libraries is what takes long.
       - uses: actions/cache/save@v6
-        if: steps.crates.outputs.cache-hit != 'true'
+        if: env.TRY_ONLY != 'true' && steps.crates.outputs.cache-hit != 'true'
         with:
           path: |
             ~/.cargo/registry
             desktop/windows/target
           key: ${{ steps.crates.outputs.cache-primary-key }}
       - uses: actions/upload-artifact@v7
+        if: env.TRY_ONLY != 'true'
         with: { name: Rymoux-Windows, path: dist/windows, if-no-files-found: error }
+      - name: The last installer
+        if: env.TRY_ONLY == 'true'
+        shell: bash
+        env: { GH_TOKEN: "${{ github.token }}" }
+        run: gh run download "$(gh api "repos/$GITHUB_REPOSITORY/actions/artifacts?name=Rymoux-Windows&per_page=1" --jq '.artifacts[0].workflow_run.id')" -n Rymoux-Windows -D dist/windows
       - name: Install it, use it, close it, remove it
         shell: pwsh
+        timeout-minutes: 10
         run: node --import tsx tests/windows-app.ts (Get-Item dist/windows/*-setup.exe).FullName evidence
       - uses: actions/upload-artifact@v7
-        if: ${{ !cancelled() }}
+        if: always()
         with: { name: screenshots, path: evidence, if-no-files-found: ignore }
       - name: What to look at on a real computer
         run: node scripts/windows-checklist.mjs > dist/windows/checklist.md

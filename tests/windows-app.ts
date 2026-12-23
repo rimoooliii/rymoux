@@ -15,7 +15,14 @@ assert.ok(process.platform === "win32" && process.env.GITHUB_ACTIONS && existsSy
 await mkdir(evidence, { recursive: true });
 const local = process.env.LOCALAPPDATA!, programs = join(local, "Programs", "Rymoux"), app = join(programs, "Rymoux.exe"), data = join(local, "Rymoux");
 const delay = (ms: number) => new Promise((done) => setTimeout(done, ms));
-const step = (text: string) => console.log("· " + text);
+// No step takes two minutes. One that does not come back (a page that stopped answering) ends the run and shows the screen.
+let doing = "", watch: ReturnType<typeof setTimeout> | undefined;
+const step = (text: string) => {
+  console.log(`· ${new Date().toISOString().slice(14, 19)} ${text}`);
+  doing = text;
+  clearTimeout(watch);
+  watch = setTimeout(() => { try { screen("stuck"); } catch { /* what follows says where */ } console.error(`stuck in: ${doing}\nstill running: ${running().join(", ")}`); process.exit(1); }, 120_000);
+};
 async function until<T>(what: string, look: () => T | Promise<T>, seconds = 30): Promise<NonNullable<Awaited<T>>> {
   for (const end = Date.now() + seconds * 1000; ;) {
     const found = await Promise.resolve().then(look).catch(() => undefined);
@@ -24,7 +31,7 @@ async function until<T>(what: string, look: () => T | Promise<T>, seconds = 30):
     await delay(250);
   }
 }
-const powershell = (script: string, env = {}) => execFileSync("powershell.exe", ["-NoProfile", "-NonInteractive", "-Command", "[Console]::OutputEncoding=[Text.Encoding]::UTF8; " + script], { encoding: "utf8", env: { ...process.env, ...env } }).trim();
+const powershell = (script: string, env = {}) => execFileSync("powershell.exe", ["-NoProfile", "-NonInteractive", "-Command", "[Console]::OutputEncoding=[Text.Encoding]::UTF8; " + script], { encoding: "utf8", timeout: 60_000, env: { ...process.env, ...env } }).trim();
 /** What still runs of Rymoux: programs from its folder, and any that has its data folder on the command line (the web view). */
 const running = () => powershell("Get-CimInstance Win32_Process | Where-Object { $_.ProcessId -ne $PID -and ($_.ExecutablePath -like ($env:RYMOUX_PROGRAMS + '\\*') -or ($_.CommandLine -and $_.CommandLine.Contains($env:RYMOUX_DATA) -and $_.Name -like 'msedgewebview2*') -or ($_.CommandLine -like '*fake-agent.ts*')) } | ForEach-Object { \"$($_.ProcessId) $($_.Name)\" }",
   { RYMOUX_PROGRAMS: programs, RYMOUX_DATA: data }).split(/\r?\n/).filter(Boolean);
@@ -36,11 +43,13 @@ async function open(...args: string[]) {
   browser = await until("the web view", () => chromium.connectOverCDP("http://127.0.0.1:9333", { timeout: 2000 }), 60);
   const page = await until("Rymoux's page", () => browser!.contexts().flatMap((context) => context.pages()).find((one) => one.url().startsWith("http://127.0.0.1:4317/")), 60);
   page.setDefaultTimeout(15_000);
+  console.log("  page: " + page.url());
   await page.locator(".app").waitFor();
+  console.log("  the page is there");
   return page;
 }
 const gone = async (how: string) => { await browser?.close().catch(() => {}); await until(how + ": nothing of Rymoux runs", () => running().length === 0, 20).catch(() => { throw new Error(`${how}: still running: ${running().join(", ")}`); }); step(how + "：没有残留进程"); };
-const shot = async (page: Page, name: string) => { await page.evaluate(() => document.fonts.ready); await delay(700); await page.screenshot({ path: join(evidence, name + ".png") }); };
+const shot = async (page: Page, name: string) => { await delay(1200); await page.screenshot({ path: join(evidence, name + ".png"), timeout: 15_000 }); console.log("  screenshot: " + name); };
 /** No button of the page lies under the window's own buttons. */
 async function clear(page: Page, where: string) {
   const under = await page.evaluate(() => {
@@ -59,7 +68,7 @@ async function clear(page: Page, where: string) {
 try {
   step("静默安装");
   assert.ok(!existsSync(data), "a clean user");
-  execFileSync(installer, ["/S"], { stdio: "inherit" });
+  execFileSync(installer, ["/S"], { stdio: "inherit", timeout: 110_000 });
   await until("the installed program", () => existsSync(app));
   assert.ok(!existsSync(data), "installing makes no data folder");
   assert.match(powershell("(Get-ItemProperty 'HKCU:\\Software\\Classes\\rymoux\\shell\\open\\command').'(default)'"), /Rymoux\.exe" "%1"$/);
