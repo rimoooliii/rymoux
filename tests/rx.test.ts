@@ -5,6 +5,7 @@ import { join } from "node:path";
 import { promisify } from "node:util";
 import { expect, test } from "vitest";
 import { longOutput, report, summarize } from "../src/server/compress.js";
+import { rx } from "./here.js";
 
 const filler = (count: number) => Array.from({ length: count }, (_, index) => "  ok step " + index).join("\n");
 
@@ -105,10 +106,9 @@ test("the report keeps only status, distinct errors, the tail and the log; a sho
 
 test("rx runs the command, passes its status through and saves the whole output", async () => {
   const folder = await mkdtemp(join(tmpdir(), "rymoux-rx-"));
-  const rx = new URL("../bin/rx", import.meta.url).pathname;
   try {
-    const script = "for i in $(seq 1 300); do echo line $i; done; echo 'src/x.ts:9:2 - error TS1005: x' >&2; exit 3";
-    const failure = await promisify(execFile)(rx, ["sh", "-c", script], { env: { ...process.env, RYMOUX_RX_DIR: folder } }).catch((error) => error);
+    const script = "for (let i = 1; i <= 300; i++) console.log('line ' + i); console.error('src/x.ts:9:2 - error TS1005: x'); process.exitCode = 3";
+    const failure = await promisify(execFile)(rx[0], [...rx.slice(1), "node", "-e", script], { env: { ...process.env, RYMOUX_RX_DIR: folder } }).catch((error) => error);
     expect(failure.code).toBe(3);
     expect(failure.stdout).toContain("rx: exit 3 · 301 lines");
     expect(failure.stdout).toContain("  src/x.ts:9:2 · error TS1005: x");
@@ -117,16 +117,15 @@ test("rx runs the command, passes its status through and saves the whole output"
     const saved = await readFile(join(folder, name), "utf8");
     expect(saved).toContain("line 150\n");
     expect(saved).toContain("# exit 3 after");
-    const missing = await promisify(execFile)(rx, ["no-such-command-rymoux"], { env: { ...process.env, RYMOUX_RX_DIR: folder } }).catch((error) => error);
+    const missing = await promisify(execFile)(rx[0], [...rx.slice(1), "no-such-command-rymoux"], { env: { ...process.env, RYMOUX_RX_DIR: folder } }).catch((error) => error);
     expect(missing.code).toBe(127);
   } finally { await rm(folder, { recursive: true, force: true }); }
 });
 
 test("the Claude Code hook replaces only long Bash output, never an rx call", async () => {
   const folder = await mkdtemp(join(tmpdir(), "rymoux-rx-"));
-  const rx = new URL("../bin/rx", import.meta.url).pathname;
   const hook = (event: object) => new Promise<string>((resolve, reject) => {
-    const child = execFile(rx, ["--claude-hook"], { env: { ...process.env, RYMOUX_RX_DIR: folder } }, (error, stdout) => error ? reject(error) : resolve(stdout));
+    const child = execFile(rx[0], [...rx.slice(1), "--claude-hook"], { env: { ...process.env, RYMOUX_RX_DIR: folder } }, (error, stdout) => error ? reject(error) : resolve(stdout));
     child.stdin!.end(JSON.stringify(event));
   });
   try {

@@ -1,0 +1,4 @@
+# The same bytes on every system: sources with LF, whatever Git is set to do there.
+* text=auto eol=lf
+*.cmd text eol=crlf
+*.ps1 text eol=crlf

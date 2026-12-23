@@ -1,0 +1,54 @@
+# The tests on both systems, for pull requests and version tags only. A new commit ends the run of the one before it.
+# The Mac runs once Windows has passed: a minute there counts tenfold.
+name: test
+on:
+  pull_request:
+  push:
+    tags: ["v*"]
+concurrency:
+  group: test-${{ github.ref }}
+  cancel-in-progress: true
+permissions:
+  contents: read
+env:
+  NODE: 26.15.0
+  PANDOC: "3.10"
+jobs:
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with: { node-version: "${{ env.NODE }}", cache: npm }
+      - name: Pandoc, for the export tests
+        shell: pwsh
+        run: |
+          Invoke-WebRequest "https://github.com/jgm/pandoc/releases/download/$env:PANDOC/pandoc-$env:PANDOC-windows-x86_64.zip" -OutFile "$env:RUNNER_TEMP\pandoc.zip"
+          Expand-Archive "$env:RUNNER_TEMP\pandoc.zip" "$env:RUNNER_TEMP\pandoc"
+          "$env:RUNNER_TEMP\pandoc\pandoc-$env:PANDOC" >> $env:GITHUB_PATH
+      - run: npm ci --no-audit --no-fund
+      - run: npm run check
+      - run: npm test
+        if: ${{ !cancelled() }}
+      - run: npm run build
+        if: ${{ !cancelled() }}
+  mac:
+    needs: windows
+    runs-on: macos-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with: { node-version: "${{ env.NODE }}", cache: npm }
+      - name: Pandoc, for the export tests
+        run: |
+          curl -fsSL -o "$RUNNER_TEMP/pandoc.zip" "https://github.com/jgm/pandoc/releases/download/$PANDOC/pandoc-$PANDOC-arm64-macOS.zip"
+          unzip -q "$RUNNER_TEMP/pandoc.zip" -d "$RUNNER_TEMP/pandoc"
+          echo "$RUNNER_TEMP/pandoc/pandoc-$PANDOC-arm64/bin" >> "$GITHUB_PATH"
+      - run: npm ci --no-audit --no-fund
+      - run: npm run check
+      - run: npm test
+        if: ${{ !cancelled() }}
+      - run: npm run build
+        if: ${{ !cancelled() }}

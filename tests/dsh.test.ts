@@ -6,6 +6,7 @@ import { expect, test, vi } from "vitest";
 import { createApp } from "../src/server/index.js";
 import { Store } from "../src/server/store.js";
 import type { Status } from "../src/web/api.js";
+import { repository } from "./here.js";
 
 test("upgrades the existing runtime list without disturbing DeepSeek API or duplicating Harness", async () => {
   const root = await mkdtemp(join(tmpdir(), "rymoux-upgrade-"));
@@ -43,7 +44,7 @@ test("loads ACP options on demand, asks on main, rejects side writes before figu
   const settings = await store.settings();
   const config = settings.runtimes.find(r => r.id === "dsh")!;
   config.command = process.execPath;
-  config.args = ["--import", import.meta.resolve("tsx"), new URL("./dsh-agent.ts", import.meta.url).pathname];
+  config.args = ["--import", import.meta.resolve("tsx"), repository("tests/dsh-agent.ts")];
   await store.saveSettings(settings);
   const { app, runner } = await createApp({ store, port: 4317, token: "fixture" });
   const headers = { host: "127.0.0.1:4317", cookie: "rymoux=fixture", "content-type": "application/json" };

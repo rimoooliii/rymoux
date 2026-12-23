@@ -8,9 +8,10 @@ import { createApp, watchNotices } from "../src/server/index.js";
 import { watchCompanion } from "../src/server/companion.js";
 import { Conflict, Runner } from "../src/server/runner.js";
 import { record, Store } from "../src/server/store.js";
+import { repository } from "./here.js";
 
 const config = { id: "google", label: "Fake", kind: "acp" as const,
-  command: process.execPath, args: ["--import", import.meta.resolve("tsx"), new URL("./fake-agent.ts", import.meta.url).pathname] };
+  command: process.execPath, args: ["--import", import.meta.resolve("tsx"), repository("tests/fake-agent.ts")] };
 let store: Store;
 let root: string;
 let runner: Runner;

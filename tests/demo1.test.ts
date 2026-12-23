@@ -8,6 +8,7 @@ import { afterEach, beforeEach, expect, test } from "vitest";
 import { anonymous, ErrorLog } from "../src/server/diagnostics.js";
 import { createApp } from "../src/server/index.js";
 import { Store } from "../src/server/store.js";
+import { onWindows, repository, rx } from "./here.js";
 
 let root: string;
 beforeEach(async () => { root = await mkdtemp(join(tmpdir(), "rymoux-demo1-")); });
@@ -43,8 +44,8 @@ test("a new data folder opens the runtime check once, with install and sign-in c
   const checks = await (await get("/api/runtime-check")).json() as { id: string; state: string; commands?: string[] }[];
   const codex = checks.find(({ id }) => id === "codex")!;
   expect(codex.state).toBe("missing");
-  expect(codex.commands).toEqual(["curl -fsSL https://chatgpt.com/codex/install.sh | sh", expect.stringMatching(/\/codex login$/)]);
-  expect(checks.find(({ id }) => id === "claude")!.commands!.at(-1)).toMatch(/\/claude auth login$/);
+  expect(codex.commands).toEqual(onWindows ? ["irm https://chatgpt.com/codex/install.ps1 | iex", "codex login"] : ["curl -fsSL https://chatgpt.com/codex/install.sh | sh", expect.stringMatching(/\/codex login$/)]);
+  expect(checks.find(({ id }) => id === "claude")!.commands!.at(-1)).toMatch(onWindows ? /^claude auth login$/ : /\/claude auth login$/);
   expect((await (await get("/api/status")).json() as { firstRun?: boolean }).firstRun).toBeUndefined();
 });
 
@@ -60,18 +61,17 @@ test("diagnostics carry recent errors without the user's name, mail or keys", as
 });
 
 test("rx keeps its logs in the data folder it is given", async () => {
-  const rx = new URL("../bin/rx", import.meta.url).pathname;
   const { RYMOUX_RX_DIR: _inherited, ...env } = process.env;
-  await promisify(execFile)(rx, ["echo", "ok"], { env: { ...env, RYMOUX_DATA_DIR: join(root, "variant") } });
-  expect(await readFile(join(root, "variant", "rx", "runs.jsonl"), "utf8")).toContain("\"argv\":[\"echo\",\"ok\"]");
+  await promisify(execFile)(rx[0], [...rx.slice(1), "node", "--version"], { env: { ...env, RYMOUX_DATA_DIR: join(root, "variant") } });
+  expect(await readFile(join(root, "variant", "rx", "runs.jsonl"), "utf8")).toContain("\"argv\":[\"node\",\"--version\"]");
 });
 
 test("the privacy scan stops at the user's name, home folder and key-shaped strings, and passes ordinary files", async () => {
   const scan = async (name: string, content: string | Buffer) => {
     const folder = await mkdtemp(join(root, "scan-"));
     await writeFile(join(folder, name), content);
-    return promisify(execFile)(process.execPath, [new URL("../scripts/scan-private.mjs", import.meta.url).pathname, folder],
-      { cwd: new URL("..", import.meta.url).pathname }).then(() => "", (error: { stderr: string }) => error.stderr);
+    return promisify(execFile)(process.execPath, [repository("scripts/scan-private.mjs"), folder],
+      { cwd: repository("") }).then(() => "", (error: { stderr: string }) => error.stderr);
   };
   const user = userInfo().username, body = "aB3dE5fG7hJ9kL1mN2pQ4";
   expect(await scan("a.txt", "made by " + user)).toContain("发现用户名");

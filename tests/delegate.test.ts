@@ -11,9 +11,10 @@ import { workerFollowUp, workerPreamble } from "../src/server/delegateText.js";
 import { createApp } from "../src/server/index.js";
 import { Store } from "../src/server/store.js";
 import type { DelegationSettings } from "../src/server/types.js";
+import { repository } from "./here.js";
 
 const tsx = import.meta.resolve("tsx");
-const agent = (name: string) => ({ command: process.execPath, args: ["--disable-warning=DEP0205", "--import", tsx, new URL("./" + name, import.meta.url).pathname] });
+const agent = (name: string) => ({ command: process.execPath, args: ["--disable-warning=DEP0205", "--import", tsx, repository("tests/" + name)] });
 let root: string, cwd: string, log: string, store: Store;
 let context: Awaited<ReturnType<typeof setup>>;
 
@@ -54,7 +55,7 @@ beforeEach(async () => {
   root = await mkdtemp(join(tmpdir(), "rymoux-delegate-"));
   log = join(root, "worker.log");
   process.env.RYMOUX_WORKER_LOG = log;
-  process.env.RYMOUX_REPO = new URL("..", import.meta.url).pathname;
+  process.env.RYMOUX_REPO = repository("");
   delete process.env.RYMOUX_WORKER_DELAY;
 });
 afterEach(async () => { context?.close(); await context?.runner.settle(); await new Promise((resolve) => setTimeout(resolve, 100)); await rm(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }); });

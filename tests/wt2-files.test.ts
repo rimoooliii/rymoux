@@ -6,6 +6,7 @@ import { writeTranscript } from "../src/server/conversation.js";
 import { createApp } from "../src/server/index.js";
 import { record, Store } from "../src/server/store.js";
 import { repository } from "./git/fixture.js";
+import { repository as own } from "./here.js";
 
 async function family() {
   const { root, cwd, write } = await repository();
@@ -14,7 +15,7 @@ async function family() {
   const store = new Store(join(root, "data"));
   const { app, runner } = await createApp({ store, port: 4317, token: "fixture",
     factory: (config, emit) => new AcpRuntime({ ...config, command: process.execPath,
-      args: ["--import", import.meta.resolve("tsx"), new URL("./fake-agent.ts", import.meta.url).pathname] }, emit) });
+      args: ["--import", import.meta.resolve("tsx"), own("tests/fake-agent.ts")] }, emit) });
   onTestFinished(() => runner.close());
   const main = await store.create({ cwd }, "google");
   const side = await store.create({ cwd, parentId: main.id }, "google");

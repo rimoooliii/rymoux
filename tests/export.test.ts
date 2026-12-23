@@ -45,7 +45,7 @@ test("collects workspace images, embedded SVG, turn figures and image attachment
   } finally { await rm(temp, { recursive: true, force: true }); }
 });
 
-test.skipIf(process.platform !== "darwin")("rewrites ZIP Markdown to bundled filenames and keeps selected messages in timeline order", async () => {
+test("rewrites ZIP Markdown to bundled filenames and keeps selected messages in timeline order", async () => {
   const temp = await mkdtemp(join(tmpdir(), "rymoux-export-zip-"));
   const store = new Store(join(temp, "data"));
   const cwd = join(temp, "workspace");
@@ -66,7 +66,9 @@ test.skipIf(process.platform !== "darwin")("rewrites ZIP Markdown to bundled fil
     const archive = join(temp, "export.zip");
     await writeFile(archive, Buffer.from(await response.arrayBuffer()));
     const files = join(temp, "archive");
-    await promisify(execFile)("/usr/bin/ditto", ["-x", "-k", archive, files]);
+    await mkdir(files);
+    // The tar of both systems reads ZIP files, by the program's whole path: Git brings another tar.
+    await promisify(execFile)(process.platform === "win32" ? join(process.env.SystemRoot!, "System32", "tar.exe") : "/usr/bin/tar", ["-xf", archive, "-C", files]);
     const markdown = await readFile(join(files, "两幅图.md"), "utf8");
     expect(markdown).toContain("![图甲](<figures/figure-1.svg>)");
     expect(markdown).toContain("![图丙](<figures/figure-1.svg>)");

@@ -15,6 +15,7 @@ import { library, writeCard } from "../src/server/knowledge.js";
 import { record, Store } from "../src/server/store.js";
 import type { Runtime } from "../src/server/types.js";
 import { splitConventions } from "../src/web/Message.js";
+import { repository } from "./here.js";
 
 let root: string;
 beforeEach(async () => { root = await mkdtemp(join(tmpdir(), "rymoux-mem1-")); });
@@ -75,7 +76,7 @@ test("read_history: the messages around a hit, a whole conversation page by page
 
 test("the MCP bridge lists the history tools to every agent and the delegation tools to main sessions only", async () => {
   const list = (env: Record<string, string>) => new Promise<string[]>((resolve, reject) => {
-    const child = spawn(process.execPath, ["--disable-warning=DEP0205", "--import", import.meta.resolve("tsx"), new URL("../src/server/mcpBridge.ts", import.meta.url).pathname],
+    const child = spawn(process.execPath, ["--disable-warning=DEP0205", "--import", import.meta.resolve("tsx"), repository("src/server/mcpBridge.ts")],
       { env: { ...process.env, ...env }, stdio: ["pipe", "pipe", "inherit"] });
     let out = "";
     child.stdout.on("data", (chunk) => {

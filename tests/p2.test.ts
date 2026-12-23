@@ -6,6 +6,7 @@ import { buildHandoff } from "../src/server/handoff.js";
 import { CodexRuntime } from "../src/server/codex.js";
 import { record } from "../src/server/store.js";
 import type { RunEvent } from "../src/server/types.js";
+import { repository } from "./here.js";
 
 test("handoff uses complete recent turns, escapes delimiters, and keeps pins within required content", () => {
   const old = record("user", "older message");
@@ -32,7 +33,7 @@ test("uses app-server model capabilities, thread IDs, native restore, and reply 
   const cwd = await mkdtemp(join(tmpdir(), "rymoux-codex-test-"));
   const events: RunEvent[] = [];
   const config = { id: "codex", label: "Codex", kind: "app-server" as const,
-    command: process.execPath, args: ["--import", import.meta.resolve("tsx"), new URL("./fake-codex.ts", import.meta.url).pathname] };
+    command: process.execPath, args: ["--import", import.meta.resolve("tsx"), repository("tests/fake-codex.ts")] };
   const runtime = new CodexRuntime(config, (event) => events.push(event));
   const resumed = new CodexRuntime(config, (event) => events.push(event));
   try {

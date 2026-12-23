@@ -13,6 +13,7 @@ import { keep, keptTurns, snapshot, versionStore } from "../src/server/versions.
 import { titleFrom } from "../src/server/title.js";
 import { quotedText, splitQuoted } from "../src/web/quoted.js";
 import type { RunEvent, Runtime } from "../src/server/types.js";
+import { desktopApp, onWindows } from "./here.js";
 
 let root: string, project: string;
 beforeEach(async () => {
@@ -52,7 +53,7 @@ test("saves over the version that was read, and never over another one", async (
   const saved = await call(id + "/code", "PUT", { path: read.path, text: "\ufeffomega = 3.0\r\n", hash: read.hash });
   expect(saved.status).toBe(200);
   expect(await readFile(file, "utf8")).toBe("\ufeffomega = 3.0\r\n");
-  expect((await stat(file)).mode & 0o777).toBe(0o755);
+  expect((await stat(file)).mode & 0o777).toBe(onWindows ? 0o666 : 0o755);
   // An agent writes in between: the older version cannot be saved over it.
   await writeFile(file, "omega = 9.0\n");
   const stale = await call(id + "/code", "PUT", { path: read.path, text: "omega = 4.0\n", hash: saved.body.hash });
@@ -176,36 +177,36 @@ test("runs a file with the confirmed command, stops what it started, and clears 
   const { store, call } = await setup();
   const { id } = await store.create({ cwd: project }, "claude");
   await writeFile(join(project, "mine.csv"), "user's own\n");
-  await writeFile(join(project, "src/go.sh"), "echo 开始; echo 1 > levels-$1.csv; echo x >&2; exit ${2:-0}\n");
+  await writeFile(join(project, "src/go.mjs"), `import { writeFileSync } from "node:fs";\nconst [name, code = "0"] = process.argv.slice(2);\nconsole.log("开始"); writeFileSync("levels-" + name + ".csv", "1\\n"); console.error("x"); process.exitCode = Number(code);\n`);
   await store.append(id, { id: "m", role: "assistant", content: "", createdAt: "", tools: [
-    { id: "1", title: "", status: "completed", command: `/bin/zsh -lc 'cd ${project} && rx bash src/go.sh a'` }, { id: "2", title: "", status: "completed", command: "cat src/go.sh" }, { id: "3", title: "", status: "failed", command: "bash src/go.sh bad" }] });
-  expect((await call(id + "/command?path=src/go.sh")).body).toEqual({ command: "bash src/go.sh a", confirmed: false });
-  const run = async (command: string) => (await call(id + "/run", "POST", { path: "src/go.sh", command })).body as { out?: string; exit?: number; stopped?: boolean; files?: string[] }[];
-  const first = await run("bash src/go.sh a");
+    { id: "1", title: "", status: "completed", command: `${onWindows ? "bash" : "/bin/zsh"} -lc 'cd ${project} && rx node src/go.mjs a'` }, { id: "2", title: "", status: "completed", command: "cat src/go.mjs" }, { id: "3", title: "", status: "failed", command: "node src/go.mjs bad" }] });
+  expect((await call(id + "/command?path=src/go.mjs")).body).toEqual({ command: "node src/go.mjs a", confirmed: false });
+  const run = async (command: string) => (await call(id + "/run", "POST", { path: "src/go.mjs", command })).body as { out?: string; exit?: number; stopped?: boolean; files?: string[] }[];
+  const first = await run("node src/go.mjs a");
   expect(first.map(({ out }) => out ?? "").join("")).toMatch(/开始[\s\S]*x/);
   expect(first.at(-1)).toMatchObject({ exit: 0, stopped: false, files: ["levels-a.csv"] });
-  expect((await call(id + "/command?path=src/go.sh")).body).toEqual({ command: "bash src/go.sh a", confirmed: true });
-  expect((await run("bash src/go.sh c 3")).at(-1)).toMatchObject({ exit: 3 });
+  expect((await call(id + "/command?path=src/go.mjs")).body).toEqual({ command: "node src/go.mjs a", confirmed: true });
+  expect((await run("node src/go.mjs c 3")).at(-1)).toMatchObject({ exit: 3 });
   const later = new Date(Date.now() + 5); await utimes(join(project, "mine.csv"), later, later);
-  await run("bash src/go.sh b");
+  await run("node src/go.mjs b");
   const results = (await call(id + "/results")).body;
   expect(results).toMatchObject({ files: ["levels-b.csv"], stale: false, old: [{ path: "levels-a.csv", replaced: true }] });
   // Code edited after the run: the results are out of date.
-  const { hash } = (await call(id + "/code?path=src/go.sh")).body;
-  await call(id + "/code", "PUT", { path: "src/go.sh", text: "sleep 30 & sleep 30\n", hash });
+  const { hash } = (await call(id + "/code?path=src/go.mjs")).body;
+  await call(id + "/code", "PUT", { path: "src/go.mjs", text: `import { spawn } from "node:child_process";\nspawn(process.execPath, ["-e", "setTimeout(() => {}, 30000)"], { stdio: "inherit" });\nsetTimeout(() => {}, 30000);\n`, hash });
   expect((await call(id + "/results")).body.stale).toBe(true);
   // To the Trash, through the Mac app; never a file the user put there.
   const trash = join(root, "trash"); await mkdir(trash);
-  await writeFile(join(root, "app"), `#!/bin/sh\nshift\nmv "$@" "${trash}"\n`); await chmod(join(root, "app"), 0o755);
-  vi.stubEnv("RYMOUX_EXECUTABLE", join(root, "app"));
+  vi.stubEnv("RYMOUX_EXECUTABLE", await desktopApp(root, `import { renameSync } from "node:fs"; import { basename, join } from "node:path";
+const [does, ...files] = process.argv.slice(2); if (does !== "--trash-files") process.exit(64); for (const file of files) renameSync(file, join(${JSON.stringify(trash)}, basename(file)));`));
   expect((await call(id + "/results", "POST", { remove: ["mine.csv"] })).status).toBe(400);
   expect((await call(id + "/results", "POST", { remove: ["levels-a.csv"] })).body.old).toEqual([]);
   vi.unstubAllEnvs();
   expect(await readdir(trash)).toEqual(["levels-a.csv"]);
   expect((await readdir(project)).sort()).toEqual(["levels-b.csv", "levels-c.csv", "mine.csv", "src"]);
   // Stopping reaches the programs the command started.
-  const started = Date.now(), running = run("bash src/go.sh");
-  await vi.waitFor(async () => expect((await call(id + "/run", "POST", { path: "src/go.sh", command: "true" })).body.error).toBe("上一次运行还没结束"));
+  const started = Date.now(), running = run("node src/go.mjs");
+  await vi.waitFor(async () => expect((await call(id + "/run", "POST", { path: "src/go.mjs", command: "true" })).body.error).toBe("上一次运行还没结束"));
   await call(id + "/run/stop", "POST", {});
   expect((await running).at(-1)).toMatchObject({ stopped: true });
   expect(Date.now() - started).toBeLessThan(8000);
