@@ -55,7 +55,7 @@ jobs:
         run: gh run download "$(gh api "repos/$GITHUB_REPOSITORY/actions/artifacts?name=Rymoux-Windows&per_page=100" --jq '[.artifacts[] | select(.expired | not)] | max_by(.created_at).workflow_run.id')" -n Rymoux-Windows -D dist/windows
       - name: Install it, use it, close it, remove it
         shell: pwsh
-        timeout-minutes: 6
+        timeout-minutes: 10
         run: node --import tsx tests/windows-app.ts (Get-Item dist/windows/*-setup.exe).FullName evidence
       - uses: actions/upload-artifact@v7
         if: always()

@@ -16,7 +16,8 @@ const step = (text: string) => console.log(`· ${new Date().toISOString().slice(
 async function until(what: string, look: () => boolean | Promise<boolean>, seconds = 40) {
   for (const end = Date.now() + seconds * 1000; !await look(); await new Promise((done) => setTimeout(done, 500))) if (Date.now() > end) { screen("failure"); throw new Error("not in time: " + what); }
 }
-const powershell = (script: string, env = {}) => execFileSync("powershell.exe", ["-NoProfile", "-NonInteractive", "-Command", "[Console]::OutputEncoding=[Text.Encoding]::UTF8; " + script], { encoding: "utf8", timeout: 30_000, env: { ...process.env, ...env } }).trim();
+// GitHub's machine has no graphics card: while the page is drawn by the processor everything else there is slow.
+const powershell = (script: string, env = {}) => execFileSync("powershell.exe", ["-NoProfile", "-NonInteractive", "-Command", "[Console]::OutputEncoding=[Text.Encoding]::UTF8; " + script], { encoding: "utf8", timeout: 60_000, env: { ...process.env, ...env } }).trim();
 /** Programs from Rymoux's folder, and web views that use its data folder. */
 const running = () => powershell("Get-CimInstance Win32_Process | Where-Object { $_.ExecutablePath -like ($env:RYMOUX_PROGRAMS + '\\*') -or ($_.Name -eq 'msedgewebview2.exe' -and $_.CommandLine -and $_.CommandLine.Contains($env:RYMOUX_DATA)) } | ForEach-Object { \"$($_.ProcessId) $($_.Name)\" }",
   { RYMOUX_PROGRAMS: programs, RYMOUX_DATA: data }).split(/\r?\n/).filter(Boolean);
@@ -24,7 +25,7 @@ function screen(name: string) { powershell("Add-Type -AssemblyName System.Window
 const status = (path: string) => fetch("http://127.0.0.1:4317" + path, { signal: AbortSignal.timeout(3000) }).then((response) => response.status, () => 0);
 const shell = () => running().find((line) => / Rymoux\.exe$/i.test(line))!.split(" ")[0];
 const start = async (...args: string[]) => { spawn(app, args, { detached: true, stdio: "ignore" }).unref(); await until("the service", async () => await status("/") === 200); };
-const gone = async (how: string) => { await until(how + ": nothing of Rymoux runs", () => running().length === 0, 20); step(how + "：没有残留进程"); };
+const gone = async (how: string) => { await until(how + ": nothing of Rymoux runs", () => running().length === 0, 60); step(how + "：没有残留进程"); };
 
 step("静默安装");
 assert.ok(!existsSync(data), "a clean user");
@@ -39,6 +40,7 @@ await start();
 assert.equal(await status("/api/status"), 401, "without the page's cookie");
 await until("its data", () => existsSync(join(data, "settings.json")));
 await new Promise((done) => setTimeout(done, 12_000));
+console.log(powershell("$a=@{}; Get-Process | ForEach-Object { $a[$_.Id]=$_.CPU }; Start-Sleep 5; Get-Process | Where-Object { $a.ContainsKey($_.Id) } | Sort-Object { $a[$_.Id]-$_.CPU } | Select-Object -First 6 | ForEach-Object { '  processor: {0:p0} {1}' -f (($_.CPU-$a[$_.Id])/5/$env:NUMBER_OF_PROCESSORS), $_.Name }"));
 screen("first-start");
 assert.ok(running().some((line) => /node\.exe$/i.test(line)));
 await start("rymoux://message/00000000-0000-0000-0000-000000000000/00000000-0000-0000-0000-000000000000");
