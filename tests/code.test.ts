@@ -269,7 +269,8 @@ test("a message taken back for editing has its quotes again, and resending keeps
   await vi.waitFor(async () => expect((await store.messages(id)).length).toBe(2));
   await vi.waitFor(async () => expect((await store.get(id))?.inFlight).toBe(false));
   const [first] = await store.messages(id);
-  expect((await call(id + "/revise", "POST", { messageId: first.id, text: "再看看", attachments: [file("a.pdf"), file("b.pdf")] })).status).toBe(202);
+  // The turn is saved a moment before it counts as over.
+  await vi.waitFor(async () => expect((await call(id + "/revise", "POST", { messageId: first.id, text: "再看看", attachments: [file("a.pdf"), file("b.pdf")] })).status).toBe(202));
   await vi.waitFor(async () => expect((await store.messages(id)).map(({ content }) => content)).toEqual(["再看看", "好"]));
   expect((await store.messages(id))[0].attachments?.map(({ path }) => path)).toEqual(["a.pdf", "b.pdf"]);
   expect(prompts.at(-1)).toContain("[附件: b.pdf]");

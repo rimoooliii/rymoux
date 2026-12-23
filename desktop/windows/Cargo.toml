@@ -28,6 +28,5 @@ windows = { version = "0.62", features = [
 
 [profile.release]
 strip = true
-lto = true
-codegen-units = 1
+lto = "thin"
 opt-level = "s"
