@@ -52,7 +52,7 @@ jobs:
         if: env.TRY_ONLY == 'true'
         shell: bash
         env: { GH_TOKEN: "${{ github.token }}" }
-        run: gh run download "$(gh api "repos/$GITHUB_REPOSITORY/actions/artifacts?name=Rymoux-Windows&per_page=1" --jq '.artifacts[0].workflow_run.id')" -n Rymoux-Windows -D dist/windows
+        run: gh run download "$(gh api "repos/$GITHUB_REPOSITORY/actions/artifacts?name=Rymoux-Windows&per_page=100" --jq '[.artifacts[] | select(.expired | not)] | max_by(.created_at).workflow_run.id')" -n Rymoux-Windows -D dist/windows
       - name: Install it, use it, close it, remove it
         shell: pwsh
         timeout-minutes: 10
