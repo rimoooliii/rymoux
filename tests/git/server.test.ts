@@ -33,8 +33,10 @@ test("reviews the whole checkout, restricts patches to literal listed paths and 
   await git("rm", "notes.md");
   await write("a.txt", "added\n");
   await write("b.txt", "other\n");
-  await write("*.txt", "literal\n");
-  await git("add", "--", "*.txt");
+  // A name that is a pattern as well: it must be taken for the file.
+  const pattern = onWindows ? "[a-z].txt" : "*.txt";
+  await write(pattern, "literal\n");
+  await git("add", "--", ":(literal)" + pattern);
   await write("binary", "abc\0bytes");
   await write("-draft", "next\nstep\n");
   await write("-", "dash\n");
@@ -51,7 +53,7 @@ test("reviews the whole checkout, restricts patches to literal listed paths and 
   expect(await (await patch("-")).text()).toContain("+dash");
   expect(await (await patch("-draft")).text()).toContain("+next\n+step");
   expect(await (await patch(renamed)).text()).toContain("rename from old name.txt");
-  const literal = await (await patch("*.txt")).text();
+  const literal = await (await patch(pattern)).text();
   expect(literal).toContain("+literal");
   expect(literal).not.toContain("a.txt");
   for (const path of ["../.git/config", "debug.log", ".gitignore", "old name.txt", ":(glob)**"]) expect((await patch(path)).status).toBe(404);

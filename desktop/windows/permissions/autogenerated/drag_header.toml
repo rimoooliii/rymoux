@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-drag-header"
+description = "Enables the drag_header command without any pre-configured scope."
+commands.allow = ["drag_header"]
+
+[[permission]]
+identifier = "deny-drag-header"
+description = "Denies the drag_header command without any pre-configured scope."
+commands.deny = ["drag_header"]

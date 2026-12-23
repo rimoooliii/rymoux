@@ -721,6 +721,7 @@ export async function createApp(opts: { store: Store; port: number; token: strin
     if (!deleting) await copySessionFiles(store, affected, target);
     if (trash) {
       // Never fall back to permanent removal. Leave the sessions intact if Finder cannot trash the folder.
+      await vacate(path, affected);
       await system.trashFolder(path);
     }
     if (deleting) {
@@ -812,6 +813,12 @@ export async function createApp(opts: { store: Store; port: number; token: strin
     await removeSessions([...sides, session], true);
     return c.json({ ok: true });
   });
+  /** Before a folder goes away: what of Rymoux works in it leaves, where the system asks for that. */
+  async function vacate(folder: string, sessions: SessionMeta[]) {
+    if (!system.holdsFolders) return;
+    for (const { id } of sessions) { runs.stop(id); terminals.close(id); }
+    await runner.leave(folder);
+  }
   async function removeSessions(items: SessionMeta[], transcripts: boolean) {
     for (const item of items) {
       if (transcripts) await removeTranscript(await store.transcriptMeta(item));
@@ -851,6 +858,7 @@ export async function createApp(opts: { store: Store; port: number; token: strin
     if (!current || current.branch !== tree.branch) throw new Conflict("工作树不存在或分支已变化");
     const status = await getWorktreeStatus(tree.path);
     if (status.changes.length || status.ignored.length) return c.json({ error: "工作树中还有改动或被忽略的文件", status }, 409);
+    await vacate(tree.path, [meta, ...sides]);
     await removeWorktree(tree.repoRoot, current).catch((error) => { throw new Conflict(errorMessage(error)); });
     const updated = { ...meta, cwd: tree.repoRoot, worktree: { ...tree, removed: true } };
     await store.save(updated);

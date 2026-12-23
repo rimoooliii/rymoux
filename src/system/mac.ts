@@ -129,6 +129,7 @@ export const mac: System = {
   convertedByGit: async () => [],
   likeBefore: (_before, text) => text,
   replace: (from, to) => rename(from, to),
+  holdsFolders: false,
   removeFolder: (path) => rm(path, { recursive: true, force: true }),
   protectedFolder: (path, home) => dirname(path) === "/" || inside(home, path)
     || ["/System", "/Library", "/Applications", "/usr", "/bin", "/sbin", "/private/etc", "/private/var/db", join(home, "Library"), join(home, ".Trash")].some((root) => inside(path, root))

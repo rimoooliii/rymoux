@@ -1,0 +1,33 @@
+[package]
+name = "rymoux"
+version = "0.0.0" # The version is package.json's (tauri.conf.json).
+edition = "2021"
+publish = false
+
+[workspace]
+members = ["rx"]
+
+[build-dependencies]
+tauri-build = "2.8"
+
+[dependencies]
+tauri = { version = "2.13", features = ["tray-icon", "image-png"] }
+tauri-plugin-single-instance = "2.5"
+tauri-plugin-dialog = "2.9"
+tauri-plugin-window-state = "2.5"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+
+[target.'cfg(windows)'.dependencies]
+webview2-com = "0.39"
+windows = { version = "0.62", features = [
+  "Data_Xml_Dom", "UI_Notifications", "Foundation", "Foundation_Collections",
+  "Win32_Foundation", "Win32_Security_Credentials", "Win32_Storage_FileSystem", "Win32_System_Com", "Win32_System_JobObjects",
+  "Win32_System_SystemServices", "Win32_System_Threading", "Win32_UI_Shell", "Win32_UI_Shell_Common", "Win32_UI_Shell_PropertiesSystem",
+] }
+
+[profile.release]
+strip = true
+lto = true
+codegen-units = 1
+opt-level = "s"

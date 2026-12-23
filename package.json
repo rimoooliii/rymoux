@@ -17,7 +17,8 @@
     "shots": "node --import tsx scripts/shots.ts",
     "new-project": "node --import tsx scripts/new-project.ts",
     "preview": "node --import tsx scripts/preview.ts",
-    "install:mac": "bash scripts/install-macos.sh"
+    "install:mac": "bash scripts/install-macos.sh",
+    "build:windows": "node scripts/build-windows.mjs"
   },
   "dependencies": {
     "@agentclientprotocol/sdk": "1.9.0",
@@ -55,6 +56,7 @@
     "streamdown": "2.8.2"
   },
   "devDependencies": {
+    "@tauri-apps/cli": "2.13.1",
     "@types/d3-dsv": "3.0.7",
     "@types/node": "26.6.11",
     "@types/react": "19.3.3",

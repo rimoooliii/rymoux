@@ -156,6 +156,9 @@ export interface Runtime {
   respond(requestId: string, optionId: string | null): void;
   kill(): void;
   alive: boolean;
+  /** Where its process works, and when that has ended. */
+  folder?: string;
+  exited?: Promise<unknown>;
   options?: ConfigOption[];
   restore?(binding: Binding): Promise<boolean>;
   setOption?(id: string, key: string, value: string | boolean): Promise<ConfigOption[]>;

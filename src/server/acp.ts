@@ -111,6 +111,8 @@ export class AcpRuntime implements Runtime {
   private calls = new Map<string, { title?: string; kind?: string; rawInput?: unknown; locations?: { path: string }[] }>();
   private capabilities?: Awaited<ReturnType<ClientSideConnection["initialize"]>>["agentCapabilities"];
   options: ConfigOption[] = [];
+  folder?: string;
+  exited?: Promise<unknown>;
 
   constructor(
     private config: RuntimeConfig,
@@ -139,6 +141,8 @@ export class AcpRuntime implements Runtime {
       cwd, env: agentEnv(this.host), shell: false, stdio: ["pipe", "pipe", "pipe"],
     });
     this.child = child;
+    this.folder = cwd;
+    this.exited = new Promise((resolve) => { child.once("exit", resolve); child.once("error", resolve); });
     child.stderr.resume();
     child.once("close", () => {
       if (this.child !== child) return;

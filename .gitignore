@@ -2,3 +2,6 @@ node_modules/
 logs/
 dist/
 .DS_Store
+desktop/windows/stage/
+target/
+desktop/windows/gen/

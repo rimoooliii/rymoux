@@ -1,0 +1,1 @@
+{ "identifier": "mya", "description": "Mya's window: moving, scaling and her menu", "windows": ["mya"], "permissions": ["allow-mya-move", "allow-mya-moved", "allow-mya-scale", "allow-mya-menu"] }

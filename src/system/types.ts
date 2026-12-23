@@ -87,6 +87,8 @@ export interface System {
   likeBefore(before: string, text: string): string;
   /** Puts `from` in the place of `to`, at once. */
   replace(from: string, to: string): Promise<void>;
+  /** Whether a folder stays as long as a program works in it, so that its agents and terminal have to leave first. */
+  holdsFolders: boolean;
   /** Removes a folder that a program may have only just left. */
   removeFolder(path: string): Promise<void>;
   /** A folder that must never go to the Trash: the system's own, and the user's home and its standard folders. */

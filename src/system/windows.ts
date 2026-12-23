@@ -182,6 +182,7 @@ export const windows: System = {
       }
     }
   },
+  holdsFolders: true,
   removeFolder: (path) => rm(path, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }),
   protectedFolder(path, home) {
     const root = parse(path).root, name = basename(path);

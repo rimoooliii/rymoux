@@ -64,26 +64,7 @@ done
 /usr/bin/iconutil -c icns "$iconset" -o "$resources/AppIcon.icns"
 
 ./node_modules/.bin/vite build --outDir "$resources/dist" --emptyOutDir
-"$node" --input-type=module - "$resources/src/server" <<'JS'
-import { build } from "vite";
-
-// The server, rx (long-output compression) and the MCP bridge the agents start for the delegate tool.
-await build({
-  configFile: false,
-  publicDir: false,
-  ssr: { noExternal: true },
-  build: {
-    ssr: true,
-    target: "node22",
-    outDir: process.argv[2],
-    emptyOutDir: true,
-    rolldownOptions: {
-      input: { index: "src/server/index.ts", rx: "src/server/rx.ts", mcpBridge: "src/server/mcpBridge.ts" },
-      output: { entryFileNames: "[name].mjs", chunkFileNames: "chunks/[name]-[hash].mjs" },
-    },
-  },
-});
-JS
+"$node" scripts/bundle-server.mjs "$resources/src/server"
 cat > "$bin/rx" <<'SH'
 #!/bin/sh
 # rx <command…>: run a command, keep its whole output in Rymoux's data folder, print a short summary.

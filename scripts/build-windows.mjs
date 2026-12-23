@@ -1,0 +1,76 @@
+// Builds Rymoux for Windows. Usage: node scripts/build-windows.mjs [stage]
+//   stage: only lays out what the shell runs with, in desktop/windows/stage, with this computer's Node (for trying the
+//   shell on a Mac, see docs/windows.md); without it: the installer as well, on Windows, in dist/windows.
+// No agent CLI is included: users install them, and the runtime check shows the commands.
+import { execFileSync } from "node:child_process";
+import { createHash } from "node:crypto";
+import { chmodSync, cpSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { basename, join } from "node:path";
+import { fileURLToPath } from "node:url";
+
+const root = fileURLToPath(new URL("..", import.meta.url));
+process.chdir(root);
+const onWindows = process.platform === "win32", stageOnly = process.argv[2] === "stage";
+if (!onWindows && !stageOnly) { console.error("安装包要在 Windows 上构建；在这里只能用：node scripts/build-windows.mjs stage"); process.exit(1); }
+const shell = join(root, "desktop", "windows"), stage = join(shell, "stage"), app = join(stage, "app"), pages = join(stage, "pages");
+const run = (file, args, options = {}) => execFileSync(file, args, { stdio: "inherit", ...options });
+const node = (...args) => run(process.execPath, args);
+
+rmSync(stage, { recursive: true, force: true });
+for (const folder of [join(app, "bin"), join(pages, "companion")]) mkdirSync(folder, { recursive: true });
+node("node_modules/vite/bin/vite.js", "build", "--outDir", join(app, "dist"), "--emptyOutDir");
+node("scripts/bundle-server.mjs", join(app, "src", "server"));
+
+// Source Han Serif for the page: Windows has no typeface like the Mac's Songti. The official file, by commit and checksum.
+const font = { from: "https://raw.githubusercontent.com/adobe-fonts/source-han-serif/7889f11bf31170b5d092a083b357c8c8130f89e0/", cache: join(root, "node_modules", ".cache", "rymoux"),
+  files: [["Variable/WOFF2/OTF/Subset/SourceHanSerifCN-VF.otf.woff2", "808cb3203bb9cdd6b166a8a656a0c7608a7dc2a31c41c2cd0374550cae445471", join(app, "dist", "assets", "source-han-serif.woff2")],
+    ["LICENSE.txt", "9ff5bb567e1b92c801fc1069e5fbf992ff8efccacb9db94e5959a5b3ba9bb903", join(app, "SourceHanSerif-LICENSE.txt")]] };
+mkdirSync(font.cache, { recursive: true });
+for (const [path, sum, to] of font.files) {
+  const kept = join(font.cache, sum);
+  const bytes = existsSync(kept) ? readFileSync(kept) : Buffer.from(await (await fetch(font.from + path)).arrayBuffer());
+  if (createHash("sha256").update(bytes).digest("hex") !== sum) throw new Error("not the expected file: " + path);
+  writeFileSync(kept, bytes);
+  writeFileSync(to, bytes);
+}
+
+const program = (name) => onWindows ? name + ".exe" : name;
+cpSync(process.execPath, join(app, "bin", program("node")));
+if (!onWindows) chmodSync(join(app, "bin", "node"), 0o755);
+cpSync(join(shell, "parent-lifetime.mjs"), join(app, "parent-lifetime.mjs"));
+// KaTeX's style and fonts for HTML export: the server bundle carries no node_modules.
+mkdirSync(join(app, "katex", "fonts"), { recursive: true });
+cpSync("node_modules/katex/dist/katex.min.css", join(app, "katex", "katex.min.css"));
+for (const file of readdirSync("node_modules/katex/dist/fonts").filter((name) => name.endsWith(".woff2"))) cpSync("node_modules/katex/dist/fonts/" + file, join(app, "katex", "fonts", file));
+// The terminal's native part, without its debugging symbols.
+const native = `${process.platform}-${process.arch}`, pty = join(app, "node-pty");
+for (const part of ["package.json", "LICENSE", "lib", "prebuilds/" + native]) cpSync(join("node_modules/node-pty", part), join(pty, part), { recursive: true, filter: (path) => !/\.(?:map|pdb|test\.js)$/.test(path) });
+if (!onWindows) chmodSync(join(pty, "prebuilds", native, "spawn-helper"), 0o755);
+for (const file of ["start.html"]) cpSync(join(shell, "shell", file), join(pages, file));
+for (const file of ["desktop.html", "desktop.js", "original.js", "eyes.js", "rig.js", "motion.js", "performance.js", "magic.js", "dial.js"]) cpSync(join("companion", file), join(pages, "companion", file));
+
+const cargo = (...args) => run("cargo", args, { cwd: shell });
+cargo("build", "--release", "-p", "rx");
+const target = JSON.parse(execFileSync("cargo", ["metadata", "--format-version", "1", "--no-deps"], { cwd: shell, encoding: "utf8" })).target_directory;
+cpSync(join(target, "release", program("rx")), join(app, "bin", program("rx")));
+if (stageOnly) { console.log("staged: " + app); process.exit(0); }
+
+const notices = execFileSync(process.execPath, ["scripts/third-party-notices.mjs", "Rymoux", "x86_64-pc-windows-msvc"], { encoding: "utf8", maxBuffer: 64 * 1024 * 1024 });
+writeFileSync(join(app, "THIRD-PARTY-NOTICES.txt"), notices);
+// Nothing but the app itself: no source maps, notes, tests or logs.
+const extra = readdirSync(stage, { recursive: true }).filter((path) => /\.(?:map|md|ndjson|jsonl|pdb)$|(?:^|[\\/])(?:docs|tasks|tests|fixtures|\.git)(?:[\\/]|$)/.test(path));
+if (extra.length) { console.error("包里有不该带的文件：\n" + extra.join("\n")); process.exit(1); }
+
+const base = process.env.RYMOUX_BASE ?? execFileSync("git", ["describe", "--always", "--dirty"], { encoding: "utf8" }).trim();
+// The builder's folders stay out of the program's messages.
+const flags = [process.env.USERPROFILE, root].filter(Boolean).map((folder) => `--remap-path-prefix=${folder.replace(/[\\/]$/, "")}=.`).join(" ");
+run(process.execPath, [join(root, "node_modules/@tauri-apps/cli/tauri.js"), "build"], { cwd: shell, env: { ...process.env, RYMOUX_BASE: base, RUSTFLAGS: flags } });
+const made = join(target, "release", "bundle", "nsis"), installer = readdirSync(made).find((name) => name.endsWith("-setup.exe"));
+const out = join(root, "dist", "windows");
+rmSync(out, { recursive: true, force: true });
+mkdirSync(out, { recursive: true });
+cpSync(join(made, installer), join(out, installer));
+node("scripts/scan-private.mjs", stage, join(target, "release", "Rymoux.exe"), join(out, installer));
+const sum = createHash("sha256").update(readFileSync(join(out, installer))).digest("hex");
+writeFileSync(join(out, basename(installer) + ".sha256"), `${sum}  ${installer}\n`);
+console.log(`${installer}（基于 ${base}）\nSHA256 ${sum}`);

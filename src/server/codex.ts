@@ -97,6 +97,8 @@ export class CodexRuntime implements Runtime {
   private sequence = 0;
   private active?: Active;
   options: ConfigOption[] = [];
+  folder?: string;
+  exited?: Promise<unknown>;
 
   constructor(private config: RuntimeConfig, private emit: (event: RunEvent) => void, private log?: (packet: unknown) => void, private host?: AgentHost) {}
 
@@ -111,6 +113,8 @@ export class CodexRuntime implements Runtime {
       cwd, env: agentEnv(this.host), shell: false, stdio: ["pipe", "pipe", "pipe"],
     });
     this.child = child;
+    this.folder = cwd;
+    this.exited = new Promise((resolve) => { child.once("exit", resolve); child.once("error", resolve); });
     child.stderr.resume();
     await once(child, "spawn");
     const client = appServerClient()

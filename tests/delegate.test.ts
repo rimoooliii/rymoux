@@ -1,6 +1,6 @@
 import { execFileSync } from "node:child_process";
 import { existsSync } from "node:fs";
-import { mkdir, mkdtemp, readFile, realpath, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, realpath, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createServer, type AddressInfo } from "node:net";
@@ -11,7 +11,7 @@ import { workerFollowUp, workerPreamble } from "../src/server/delegateText.js";
 import { createApp } from "../src/server/index.js";
 import { Store } from "../src/server/store.js";
 import type { DelegationSettings } from "../src/server/types.js";
-import { repository } from "./here.js";
+import { remove, repository } from "./here.js";
 
 const tsx = import.meta.resolve("tsx");
 const agent = (name: string) => ({ command: process.execPath, args: ["--disable-warning=DEP0205", "--import", tsx, repository("tests/" + name)] });
@@ -58,7 +58,12 @@ beforeEach(async () => {
   process.env.RYMOUX_REPO = repository("");
   delete process.env.RYMOUX_WORKER_DELAY;
 });
-afterEach(async () => { context?.close(); await context?.runner.settle(); await new Promise((resolve) => setTimeout(resolve, 100)); await rm(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }); });
+afterEach(async () => {
+  // A turn that was just starting may bring up its agent after the others were closed: close until every turn has ended.
+  for (let settled = false; context && !settled;) { context.close(); settled = await Promise.race([context.runner.settle().then(() => true, () => true), new Promise<false>((resolve) => setTimeout(() => resolve(false), 500))]); }
+  context?.close();
+  await remove(root);
+}, 30_000);
 
 type Entry = { sessionId: string; text?: string; permission?: string; kind?: string; model?: string; at: number; env?: { mode: string | null; owner: string | null }; args?: string[]; scenario?: string };
 const entries = async () => existsSync(log) ? (await readFile(log, "utf8")).trim().split("\n").map((line) => JSON.parse(line) as Entry) : [];

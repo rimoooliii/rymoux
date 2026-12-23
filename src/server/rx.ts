@@ -2,7 +2,7 @@
 // (exit status, distinct errors with file and line, the last lines, the log path). Exits with the command's status.
 // `rx --claude-hook` is the same summary as a Claude Code PostToolUse hook for long Bash results.
 import { spawn } from "node:child_process";
-import { appendFileSync, createWriteStream, mkdirSync, openSync, type WriteStream } from "node:fs";
+import { appendFileSync, createWriteStream, mkdirSync, openSync, realpathSync, type WriteStream } from "node:fs";
 import { basename, join } from "node:path";
 import { randomBytes } from "node:crypto";
 import { system } from "../system/index.js";
@@ -61,7 +61,7 @@ async function run(argv: string[]) {
   // The run index lets Rymoux reuse a worker's own check run instead of repeating it. `owner` names the worker.
   if (!error) {
     try {
-      appendFileSync(join(directory, "runs.jsonl"), JSON.stringify({ owner: process.env.RYMOUX_RX_OWNER ?? null, argv, cwd: process.cwd(),
+      appendFileSync(join(directory, "runs.jsonl"), JSON.stringify({ owner: process.env.RYMOUX_RX_OWNER ?? null, argv, cwd: realpathSync.native(process.cwd()),
         started: new Date(started).toISOString(), ended: new Date().toISOString(), exit: status.code, log: log.path }) + "\n", { mode: 0o600 });
     } catch { /* the log exists; only reuse is lost */ }
   }

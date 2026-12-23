@@ -4,7 +4,7 @@ import { keep, snapshot as versionOf, versionStore, type VersionStore } from "./
 import { codeFile, resultFile } from "./codeFiles.js";
 import { EventEmitter } from "node:events";
 import { realpath } from "node:fs/promises";
-import { isAbsolute } from "node:path";
+import { isAbsolute, sep } from "node:path";
 import { createHash, randomUUID } from "node:crypto";
 import { fileSnapshot, writtenElsewhere, figureSnapshot, gitOverview, involvedPaths, transcriptPath, turnFigures, turnFiles, writeTranscript } from "./conversation.js";
 import { buildHandoff, editsNote, nativeHistory, reportLabel, requestBlock, sinceLast } from "./handoff.js";
@@ -804,6 +804,13 @@ export class Runner {
     return true;
   }
 
+  /** Ends the agents that wait in `folder` between turns. Their conversations go on from their records, as after a restart. */
+  async leave(folder: string) {
+    const root = system.key(folder), busy = new Set([...this.active.values()].map(({ runtime }) => runtime));
+    const idle = [...this.runtimes].filter(([, runtime]) => runtime.folder && !busy.has(runtime) && (system.key(runtime.folder) === root || system.key(runtime.folder).startsWith(system.key(folder + sep))));
+    for (const [key, runtime] of idle) { runtime.kill(); this.runtimes.delete(key); }
+    await Promise.all(idle.map(([, runtime]) => runtime.exited));
+  }
   closeSide(id: string) {
     const active = this.active.get(id);
     if (active) { active.stopped = true; active.forced = true; }
