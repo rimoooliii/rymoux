@@ -55,11 +55,24 @@ function look(command: string) {
     if (there(path) && (!batch(path) || behind(path))) return path;
   }
 }
+// The Store desktop app puts its CLI on PATH for its children only. Explorer does not inherit it.
+let desktopCli: string | undefined, checkedDesktop = 0;
+function desktopCodex() {
+  if (Date.now() - checkedDesktop < 20_000) return desktopCli;
+  checkedDesktop = Date.now();
+  desktopCli = undefined;
+  try {
+    const script = "[Console]::OutputEncoding=[Text.Encoding]::UTF8; (Get-AppxPackage -Name OpenAI.Codex | Where-Object PackageFamilyName -eq 'OpenAI.Codex_2p2nqsd0c76g0').InstallLocation";
+    const root = execFileSync(systemPowerShell, ["-NoProfile", "-NonInteractive", "-Command", script], { ...quiet, encoding: "utf8", timeout: 5000 }).trim();
+    if (isAbsolute(root)) desktopCli = look(join(root, "app", "resources", "codex.exe"));
+  } catch { /* no desktop CLI */ }
+  return desktopCli;
+}
 function find(command: string) {
-  const found = look(command);
+  const found = look(command) ?? (command === "agy" ? look(join(local, "agy", "bin", "agy.exe")) : undefined);
   if (found || isAbsolute(command)) return found;
   askPath();
-  return look(command);
+  return look(command) ?? (command === "codex" ? desktopCodex() : undefined);
 }
 const shell = () => look("pwsh") ?? systemPowerShell;
 
@@ -113,6 +126,7 @@ export const windows: System = {
     if (child.pid && child.exitCode === null) spawnSync(join(systemRoot, "System32", "taskkill.exe"), ["/pid", String(child.pid), "/T", "/F"], { ...quiet, stdio: "ignore", timeout: 5000 });
   },
   dsh: () => "dsh",
+  perModelEffort: true, googleCheckMs: 20000,
   installGuide: {
     claude: { install: [{ command: "claude", run: "irm https://claude.ai/install.ps1 | iex" },
       { command: "claude-agent-acp", run: "npm install -g @agentclientprotocol/claude-agent-acp@0.116.0" }],

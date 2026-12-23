@@ -1049,3 +1049,9 @@ ACP 的 `tool_call` / `tool_call_update` 只用于显示，压缩它们不省 to
 **安装包。** 只有 x64，内置 Node，不带任何一家的 CLI。程序装在 `%LOCALAPPDATA%\Programs\Rymoux`（不用 Tauri 默认的 `%LOCALAPPDATA%\Rymoux`，那是数据文件夹），只为当前用户安装，不要求管理员权限，没有代码签名。打包后扫描隐私。
 
 **自动测试。** PR 上两个系统都跑 check、test、build；打标签时再打安装包，并在云主机上安装、启动、关闭、模拟崩溃、卸载（`tests/windows-app.ts`）；界面操作按 `docs/windows.md` 在真机上检查。`tests/look-webkit.ts` 逐像素比较两个版本在 Mac 上的关键界面。
+
+## 34. Windows 运行时与星云（WIN2）
+
+补充第 33 节，取代第 31 节在 Windows 上持续播放的规则。新会话星云最多每秒绘制 20 帧，最多约 120 万像素，累计播放 8 秒后停在当前画面。后台仍暂停。Mac 保留原来的播放规则。
+
+Windows 优先使用 PATH 中的 CLI，找不到时检查商店版 Codex 和 agy 的默认安装位置。Antigravity 用量检测允许 20 秒。Codex 首轮前从公开模型缓存读取各模型的推理档次，连接后以实时列表为准。换模型时保留仍支持的选择，否则使用新模型默认档。

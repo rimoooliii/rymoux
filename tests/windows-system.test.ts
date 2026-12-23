@@ -20,6 +20,15 @@ describe.runIf(onWindows)("on Windows", () => {
   afterEach(async () => { vi.unstubAllEnvs(); await remove(root); });
   const alive = (pid: number) => { try { process.kill(pid, 0); return true; } catch { return false; } };
 
+  test("explicit CLI paths take precedence over the desktop installations", async () => {
+    vi.stubEnv("PATH", root);
+    for (const command of ["codex", "agy"]) {
+      const file = join(root, command + ".exe");
+      await writeFile(file, "");
+      expect(windows.find(command)).toBe(file);
+    }
+  });
+
   test("an npm command starts its program with the arguments untouched, without a shell", async () => {
     await mkdir(join(root, "node_modules", "echo"), { recursive: true });
     await writeFile(join(root, "node_modules", "echo", "cli.js"), "console.log(JSON.stringify(process.argv.slice(2)))");

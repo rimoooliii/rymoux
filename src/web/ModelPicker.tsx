@@ -29,7 +29,7 @@ export function ModelMenu({ runtimes, runtimeId, choices, disabled, select, setO
   const runtime = runtimes.find(({ id }) => id === runtimeId);
   const model = modelOption(runtime);
   const active = model?.options?.find(({ value }) => value === String(current(model, choices)));
-  const effort = runtime?.options.find(({ category }) => category === "thought_level");
+  const effort = active?.reasoning ?? runtime?.options.find(({ category }) => category === "thought_level");
   const effortName = effort?.options?.find(({ value }) => value === String(current(effort, choices)))?.name;
   const extras = runtime?.options.filter(({ category }) => category === "speed") ?? [];
   return <Dropdown label={say("选择 Agent 与模型")} title={say("Agent 与模型")} className="pill model-pill" panelClass="model-menu" placement="up-end" disabled={disabled}
@@ -40,8 +40,11 @@ export function ModelMenu({ runtimes, runtimeId, choices, disabled, select, setO
       {runtimes.map((item) => <MenuItem key={item.id} label={<><span className="agent-dot" style={{ background: runtimeColor(item.id) }} />{item.label}</>}
         description={item.available ? undefined : inLanguage(item.reason)} checked={item.id === runtimeId} onSelect={() => select(item.id)} />)}
       {model?.options?.length ? <><MenuSeparator /><MenuLabel>{say("模型")}</MenuLabel>
-        {model.options.map(({ value, name }) => <MenuItem key={value} label={name} checked={value === active?.value}
-          onSelect={() => select(runtimeId, { id: model.id, value })} />)}</> : null}
+        {model.options.map(({ value, name, reasoning }) => <MenuItem key={value} label={name} keep={Boolean(reasoning)} checked={value === active?.value}
+          onSelect={() => {
+            select(runtimeId, { id: model.id, value });
+            if (reasoning) requestAnimationFrame(() => document.querySelector('.model-menu [role="radiogroup"]')?.scrollIntoView({ block: "nearest" }));
+          }} />)}</> : null}
       {effort?.options?.length ? <><MenuSeparator /><MenuLabel>{say("推理强度")}</MenuLabel>
         <div className="segmented" role="radiogroup" aria-label={say("推理强度")}>{effort.options.map(({ value, name }) =>
           <button type="button" key={value} role="radio" aria-checked={value === String(current(effort, choices))} onClick={() => setOption(effort.id, value)}>{name}</button>)}</div></> : null}

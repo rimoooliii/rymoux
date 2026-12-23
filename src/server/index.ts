@@ -24,7 +24,7 @@ import { serve } from "@hono/node-server";
 import { serveStatic } from "@hono/node-server/serve-static";
 import { changesIn, repositoryRoot } from "../git/changes.js";
 import { createWorktree, getWorktreeStatus, inspectRepository, removeWorktree } from "../git/worktree.js";
-import { dshMode } from "./modes.js";
+import { dshMode, modelEffort } from "./modes.js";
 import { pruneCopies, toPosix } from "./workspace.js";
 import { AcpRuntime, agentEnv } from "./acp.js";
 import { watchCompanion } from "./companion.js";
@@ -455,7 +455,7 @@ export async function createApp(opts: { store: Store; port: number; token: strin
       const [name, ...args] = command;
       const signIn = "在终端运行下面的命令完成登录。", login = [system.signIn(name, system.installGuide[config.id].login.slice(1))];
       try {
-        const { stdout, stderr } = await launched(name, args, { timeout: 5000, maxBuffer: 64 * 1024 });
+        const { stdout, stderr } = await launched(name, args, { timeout: config.id === "google" ? system.googleCheckMs : 5000, maxBuffer: 64 * 1024 });
         if (config.id === "claude") return JSON.parse(stdout).loggedIn === true ? result("connected") : result("signed-out", signIn, login);
         if (config.id === "codex") return /\blogged in\b/i.test(stdout + stderr) && !/not logged in/i.test(stdout + stderr) ? result("connected") : result("signed-out", signIn, login);
         return /not (?:logged|signed) in|authentication required/i.test(stdout + stderr) ? result("signed-out", signIn, login) : result("connected");
@@ -746,7 +746,7 @@ export async function createApp(opts: { store: Store; port: number; token: strin
     if (!config) throw new InputError("无效 Runtime");
     const directory = parent && cwd === undefined ? parent.cwd : await workspace(cwd);
     if (roleId !== undefined && ![...(await store.roles()), ...(await loadProject(directory)).roles].some(({ id }) => id === roleId)) throw new InputError("找不到角色");
-    if (choices && Object.entries(choices).some(([id, value]) => !validChoice(config, id, value, Boolean(parent)))) throw new InputError("当前 Runtime 不支持该选项");
+    if (choices && Object.entries(choices).some(([id, value]) => !validChoice(config, id, value, Boolean(parent), choices.model))) throw new InputError("当前 Runtime 不支持该选项");
     const create = async () => c.json(await store.create({ title, cwd: directory, roleId, choices, parentId: parent?.id }, config.id), 201);
     if (!parent) return create();
     return duringUpdate(parent.id, randomUUID(), async () => {
@@ -1160,7 +1160,7 @@ export async function createApp(opts: { store: Store; port: number; token: strin
     }
     if (option) {
       const config = settings.runtimes.find(({ id }) => id === meta.runtimeId);
-      if (!config || !validChoice(config, option.id, option.value, meta.kind === "side")) throw new InputError("当前 Runtime 不支持该选项");
+      if (!config || !validChoice(config, option.id, option.value, meta.kind === "side", meta.configChoices[meta.runtimeId]?.model)) throw new InputError("当前 Runtime 不支持该选项");
       meta.configChoices = { ...meta.configChoices, [meta.runtimeId]: { ...meta.configChoices[meta.runtimeId], [option.id]: option.value } };
     }
     if (pin !== undefined) {
@@ -1179,9 +1179,10 @@ export async function createApp(opts: { store: Store; port: number; token: strin
     if (option || runtimeId !== undefined) await delegations.parentChanged(meta.id);
     return c.json(meta);
   });
-  function validChoice(config: RuntimeConfig, id: string, value: string | boolean, side = false) {
+  function validChoice(config: RuntimeConfig, id: string, value: string | boolean, side = false, model?: string | boolean) {
     const status = runtimeStatus(config);
-    const item = (side && status.sideOptions.length ? status.sideOptions : status.options).find((item) => item.id === id);
+    const options = side && status.sideOptions.length ? status.sideOptions : status.options;
+    const item = (id === "effort" && modelEffort(options, model)) || options.find(item => item.id === id);
     if (item?.category === "mode" && typeof value === "string" && /bypass|danger.full.access|yolo/i.test(value)) return false;
     return item?.type === "select" ? item.options?.some((choice) => choice.value === value) : item?.type === "boolean" && typeof value === "boolean";
   }

@@ -54,3 +54,10 @@ test("the page's Windows look comes with the desktop app only", () => {
   const rules = readFileSync("src/system/page.css", "utf8").replace(/\/\*[\s\S]*?\*\//g, "").replace(/@font-face \{[^}]*\}/g, "").match(/[^{}]+(?=\{)/g)!;
   for (const rule of rules) expect(rule).toMatch(/data-desktop="(?:macos|windows)"/);
 });
+
+test("Windows limits foreground animation work and the Mac keeps its original cadence", () => {
+  expect(windowsPage.nebula.interval).toBeGreaterThanOrEqual(50);
+  expect(windowsPage.nebula.seconds).toBeLessThanOrEqual(8);
+  expect(windowsPage.nebula.pixels).toBeLessThanOrEqual(1200000);
+  expect(macPage.nebula).toEqual({ interval: 32, seconds: Infinity, pixels: Infinity });
+});

@@ -43,17 +43,33 @@ const modes = [{ value: "read-only", name: "只读" }, { value: "untrusted", nam
 
 // The desktop CLI can learn about new models before Rymoux has opened its first thread.
 // Use only its public picker entries for the cold menu. A live model/list takes precedence.
-export async function coldCodexOptions(saved: ConfigOption[], home = process.env.CODEX_HOME || join(homedir(), ".codex")) {
-  type Catalog = { models: { slug: string; display_name: string; visibility: string }[] };
+export async function coldCodexOptions(saved: ConfigOption[], home = process.env.CODEX_HOME || join(homedir(), ".codex")): Promise<ConfigOption[]> {
+  type Catalog = { models: { slug: string; display_name: string; visibility: string; default_reasoning_level?: string; supported_reasoning_levels?: { effort: string }[] }[] };
   const catalog = await readJson<Catalog>(join(home, "models_cache.json")).catch(() => undefined);
   if (!Array.isArray(catalog?.models)) return saved;
   const options = catalog.models.filter((item) => item.visibility === "list")
-    .map(({ slug, display_name }) => ({ value: slug, name: display_name }));
+    .map(({ slug, display_name, default_reasoning_level, supported_reasoning_levels }) => ({
+      value: slug, name: display_name, ...reasoning(supported_reasoning_levels?.map(item => item.effort), default_reasoning_level),
+    }));
   if (!options.length) return saved;
   const prior = saved.find((item) => item.category === "model");
-  if (!prior) return [{ id: "model", category: "model", name: "模型", type: "select" as const, currentValue: "", options }, ...saved];
+  if (!prior) {
+    const first = options[0];
+    return [{ id: "model", category: "model", name: "模型", type: "select", currentValue: first.reasoning ? first.value : "", options },
+      ...first.reasoning ? [first.reasoning, { id: "mode", category: "mode", name: "模式", type: "select" as const, currentValue: "read-only", options: modes }] : [], ...saved];
+  }
   const added = options.filter(({ value }) => !prior.options?.some((item) => item.value === value));
-  return saved.map((item) => item === prior ? { ...item, options: [...added, ...prior.options ?? []] } : item);
+  const existing = prior.options?.map(item => {
+    const levels = options.find(next => next.value === item.value)?.reasoning;
+    return levels ? { ...item, reasoning: levels } : item;
+  }) ?? [];
+  return saved.map((item) => item === prior ? { ...item, options: [...added, ...existing] } : item);
+}
+
+function reasoning(values?: string[], preferred?: string): { reasoning?: ConfigOption } {
+  if (!system.perModelEffort || !values?.length) return {};
+  return { reasoning: { id: "effort", category: "thought_level", name: "推理强度", type: "select",
+    currentValue: preferred && values.includes(preferred) ? preferred : values[0], options: values.map(value => ({ value, name: value })) } };
 }
 
 export function modelOptions(models: Model[], model?: string, effort?: string, mode = "read-only"): ConfigOption[] {
@@ -64,7 +80,8 @@ export function modelOptions(models: Model[], model?: string, effort?: string, m
   })) ?? [];
   return [
     { id: "model", category: "model", name: "模型", type: "select", currentValue: selected?.model ?? "",
-      options: available.map((item) => ({ value: item.model, name: item.displayName, description: item.description })) },
+      options: available.map((item) => ({ value: item.model, name: item.displayName, description: item.description,
+        ...reasoning(item.supportedReasoningEfforts.map(level => level.reasoningEffort), item.defaultReasoningEffort) })) },
     { id: "effort", category: "thought_level", name: "推理强度", type: "select",
       currentValue: levels.some((level) => level.value === effort) ? effort! : selected?.defaultReasoningEffort ?? "", options: levels },
     { id: "mode", category: "mode", name: "模式", type: "select", currentValue: mode, options: modes },

@@ -6,7 +6,7 @@ export interface RuntimeConfig {
   readOnlyMode?: string;
 }
 
-export interface Choice { value: string; name: string; description?: string | null }
+export interface Choice { value: string; name: string; description?: string | null; reasoning?: ConfigOption }
 export interface ConfigOption {
   id: string; name: string; category?: string | null;
   type: "select" | "boolean"; currentValue: string | boolean; options?: Choice[];

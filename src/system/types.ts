@@ -31,6 +31,8 @@ export interface System {
   end(child: ChildProcess): void;
   /** DeepSeek Harness, where its own installer puts it, or by name. */
   dsh(): string;
+  perModelEffort: boolean;
+  googleCheckMs: number;
   installGuide: Record<string, InstallGuide>;
   /** A sign-in command as to type it, for a program that may not be on the terminal's PATH. */
   signIn(command: string, args: string[]): string;

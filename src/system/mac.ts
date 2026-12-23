@@ -73,6 +73,7 @@ export const mac: System = {
   end: (child) => { child.kill("SIGKILL"); },
   dsh: () => existsSync(desktopDsh) ? desktopDsh : "dsh",
   // The Claude Code adapter goes into ~/.local, which needs no administrator password and is always on Rymoux's PATH.
+  perModelEffort: false, googleCheckMs: 5000,
   installGuide: {
     claude: { install: [{ command: "claude", run: "curl -fsSL https://claude.ai/install.sh | bash" },
       { command: "claude-agent-acp", run: "npm install -g --prefix ~/.local @agentclientprotocol/claude-agent-acp@0.116.0" }],

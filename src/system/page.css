@@ -6,6 +6,9 @@
 [data-desktop="macos"] .app.sidebar-hidden .main:not(.side-session) > .pane-header { padding-left: 84px; }
 [data-desktop="macos"] .app.main-folded.sidebar-hidden .code-pane .pane-header { padding-left: 84px; }
 
+[data-desktop="windows"] .model-menu .segmented { flex-wrap: wrap; }
+[data-desktop="windows"] .model-menu .segmented button { flex-basis: 52px; }
+
 /* Windows: the buttons are at the right, over the header of whichever pane is last (desktop/windows/shell/page.js). */
 :root[data-desktop="windows"] {
   --window-buttons: 126px;

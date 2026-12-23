@@ -18,6 +18,7 @@ import { useSpecs } from "./specStore.js";
 import { MessageList } from "./MessageList.js";
 import { FindBar } from "./FindBar.js";
 import { covered as overlaid } from "./shortcuts.js";
+import { supportedChoices } from "../server/modes.js";
 import { ModelMenu, ModeMenu, RoleMenu, type ModelChoices } from "./ModelPicker.js";
 import { askConfirm, askText, Dropdown, MenuItem, MenuLabel, MenuSeparator } from "./ui.js";
 import type { SidebarProject } from "./ProjectList.js";
@@ -196,7 +197,7 @@ export function SessionPane({ sessionId, status, roles, refreshStatus, refreshSe
   const sideDefault = runtimes.find(({ id, available }) => id !== collaboration?.parentRuntime && available) ?? runtimes[0];
   const runtimeId = meta?.runtimeId ?? runtimeOverride ?? (collaboration ? sideDefault?.id : previous?.runtimeId ?? status?.runtime?.id) ?? "";
   const runtime = runtimes.find(({ id }) => id === runtimeId);
-  const choices = (meta?.configChoices ?? draftChoices)[runtimeId] ?? {};
+  const choices = supportedChoices(runtime?.options ?? [], (meta?.configChoices ?? draftChoices)[runtimeId] ?? {});
   const messages = view?.messages ?? emptyMessages;
   const fresh = !messages.length && !inflight;
   const lastReply = messages.findLast(({ role }) => role === "assistant")?.id;

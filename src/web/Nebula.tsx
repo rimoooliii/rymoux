@@ -4,6 +4,7 @@ import { useEffect, useRef } from "react";
 import { readPreference, writePreference } from "./preferences.js";
 import { nebulae, type Nebula } from "./nebulae/list.js";
 import { Scene, type Material, type View } from "./nebulae/scene.js";
+import { pageSystem } from "../system/page.js";
 import { language, say } from "../i18n/index.js";
 
 const pictures = import.meta.glob<string>("./nebulae/*.jpg", { eager: true, import: "default", query: "?url" });
@@ -29,6 +30,7 @@ export function NebulaView({ nebula, leaving, gone }: { nebula: Nebula; leaving?
   useEffect(() => {
     const node = canvas.current!, box = holder.current!, left = new AbortController(), { signal } = left;
     const still = matchMedia("(prefers-reduced-motion: reduce)"), night = matchMedia("(prefers-color-scheme: dark)");
+    const budget = pageSystem.nebula;
     let scene: Scene | undefined, view: View | undefined, frame = 0, before = 0, time = 40;
     const paint = () => { if (scene && view) scene.draw(view, time); };
     // Size and colours are read when they change, not while drawing.
@@ -36,21 +38,22 @@ export function NebulaView({ nebula, leaving, gone }: { nebula: Nebula; leaving?
       const { width, height } = box.getBoundingClientRect(), chosen = document.documentElement.dataset.appearance;
       if (!width || !height) return;
       const paper = getComputedStyle(box).backgroundColor.match(/[\d.]+/g)!.slice(0, 3).map((value) => Number(value) / 255) as [number, number, number];
-      view = { width, height, scale: Math.min(devicePixelRatio, 1.5), dark: chosen === "dark" || (chosen !== "light" && night.matches), paper };
+      view = { width, height, scale: Math.min(devicePixelRatio, 1.5, Math.sqrt(budget.pixels / (width * height))), dark: chosen === "dark" || (chosen !== "light" && night.matches), paper };
       if (!frame) paint();
     };
     const tick = (now: number) => {
       frame = requestAnimationFrame(tick);
-      if (now - before < 32) return;
+      if (now - before < budget.interval) return;
       time += Math.min(0.1, (now - before) / 1000);
       before = now;
       paint();
+      if (time >= 40 + budget.seconds) settle();
     };
     // Runs only while the window is in front; otherwise the last picture stays.
     const settle = () => {
       cancelAnimationFrame(frame);
       frame = 0;
-      const moving = scene && !still.matches && !document.hidden && document.hasFocus();
+      const moving = scene && time < 40 + budget.seconds && !still.matches && !document.hidden && document.hasFocus();
       node.dataset.state = !scene ? "loading" : moving ? "moving" : "still";
       if (moving) { before = performance.now(); frame = requestAnimationFrame(tick); }
     };

@@ -1,6 +1,17 @@
 // Permission modes, shared by the server and the web UI (no Node imports here).
 import type { ConfigOption, SessionKind } from "./types.js";
 
+export function modelEffort(options: ConfigOption[], model?: string | boolean) {
+  const picker = options.find(option => option.category === "model");
+  return picker?.options?.find(item => item.value === (model ?? picker.currentValue))?.reasoning;
+}
+
+export function supportedChoices(options: ConfigOption[], choices: Record<string, string | boolean>) {
+  const effort = modelEffort(options, choices.model);
+  if (!effort || effort.options?.some(item => item.value === choices.effort)) return choices;
+  return { ...choices, effort: effort.currentValue };
+}
+
 export const unsafeMode = /bypass|danger.full.access|yolo/i;
 const readOnlyModes = new Set(["plan", "read-only"]);
 

@@ -1,6 +1,8 @@
 import { writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { expect, test } from "vitest";
+import { modelEffort, supportedChoices } from "../src/server/modes.js";
+import { system } from "../src/system/index.js";
 import { coldCodexOptions } from "../src/server/codex.js";
 import type { ConfigOption } from "../src/server/types.js";
 import { repository } from "./git/fixture.js";
@@ -23,4 +25,21 @@ test("shows new visible Codex models before the first turn without changing the 
   expect(options[1]).toEqual(saved[1]);
   expect(saved[0].options).toHaveLength(1);
   expect((await coldCodexOptions([], root))[0].options).toEqual(options[0].options);
+});
+
+test("the first Windows turn offers the selected model's own effort levels", async () => {
+  const { root } = await repository();
+  const entry = (slug: string, levels: string[]) => ({ slug, display_name: slug, visibility: "list",
+    default_reasoning_level: "low", supported_reasoning_levels: levels.map(effort => ({ effort })) });
+  await writeFile(join(root, "models_cache.json"), JSON.stringify({ models: [entry("large", ["low", "max"]), entry("small", ["low"])] }));
+  const options = await coldCodexOptions([], root);
+  if (!system.perModelEffort) {
+    expect(options).toHaveLength(1);
+    expect(modelEffort(options)).toBeUndefined();
+    return;
+  }
+  expect(modelEffort(options)?.options?.map(item => item.value)).toEqual(["low", "max"]);
+  expect(supportedChoices(options, { model: "small", effort: "max" })).toEqual({ model: "small", effort: "low" });
+  expect(supportedChoices(options, { model: "large", effort: "max" }).effort).toBe("max");
+  expect(options.find(option => option.id === "mode")?.currentValue).toBe("read-only");
 });

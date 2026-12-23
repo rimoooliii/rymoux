@@ -10,7 +10,7 @@ import { fileSnapshot, writtenElsewhere, figureSnapshot, gitOverview, involvedPa
 import { buildHandoff, editsNote, nativeHistory, reportLabel, requestBlock, sinceLast } from "./handoff.js";
 import { academicWriting, loadProject, projectMemory, rulesCarryFigures, rulesMtime } from "./project.js";
 import { allowOnce, isFigureWork } from "./figureWork.js";
-import { dshMode, effectiveMode, modeOption, unsafeMode, writesFiles } from "./modes.js";
+import { modelEffort, supportedChoices, dshMode, effectiveMode, modeOption, unsafeMode, writesFiles } from "./modes.js";
 import { record, type Store } from "./store.js";
 import { delegateGuidance, historyGuidance, plainHistoryGuidance, rxGuidance } from "./delegateText.js";
 import { system } from "../system/index.js";
@@ -631,7 +631,9 @@ export class Runner {
         nextBinding = { runtimeId: config.id, nativeSessionId: nativeId, cwd, roleHash, agentsMdMtime, inFlight: false, lastSyncedSeq: 0 };
         this.bindings.set(bindingKey, { id: nativeId, runtime });
       }
-      const choices = { ...meta.configChoices[config.id] };
+      const requested = meta.configChoices[config.id] ?? {};
+      const choices: Record<string, string | boolean> = requested.model && modelEffort(runtime.options ?? [], requested.model)
+        ? { model: requested.model, ...supportedChoices(runtime.options ?? [], requested) } : { ...requested };
       if (config.id === "dsh") delete choices[dshMode.id];
       if (config.id === "dsh" && !worker) {
         const policy = active.dshReadOnly

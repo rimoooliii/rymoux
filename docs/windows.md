@@ -15,7 +15,10 @@
 | 安装、开始菜单、卸载后保留数据 | 已自动测试 | 静默安装；安装向导的界面只能在真机看 |
 | 首次启动显示各家安装和登录命令 | 服务端已自动测试 / 界面只能在真机测 | 命令本身没有执行过 |
 | 一轮对话、停止、权限确认 | 服务端已自动测试 / 界面只能在真机测 | 自动测试用假 agent |
-| Claude Code、Codex、Antigravity、DeepSeek Harness 真实对话 | 只能在真机测 | 需要你的账号 |
+| Codex、Antigravity 真实对话和编辑 | Windows 真机通过 | 通过 Rymoux 适配器在中文、空格临时路径中编辑并核对内容，未覆盖停止和恢复 |
+| Codex 推理强度 | 页面测试通过 | 首次对话前从本机目录读取，切换模型后按支持的档次显示 |
+| 星云背景 | 页面测试通过 | 前台动画约 8 秒后静止，切换会话释放资源 |
+| Claude Code、DeepSeek Harness 真实对话 | 未测试 | 本轮只验证 Codex、Antigravity |
 | DeepSeek API 对话、密钥存进凭据管理器 | 只能在真机测 | |
 | 启动 npm 装的 CLI（`.cmd`） | 已自动测试 | 解析到真正的程序再启动，不经过 cmd |
 | 结束 agent 时连同子进程 | 已自动测试 | |
@@ -60,12 +63,12 @@
 
 ### 3. 装 CLI 并登录
 <!-- 涉及：src/system, src/server/index.ts -->
-按第 2 项里的命令，在 PowerShell 里安装并登录你要用的 CLI，然后点“重新检测”（不用重启 Rymoux）。Claude Code 还需要先装 Node.js（nodejs.org）。
+Codex 可直接使用商店版桌面应用附带的 CLI。Antigravity 需要 agy 命令行，单独安装桌面端可能没有这条命令。按第 2 项里的命令，在 PowerShell 里安装并登录你要用的 CLI，然后点“重新检测”（不用重启 Rymoux）。Claude Code 还需要先装 Node.js（nodejs.org）。
 应该看到：装好并登录的显示“已连接”。
 
 ### 4. 真实对话
 <!-- 涉及：src/server, src/system -->
-选一个本机文件夹作为工作目录（路径里最好有中文和空格），对每个装好的运行时各发一条“在这个文件夹里新建 test.md，写一行字”。
+选一个本机文件夹作为工作目录（路径里最好有中文和空格），先选 Codex 模型，检查下方推理档次随模型切换，再对 Codex 和 Antigravity 各发一条“在这个文件夹里新建 test.md，写一行字”。
 应该看到：弹出权限确认，允许后文件出现；回复下方列出 test.md，点开在代码栏显示；“撤回”能把它去掉。
 
 ### 5. 停止和关闭
