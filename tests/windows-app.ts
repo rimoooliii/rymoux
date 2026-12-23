@@ -32,7 +32,7 @@ const screen = (name: string) => powershell("Add-Type -AssemblyName System.Windo
 
 let browser: Browser | undefined;
 async function open(...args: string[]) {
-  spawn(app, args, { detached: true, stdio: "ignore", env: { ...process.env, WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: "--remote-debugging-port=9333" } }).unref();
+  spawn(app, args, { detached: true, stdio: "ignore", env: { ...process.env, RYMOUX_SHELL_DEBUG_PORT: "9333" } }).unref();
   browser = await until("the web view", () => chromium.connectOverCDP("http://127.0.0.1:9333", { timeout: 2000 }), 60);
   const page = await until("Rymoux's page", () => browser!.contexts().flatMap((context) => context.pages()).find((one) => one.url().startsWith("http://127.0.0.1:4317/")), 60);
   page.setDefaultTimeout(15_000);

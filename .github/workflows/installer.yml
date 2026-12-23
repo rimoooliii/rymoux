@@ -19,14 +19,23 @@ jobs:
         with: { fetch-depth: 0 }
       - uses: actions/setup-node@v7
         with: { node-version: 26.15.0, cache: npm }
-      - uses: actions/cache@v6
+      - uses: actions/cache/restore@v6
+        id: crates
         with:
           path: |
             ~/.cargo/registry
             desktop/windows/target
-          key: shell-${{ hashFiles('desktop/windows/Cargo.lock') }}
+          key: shell-${{ hashFiles('desktop/windows/Cargo.lock', 'desktop/windows/Cargo.toml') }}
       - run: npm ci --no-audit --no-fund
       - run: npm run build:windows
+      # Also when what follows fails: building the libraries is what takes long.
+      - uses: actions/cache/save@v6
+        if: steps.crates.outputs.cache-hit != 'true'
+        with:
+          path: |
+            ~/.cargo/registry
+            desktop/windows/target
+          key: ${{ steps.crates.outputs.cache-primary-key }}
       - uses: actions/upload-artifact@v7
         with: { name: Rymoux-Windows, path: dist/windows, if-no-files-found: error }
       - name: Install it, use it, close it, remove it
