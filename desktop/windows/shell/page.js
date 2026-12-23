@@ -47,7 +47,7 @@
     const style = document.createElement("style");
     style.textContent = `
       .window-buttons { position: fixed; inset: 0 0 auto auto; margin: 0; padding: 0; border: 0; display: flex; height: 32px; z-index: 2147483647; background: none; overflow: visible; }
-      .window-buttons button { width: 46px; height: 32px; padding: 0; border: 0; border-radius: 0; display: grid; place-items: center; background: transparent; color: var(--text, #6b6a66); outline-offset: -2px; }
+      .window-buttons button { width: 42px; height: 32px; padding: 0; border: 0; border-radius: 0; display: grid; place-items: center; background: transparent; color: var(--text, #6b6a66); outline-offset: -2px; }
       .window-buttons button:hover { background: color-mix(in srgb, currentColor 10%, transparent); }
       .window-buttons button:last-child:hover { background: #c42b1c; color: #fff; }
       .window-buttons svg { width: 10px; height: 10px; fill: none; stroke: currentColor; }`;

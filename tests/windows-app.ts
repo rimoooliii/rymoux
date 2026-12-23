@@ -45,7 +45,13 @@ const shot = async (page: Page, name: string) => { await page.evaluate(() => doc
 async function clear(page: Page, where: string) {
   const under = await page.evaluate(() => {
     const bar = document.querySelector(".window-buttons")!.getBoundingClientRect();
-    return [...document.querySelectorAll<HTMLElement>(".pane-header button, .pane-header [role=tab], .sidebar-top button")].filter((one) => one.checkVisibility() && !one.closest("[inert]")).filter((one) => { const box = one.getBoundingClientRect(); return box.width > 0 && box.right > bar.left && box.left < bar.right && box.top < bar.bottom && box.bottom > bar.top; }).map((one) => one.getAttribute("aria-label") ?? one.textContent);
+    return [...document.querySelectorAll<HTMLElement>(".pane-header button, .pane-header [role=tab], .sidebar-top button")].filter((one) => one.checkVisibility() && !one.closest("[inert]")).filter((one) => {
+      const box = one.getBoundingClientRect();
+      if (!box.width || box.right <= bar.left + 1 || box.left >= bar.right || box.top >= bar.bottom || box.bottom <= bar.top) return false;
+      // One that lies behind another pane is not in the way.
+      const top = document.elementsFromPoint(box.left + box.width / 2, box.top + box.height / 2).find((other) => !other.closest(".window-buttons"));
+      return Boolean(top && one.contains(top));
+    }).map((one) => one.getAttribute("aria-label") ?? one.textContent);
   });
   assert.deepEqual(under, [], "under the window's buttons: " + where);
 }

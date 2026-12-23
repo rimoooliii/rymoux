@@ -8,7 +8,7 @@
 
 /* Windows: the buttons are at the right, over the header of whichever pane is last (desktop/windows/shell/page.js). */
 :root[data-desktop="windows"] {
-  --window-buttons: 138px;
+  --window-buttons: 126px;
   --sans: "Segoe UI Variable Text", "Segoe UI", "Microsoft YaHei UI", "Microsoft YaHei", sans-serif;
   --serif-ui: "Rymoux Serif", Georgia, SimSun, serif;
   --mono: "Cascadia Mono", Consolas, "Microsoft YaHei UI", monospace;
@@ -18,8 +18,8 @@
 @font-face { font-family: "Rymoux Serif"; src: url("/assets/source-han-serif.woff2") format("woff2"); font-weight: 200 900; font-display: swap; }
 [data-desktop="windows"] .app:has(.side-pane.open) .side-pane .pane-header,
 [data-desktop="windows"] .app:not(:has(.side-pane.open)) .code-pane .pane-header,
-[data-desktop="windows"] .app:not(:has(.side-pane.open, .code-pane)) :is(.pane-slot, .app) > .main > .pane-header { padding-right: calc(var(--window-buttons) + 8px); }
-[data-desktop="windows"] .app:not(:has(.side-pane.open, .code-pane)) > .main > .pane-header { padding-right: calc(var(--window-buttons) + 8px); }
+[data-desktop="windows"] .app:not(:has(.side-pane.open, .code-pane)) :is(.pane-slot, .app) > .main > .pane-header { padding-right: calc(var(--window-buttons) + 2px); }
+[data-desktop="windows"] .app:not(:has(.side-pane.open, .code-pane)) > .main > .pane-header { padding-right: calc(var(--window-buttons) + 2px); }
 [data-desktop="windows"] .figure-toolbar { margin-right: var(--window-buttons); }
 [data-desktop="windows"] * { scrollbar-width: thin; scrollbar-color: color-mix(in srgb, var(--text) 24%, transparent) transparent; }
 [data-desktop="windows"] :is(.side-tabs, .turn-marks, .result-files) { scrollbar-width: none; }
