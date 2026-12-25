@@ -34,6 +34,11 @@ test("Mya coalesces wheel events, keeps fractional input during IPC and saves on
 test("Windows icons include native taskbar and notification sizes at common display scales", () => {
   const ico = readFileSync("desktop/windows/icons/icon.ico");
   const sizes = Array.from({ length: ico.readUInt16LE(4) }, (_, i) => ico[6 + i * 16] || 256);
-  expect(sizes).toEqual(expect.arrayContaining([16, 20, 24, 32, 36, 40, 48, 64, 256]));
+  expect(sizes).toEqual(expect.arrayContaining([16, 20, 24, 32, 36, 40, 48, 60, 64, 72, 84, 96, 120, 144, 192, 256]));
+  for (const [i, size] of sizes.entries()) {
+    const offset = ico.readUInt32LE(6 + 16*i + 12);
+    expect(ico.readUInt32BE(offset + 16)).toBe(size);
+    expect(ico.readUInt32BE(offset + 20)).toBe(size);
+  }
   expect(readFileSync("desktop/windows/icons/tray.png").readUInt32BE(16)).toBe(40);
 });

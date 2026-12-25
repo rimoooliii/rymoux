@@ -1,7 +1,13 @@
+import { commandFor } from "./commands.js";
+import { sky } from "./sky.js";
 // The page's side of the system layer: keys, and the names of things on the desktop. Both systems implement the whole
 // interface. Texts are written once, in the Mac's words; Windows puts its own words in.
 type Key = Pick<KeyboardEvent, "key" | "metaKey" | "ctrlKey" | "shiftKey" | "altKey">;
 export interface PageSystem {
+  command: typeof commandFor | null;
+  gallery: typeof sky | null;
+  composerFraction: number;
+  folderName(path: string): string | undefined;
   nebulaScale(dpr: number): number;
   skyShortcut(event: Key): boolean;
   markdownPreview: boolean;
@@ -16,6 +22,8 @@ export interface PageSystem {
 }
 
 export const macPage: PageSystem = {
+  command: null, gallery: null, composerFraction: .4,
+  folderName: path => path.split("/").filter(Boolean).pop(),
   nebulaScale: dpr => Math.min(dpr, 1.5),
   skyShortcut: () => false,
   markdownPreview: false, pdfReader: false, fitCompactSvg: false,
@@ -30,13 +38,15 @@ const terms: [RegExp, string][] = [
   [/macOS keychain/g, "Windows Credential Manager"], [/\b[Kk]eychain\b/g, "Credential Manager"], [/\bFinder\b/g, "File Explorer"], [/\bTrash\b/g, "Recycle Bin"], [/\bRymoux for Mac\b/g, "Rymoux for Windows"], [/\bthis Mac\b/g, "this computer"],
 ];
 export const windowsPage: PageSystem = {
+  command: commandFor, gallery: sky, composerFraction: .75,
+  folderName: path => path.split(/[\\/]/).filter(Boolean).pop(),
   nebulaScale: dpr => dpr,
-  skyShortcut: ({ key, ctrlKey, altKey, shiftKey, metaKey }) => key === "F9" && ctrlKey && altKey && shiftKey && !metaKey,
+  skyShortcut: ({ key, ctrlKey, altKey, shiftKey, metaKey }) => key.toLowerCase() === "b" && ctrlKey && !altKey && shiftKey && !metaKey,
   markdownPreview: true, pdfReader: true, fitCompactSvg: true,
   modifiers: ({ metaKey, ctrlKey }) => ({ main: ctrlKey && !metaKey, control: ctrlKey && !metaKey }),
   words(text) {
     // "⌘⇧G" → "Ctrl+Shift+G"; Enter alone stands for itself.
-    const spelled = text.replace(/([⌘⌃⇧⌥]+)(.)|↩/gu, (_, held: string | undefined, key: string) => held ? [...held, key].map((part) => keys[part] ?? part).join("+") : "Enter");
+    const spelled = text.replaceAll("⌘.", "⌘⇧A").replace(/([⌘⌃⇧⌥]+)(.)|↩/gu, (_, held: string | undefined, key: string) => held ? [...held, key].map((part) => keys[part] ?? part).join("+") : "Enter");
     return terms.reduce((said, [mac, own]) => said.replace(mac, own), spelled);
   },
   // Ctrl+C copies what is selected, and interrupts when nothing is; Ctrl+V pastes.

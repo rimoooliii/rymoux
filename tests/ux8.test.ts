@@ -16,7 +16,10 @@ beforeEach(async () => {
   cwd = join(temp, "甲");
   await mkdir(cwd);
   await store.saveProject(cwd, { name: "力学", pinned: true });
-  id = (await store.create({ cwd, title: "主会话" }, "google")).id;
+  const legacy = await store.create({ cwd, title: "主会话" }, "google");
+  delete legacy.fileArea; // Legacy projects copy their referenced files individually.
+  await store.save(legacy);
+  id = legacy.id;
   side = (await store.create({ cwd, title: "推导核验", parentId: id }, "google")).id;
   await store.append(id, record("user", "主问题"));
   await store.append(side, record("assistant", "方差分解", { figures: ["figure.png"] }));

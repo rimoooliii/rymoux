@@ -12,12 +12,28 @@
 /* Windows: the buttons are at the right, over the header of whichever pane is last (desktop/windows/shell/page.js). */
 :root[data-desktop="windows"] {
   --window-buttons: 126px;
-  --sans: "Segoe UI Variable Text", "Segoe UI", "Microsoft YaHei UI", "Microsoft YaHei", sans-serif;
-  --serif-ui: "Rymoux Serif", Georgia, SimSun, serif;
+  --short-label: none;
+  --compact-tool: 30px;
+  --night-bg: #151312; --night-sidebar: #0f0e0d; --night-surface: #201d1b; --night-raised: #24201e; --night-sunken: #100e0d; --night-bubble: #25211f;
+  --night-hover: rgb(255 240 218 / 0.05); --night-active: rgb(255 240 218 / 0.085);
+  --night-border: rgb(255 240 218 / 0.075); --night-border-strong: rgb(255 240 218 / 0.13);
+  --night-text: #c9c4b8; --night-text-2: #b1aca0; --night-muted: #8f8a7e; --night-faint: #6b675d;
+  --night-accent: #cc7152; --night-accent-strong: #d9866a; --night-accent-soft: rgb(204 113 82 / 0.16); --night-on-accent: #1c1411;
+  --night-danger: #d98370; --night-danger-soft: rgb(217 131 112 / 0.12); --night-warn-bg: #2a2418; --night-warn-border: #57492b;
+  --night-ink-key: #d18c68; --night-ink-term: #9dafa6; --night-ink-ok: #94a877; --night-ink-warn: #c9a45c; --night-code-text: #beb9ad; --night-code-note: #77836c;
+  --night-rim: inset 0 0 0 0.5px rgb(255 238 214 / 0.07), inset 0 0.5px 0 rgb(255 238 214 / 0.1);
+  --night-shadow-menu: var(--night-rim), 0 0 0 0.5px rgb(0 0 0 / 0.6), 0 12px 32px rgb(0 0 0 / 0.5);
+  --night-shadow-input: inset 0 0.5px 0 rgb(255 238 214 / 0.1), 0 4px 20px rgb(0 0 0 / 0.28);
+  --sans: Inter, "Source Han Sans", "Segoe UI", "Microsoft YaHei", sans-serif;
+  --serif-ui: "Source Serif 4", "Rymoux Serif", Georgia, SimSun, serif;
   --mono: "Cascadia Mono", Consolas, "Microsoft YaHei UI", monospace;
 }
-:root[data-desktop="windows"]:not([data-typography="interface"]) { --prose-font: "Rymoux Serif", Georgia, SimSun, serif; }
-/* Source Han Serif (SIL Open Font License); the installer puts it beside the page's own files. */
+:root[data-desktop="windows"]:not([data-typography="interface"]) { --prose-font: var(--serif-ui); }
+[data-desktop="windows"] .sidebar .nav-row { font-size: 14px; }
+@font-face { font-family: Inter; src: url("/assets/Inter.ttf") format("truetype"); font-weight: 100 900; font-display: swap; }
+@font-face { font-family: "Source Han Sans"; src: url("/assets/SourceHanSans.woff2") format("woff2"); font-weight: 250 900; font-display: swap; }
+@font-face { font-family: "Source Serif 4"; src: url("/assets/SourceSerif4.ttf") format("truetype"); font-weight: 200 900; font-display: swap; }
+@font-face { font-family: "Source Serif 4"; src: url("/assets/SourceSerif4-Italic.ttf") format("truetype"); font-weight: 200 900; font-style: italic; font-display: swap; }
 @font-face { font-family: "Rymoux Serif"; src: url("/assets/source-han-serif.woff2") format("woff2"); font-weight: 200 900; font-display: swap; }
 [data-desktop="windows"] .app:has(.side-pane.open) .side-pane .pane-header,
 [data-desktop="windows"] .app:not(:has(.side-pane.open)) .code-pane .pane-header,
@@ -27,12 +43,107 @@
 [data-desktop="windows"] * { scrollbar-width: thin; scrollbar-color: color-mix(in srgb, var(--text) 24%, transparent) transparent; }
 [data-desktop="windows"] :is(.side-tabs, .turn-marks, .result-files) { scrollbar-width: none; }
 
+/* A displayed equation belongs to the preceding sentence, not a separate paragraph. */
+[data-desktop="windows"] .markdown p:has(+ .katex-display) { margin-bottom: .24em; }
+[data-desktop="windows"] .markdown .katex-display { margin: .2em 0 .34em; padding: .12em 0; }
+[data-desktop="windows"] .markdown .katex-display + :is(h1,h2,h3,h4) { margin-top: .86em; }
+[data-desktop="windows"] .markdown p { text-wrap: pretty; }
+/* Keep the two reading densities independent of interface and code sizes. */
+[data-desktop="windows"][data-density="compact"] {
+  --column: clamp(860px, 62vw, 1040px); --prose-size: 15.5px; --prose-line: 1.57; --prose-space: .46em; --turn-gap: 12px;
+}
+[data-desktop="windows"][data-density="compact"][data-text-size="small"] { --prose-size: 14px; }
+[data-desktop="windows"][data-density="compact"][data-text-size="large"] { --prose-size: 17px; }
+[data-desktop="windows"][data-density="compact"] .markdown :is(h1, h2, h3, h4, h5, h6) { margin: .75em 0 .22em; }
+[data-desktop="windows"][data-density="compact"] .markdown .katex-display { margin-block: .35em .48em; padding-block: .18em; }
+[data-desktop="windows"][data-density="compact"] .markdown p:has(+ .katex-display) { margin-bottom: .4em; }
+[data-desktop="windows"][data-density="compact"] .message.user .bubble { --prose-size: 14.5px; --prose-line: 1.5; }
+[data-desktop="windows"] .sidebar { letter-spacing: .018em; }
+[data-desktop="windows"] .sidebar .nav-row { gap: 10px; }
+[data-desktop="windows"] .sidebar .nav-row.session { font-weight: 365; color: var(--text-2); }
+[data-desktop="windows"] .sidebar .nav-row.session.selected { font-weight: 430; color: var(--text); }
+[data-desktop="windows"] .sidebar .nav-row.session .nav-main { padding-inline-start: 34px; }
+[data-desktop="windows"] .sidebar .nav-heading { font-weight: 410; letter-spacing: .06em; margin-block: 4px 2px; }
+[data-desktop="windows"] .sidebar .nav-main { gap: 10px; }
+[data-desktop="windows"] .sidebar :is(.nav-icon, .nav-row > .icon) { width: 16px; }
+[data-desktop="windows"] .sidebar .search input { font-size: 14px; }
+[data-desktop="windows"] .sidebar-foot { padding-block: 5px 2px; border-color: var(--border); }
+[data-desktop="windows"] .sidebar-foot .nav-row { font-size: 13px; }
+[data-desktop="windows"] .composer textarea { border-radius: 19px 19px 0 0; }
+[data-desktop="windows"] .scroller { scrollbar-gutter: stable both-edges; }
+[data-desktop="windows"] .settings-panel.tabbed { height: min(554px, 86vh); }
+[data-desktop="windows"] .settings-tabs button { height: 30px; font-size: 13px; }
+[data-desktop="windows"] .settings-tabs button[aria-checked="true"] { font-weight: 500; }
+[data-desktop="windows"] .settings-body { scrollbar-gutter: auto; }
+[data-desktop="windows"] .deepseek-settings:last-child { border: 0; }
+[data-desktop="windows"] .side-session .pane-header { padding-left: 8px; gap: 4px; }
+[data-desktop="windows"] .side-session .pane-actions .icon-button { width: clamp(24px, 12cqi, 30px); }
+[data-desktop="windows"] .side-session .side-tab { position: relative; min-width: 65px; gap: 5px; padding-inline: 7px; }
+[data-desktop="windows"] .side-session .side-tab button { position: absolute; right: 4px; opacity: 0; }
+[data-desktop="windows"] .side-session .side-tab:is(:hover, :focus-within) button { opacity: 1; background: var(--raised); }
+[data-desktop="windows"] .side-session .side-tab:is(:hover, :focus-within) .side-tab-label { padding-right: 16px; }
+/* The footer owns its grid row. Only the draft and long attachment lists scroll. */
+[data-desktop="windows"] .composer-area {
+  display: flex; flex-direction: column; max-height: calc(40dvh + 14px);
+}
+[data-desktop="windows"] .composer-area:has(.composer[data-manual]) { max-height: calc(75dvh + 14px); }
+[data-desktop="windows"] .main.fresh .composer-area { padding-bottom: 14px; }
+[data-desktop="windows"] .main.fresh .scroller { overflow: clip; }
+[data-desktop="windows"] .main.fresh .welcome-cards { margin-top: 4px; position: relative; }
+[data-desktop="windows"] .composer-notices { display: block; flex: none; max-height: 10dvh; overflow-y: auto; }
+[data-desktop="windows"] .composer { display: flex; flex-direction: column; min-height: 0; }
+[data-desktop="windows"] .composer :is(.shared-row, .attachments) { max-height: 10dvh; overflow-y: auto; }
+[data-desktop="windows"] .composer textarea { max-height: none; min-height: 42px; overflow-y: auto; }
+[data-desktop="windows"] .composer-bar { flex: none; }
+[data-desktop="windows"] .composer-resize:not(:hover, :focus-visible, :active)::before { opacity: 0; }
+[data-desktop="windows"] .composer-tools { flex-shrink: 0; }
+[data-desktop="windows"] .composer .pill .icon { flex: none; }
 [data-desktop="windows"] .brand { display: none; }
 [data-desktop="windows"] .sidebar-top { justify-content: flex-end; }
 [data-desktop="windows"] .window-buttons button { color: var(--muted); }
 [data-desktop="windows"] .window-buttons button:not(:last-child):hover { color: var(--text); }
 [data-desktop="windows"] .window-buttons::before { content: ""; position: absolute; top: 33%; bottom: 33%; left: 0; border-left: 1px solid var(--border); }
-[data-desktop="windows"] .pane-actions { max-width: 100%; }
+[data-desktop="windows"] .message.user .bubble { box-shadow: var(--rim); }
+[data-desktop="windows"] .pdf-sheet { background: light-dark(white, #e0d9cc); }
+[data-desktop="windows"] .pdf-sheet canvas { mix-blend-mode: multiply; }
+[data-desktop="windows"] #root::after { content: ""; position: fixed; inset: 0; box-shadow: var(--rim); pointer-events: none; z-index: 99; }
+/* Keep the scrim on the reading controls, never on the photograph itself. */
+[data-desktop="windows"] .nebula { background: #151312; }
+[data-desktop="windows"] .nebula canvas:not([data-state="loading"]) { animation-duration: .42s; }
+[data-desktop="windows"] .with-nebula .main.fresh:not(.side-session) .welcome {
+  position: relative; isolation: isolate; align-self: center; max-width: 100%;
+  --text: #fffaf1; text-shadow: 0 1px 3px rgb(15 12 23 / .9), 0 2px 12px rgb(15 12 23 / .6);
+}
+[data-desktop="windows"] .with-nebula .welcome::before {
+  content: ""; position: absolute; inset: -54px -112px 0; z-index: -1;
+  background: radial-gradient(ellipse closest-side, rgb(28 24 42 / .28), transparent);
+  pointer-events: none;
+}
+[data-desktop="windows"] .with-nebula .main.fresh:not(.side-session) .scroller { overflow: visible; container-type: size; }
+[data-desktop="windows"] .with-nebula .main.fresh:not(.side-session) .scroller .welcome {
+  opacity: clamp(0, (100cqh - 105px) / 10px, 1);
+}
+[data-desktop="windows"] .with-nebula .main.fresh:has(.composer[data-manual]) .welcome-cards {
+  max-height: 100%; overflow-y: auto;
+}
+[data-desktop="windows"] .with-nebula .main.fresh:not(.side-session) .composer {
+  background: color-mix(in srgb, var(--surface) 91%, transparent);
+  box-shadow: var(--rim), 0 2px 8px rgb(0 0 0 / .09);
+  border-color: color-mix(in srgb, var(--text) 17%, transparent);
+}
+[data-desktop="windows"] .with-nebula .main.fresh:not(.side-session) .pane-header button {
+  background: rgb(10 8 6 / .62); color: #fffaf1;
+}
+[data-desktop="windows"] .with-nebula .main.fresh:not(.side-session) .pane-header button:hover { background: rgb(10 8 6 / .82); }
+[data-desktop="windows"] .with-nebula .welcome-card {
+  background: color-mix(in srgb, var(--surface) 90%, transparent); box-shadow: var(--rim), 0 1px 5px rgb(0 0 0 / .08);
+}
+[data-desktop="windows"] .with-nebula .welcome-card small { color: var(--muted); }
+[data-desktop="windows"] .nebula-credit { color: #f1ede5; background: rgb(10 8 6 / .68); padding: 4px 9px; }
+[data-desktop="windows"]:has(.with-nebula):not(:has(.code-pane, .side-pane.open)) .window-buttons {
+  background: linear-gradient(to bottom, rgb(8 6 5 / .62), transparent); border-bottom-left-radius: 10px;
+}
+[data-desktop="windows"]:has(.with-nebula):not(:has(.code-pane, .side-pane.open)) .window-buttons button { color: #fffaf1; }
 [data-desktop="windows"] .app[data-sky] > :not(.nebula),
 [data-desktop="windows"] .app[data-sky] .nebula-credit,
 [data-desktop="windows"]:has(.app[data-sky]) .window-buttons { visibility: hidden; pointer-events: none; }
@@ -43,4 +154,38 @@
 }
 [data-desktop="windows"] .image-figure[data-vector] .figure-preview {
   width: 100%; height: auto; max-height: min(44vh, 400px); object-fit: contain;
+}
+
+[data-desktop="windows"] .modal.command-shade { place-items: start center; padding-top: min(15vh, 112px); }
+[data-desktop="windows"] .commands { width: min(532px, 100%); background: var(--surface); color: var(--text); border: 1px solid var(--border);
+  border-radius: 16px; box-shadow: var(--shadow-menu); overflow: hidden; }
+[data-desktop="windows"] .commands label, [data-desktop="windows"] .commands button, [data-desktop="windows"] .code-start > div { display: flex; align-items: center; gap: 10px; }
+[data-desktop="windows"] .commands label { padding: 0 16px; height: 54px; color: var(--muted); border-bottom: 1px solid var(--border); }
+[data-desktop="windows"] .commands input { flex: 1; min-width: 0; background: none; color: var(--text); border: none; outline: none; font-size: 15px; }
+[data-desktop="windows"] .commands [role=listbox] { padding: 6px; max-height: min(55vh, 420px); overflow: auto; }
+[data-desktop="windows"] .commands button { width: 100%; min-height: 36px; padding: 6px 10px; justify-content: space-between; border-radius: 8px; font-size: 14px; }
+[data-desktop="windows"] .commands button:hover { background: var(--hover); }
+[data-desktop="windows"] .commands button[aria-selected=true] { background: var(--active); }
+[data-desktop="windows"] .commands kbd { font-family: inherit; font-size: 12px; color: var(--muted); }
+[data-desktop="windows"] .commands p { padding: 12px; text-align: center; color: var(--muted); }
+[data-desktop="windows"] .code-start > div { justify-content: center; margin-top: 20px; }
+[data-desktop="windows"] .code-start > .icon { color: var(--faint); }
+[data-desktop="windows"] .code-tabs :is(.tree-toggle,.code-new) { position: sticky; z-index: 1; flex: none; background: var(--bg); }
+[data-desktop="windows"] .code-tabs .tree-toggle { left: 0; }
+[data-desktop="windows"] .code-tabs .code-new { right: 0; }
+[data-desktop="windows"] .code-tabs :is(.tree-toggle,.code-new):hover { background: var(--hover); }
+[data-desktop="windows"] .code-tabs { scroll-padding-inline: 32px; }
+
+[data-desktop="windows"] .pdf-reader { grid-template-rows: 38px minmax(0, 1fr); background: var(--sunken); }
+[data-desktop="windows"] .pdf-controls { background: var(--bg); border-bottom: 1px solid var(--border); }
+[data-desktop="windows"] .pdf-controls .reader-fit { min-width: 46px; }
+[data-desktop="windows"] .image-reader .pdf-controls button:nth-of-type(2) { margin-right: 0; }
+[data-desktop="windows"] .pdf-reader .pdf-scroll { scrollbar-gutter: stable both-edges; }
+[data-desktop="windows"] .pdf-sheet { border-radius: 3px; outline: 1px solid var(--border); }
+[data-desktop="windows"] .pdf-scroll:has(.pdf-sheet:only-child), [data-desktop="windows"] .image-reader .pdf-scroll { display: flex; align-items: flex-start; }
+[data-desktop="windows"] .pdf-scroll .pdf-sheet:only-child, [data-desktop="windows"] .image-sheet { margin: auto; flex: none; }
+[data-desktop="windows"] .image-sheet .image-figure { padding: 0; margin: 0; height: 100%; border: none; background: none; }
+[data-desktop="windows"] .image-sheet .image-figure[data-vector] { border-radius: 5px; background: white; box-shadow: var(--shadow-input); }
+[data-desktop="windows"] .image-sheet .image-figure .figure-preview {
+  width: 100%; height: 100%; max-height: none; cursor: inherit; pointer-events: none;
 }

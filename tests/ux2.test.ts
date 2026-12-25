@@ -49,6 +49,9 @@ test("records new and modified figures once per turn and responds to the figure 
     const settings = async () => (await app.request("/api/settings", { headers })).json();
     expect((await settings()).proactiveFigures).toBe(true);
     const session = await store.create({ cwd }, probeConfig.id);
+    // This fixture exercises the original project-root figures/out directory.
+    delete session.fileArea;
+    await store.save(session);
     await runner.start(session, "画图", probeConfig);
     await runner.settle();
     expect((await store.messages(session.id)).at(-1)?.figures?.sort()).toEqual(["figures/out/edited.svg", "tool.png"]);

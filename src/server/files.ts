@@ -1,4 +1,4 @@
-import { mkdir, realpath, stat, writeFile } from "node:fs/promises";
+import { lstat, mkdir, readFile, realpath, stat, writeFile } from "node:fs/promises";
 import { basename, dirname, extname, isAbsolute, join, posix, relative, resolve, sep } from "node:path";
 import { system } from "../system/index.js";
 import type { Attachment } from "./types.js";
@@ -58,7 +58,8 @@ export async function resolveWithin(root: string, path: string) {
 export async function accessibleFile(root: string, path: string) {
   const absolute = await resolveWithin(root, path);
   const ext = extname(absolute).toLowerCase();
-  const type = types[ext] ?? (/^\d{4}-\d{2}-\d{2}_\d{6}_\d+\.[a-z0-9]+$/.test(basename(absolute)) && uploadType(ext));
+  const uploaded = system.key(absolute) === system.key(join(await realpath(root), path)) && /^rymoux-files\/\d{4}-\d{2}-\d{2}-[a-f0-9]{6}\/(?:uploads|figures)\/[^/]+$/.test(path);
+  const type = types[ext] ?? (uploaded ? uploadType(ext) ?? uploadType(".bin") : undefined) ?? (/^\d{4}-\d{2}-\d{2}_\d{6}_\d+\.[a-z0-9]+$/.test(basename(absolute)) && uploadType(ext));
   const info = await stat(absolute);
   if (!type || !info.isFile()) throw new FileError("不支持的文件类型");
   return { absolute, type, size: info.size };
@@ -83,7 +84,7 @@ export async function attachmentDirectory(root: string, folder: string) {
   return directory;
 }
 
-export async function saveAttachment(root: string, folder: string, file: File): Promise<Attachment> {
+export async function saveAttachment(root: string, folder: string, file: File, preserveName = false): Promise<Attachment> {
   const directory = await attachmentDirectory(root, folder);
   const originalExt = extname(file.name).toLowerCase();
   const known = types[originalExt];
@@ -92,6 +93,21 @@ export async function saveAttachment(root: string, folder: string, file: File): 
   const type = uploadType(originalExt) ?? standard
     ?? (file.type.startsWith("text/") ? types[".txt"] : uploadType(".bin")!);
   const bytes = Buffer.from(await file.arrayBuffer());
+  if (preserveName) {
+    const original = file.name.split(/[/\\]/).at(-1);
+    if (!original || original === "." || original === ".." || !system.plain(original)) throw new FileError("无效的文件路径");
+    const ext = extname(original), stem = basename(original, ext);
+    for (let i = 1; ; i++) {
+      const name = i === 1 ? original : stem + "-" + i + ext, target = join(directory, name);
+      try { await writeFile(target, bytes, { flag: "wx", mode: 0o600 }); }
+      catch (error) {
+        if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error;
+        const info = await lstat(target);
+        if (!info.isFile() || info.size !== bytes.length || !bytes.equals(await readFile(target))) continue;
+      }
+      return { path: posix.join(folder, name), kind: type.image ? "image" : "file", mimeType: type.mime, name, size: bytes.length };
+    }
+  }
   const now = new Date().toISOString().slice(0, 19).replace("T", "_").replaceAll(":", "");
   for (;;) {
     const name = now + "_" + String(++sequence) + type.ext;
@@ -104,11 +120,11 @@ export async function saveAttachment(root: string, folder: string, file: File): 
   }
 }
 
-export async function saveSvgFigure(root: string, text: string) {
+export async function saveSvgFigure(root: string, text: string, area?: string) {
   if (Buffer.byteLength(text) > maxSvgBytes) throw new FileError("SVG 超过 2 MB");
   const svg = /^\s*(?:<\?xml[^?]*\?>\s*)?(?:<!--[\s\S]*?-->\s*)*<svg(?=\s|\/?>)[\s\S]*(?:<\/svg\s*>|\/>)\s*$/;
   if (!svg.test(text)) throw new FileError("只接受 SVG 文本");
-  return saveAttachment(root, "figures/out", new File([text], "figure.svg", { type: "image/svg+xml" }));
+  return saveAttachment(root, area ? area + "/figures" : "figures/out", new File([text], "figure.svg", { type: "image/svg+xml" }), !!area);
 }
 
 // Files an agent delivers that the system may open with their own app (never scripts, apps or installers).

@@ -1,4 +1,4 @@
-//! Windows itself: the Recycle Bin, programs for a file, the Credential Manager, notifications, WebView2's own settings,
+//! Windows itself: the Recycle Bin, programs for a file, notifications, WebView2's own settings,
 //! and the job that keeps everything Rymoux starts from outliving it.
 use std::{os::windows::process::CommandExt, path::{Path, PathBuf}, process::Command};
 use tauri::{Url, WebviewWindow};
@@ -12,8 +12,7 @@ use windows::{
     Data::Xml::Dom::XmlDocument,
     Foundation::TypedEventHandler,
     Win32::{
-        Foundation::{CloseHandle, ERROR_NOT_FOUND},
-        Security::Credentials::{CredDeleteW, CredFree, CredReadW, CredWriteW, CREDENTIALW, CRED_PERSIST_LOCAL_MACHINE, CRED_TYPE_GENERIC},
+        Foundation::CloseHandle,
         Storage::FileSystem::GetDriveTypeW,
         System::{
             Com::{CoCreateInstance, CoInitializeEx, CoTaskMemFree, IDataObject, CLSCTX_ALL, COINIT_APARTMENTTHREADED, COINIT_DISABLE_OLE1DDE},
@@ -162,39 +161,6 @@ pub fn prepare_webview(window: &WebviewWindow) {
         let mut token = Default::default();
         let _ = core.add_WebMessageReceived(&handler, &mut token);
     });
-}
-
-// ---------- the DeepSeek key, in the Credential Manager
-fn failure(error: windows::core::Error) -> String { format!("无法访问 Windows 凭据管理器（{}）。", error.code().0) }
-pub fn load_key(service: &str) -> Result<Option<String>, String> {
-    unsafe {
-        let mut found: *mut CREDENTIALW = std::ptr::null_mut();
-        match CredReadW(&HSTRING::from(service), CRED_TYPE_GENERIC, None, &mut found) {
-            Err(error) if error.code() == ERROR_NOT_FOUND.to_hresult() => Ok(None),
-            Err(error) => Err(failure(error)),
-            Ok(()) => {
-                let bytes = std::slice::from_raw_parts((*found).CredentialBlob, (*found).CredentialBlobSize as usize).to_vec();
-                CredFree(found as _);
-                Ok(String::from_utf8(bytes).ok())
-            }
-        }
-    }
-}
-pub fn has_key(service: &str) -> Result<bool, String> { load_key(service).map(|key| key.is_some()) }
-pub fn save_key(service: &str, key: Option<&str>) -> Result<(), String> {
-    let name = HSTRING::from(service);
-    unsafe {
-        let Some(key) = key else {
-            return match CredDeleteW(&name, CRED_TYPE_GENERIC, None) { Err(error) if error.code() != ERROR_NOT_FOUND.to_hresult() => Err(failure(error)), _ => Ok(()) };
-        };
-        let mut bytes = key.as_bytes().to_vec();
-        let mut user = HSTRING::from("api-key").to_vec();
-        user.push(0);
-        let mut target = name.to_vec();
-        target.push(0);
-        let credential = CREDENTIALW { Type: CRED_TYPE_GENERIC, TargetName: PWSTR(target.as_mut_ptr()), UserName: PWSTR(user.as_mut_ptr()), CredentialBlobSize: bytes.len() as u32, CredentialBlob: bytes.as_mut_ptr(), Persist: CRED_PERSIST_LOCAL_MACHINE, ..Default::default() };
-        CredWriteW(&credential, 0).map_err(failure)
-    }
 }
 
 // ---------- notifications

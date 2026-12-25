@@ -35,7 +35,7 @@ const press = (keys: string, code = "") => { const parts = keys.split("+"), key 
 test("⌘ on the Mac is Ctrl on Windows, with the same functions", () => {
   for (const [key, code, wanted] of [["j", "", "code"], ["b", "", "sidebar"], [".", "", "side"], [";", "", "sideChat"], ["k", "", "search"], ["Shift+D", "", "changes"], ["Shift+A", "", "side"], ["Shift+J", "", "main"], ["Shift+}", "BracketRight", "next"], ["Shift+{", "BracketLeft", "previous"]]) {
     expect(shortcutFor(press("Meta+" + key, code), macPage), "⌘" + key).toBe(wanted);
-    expect(shortcutFor(press("Ctrl+" + key, code), windowsPage), "Ctrl+" + key).toBe(wanted);
+    expect(shortcutFor(press("Ctrl+" + key, code), windowsPage), "Ctrl+" + key).toBe(key === "." ? undefined : wanted);
   }
   for (const system of [macPage, windowsPage]) {
     expect(shortcutFor(press("Ctrl+Tab"), system)).toBe("next");
@@ -55,12 +55,12 @@ test("the page's Windows look comes with the desktop app only", () => {
   for (const rule of rules) expect(rule).toMatch(/data-desktop="(?:macos|windows)"/);
 });
 
-test("native nebula resolution and a dedicated four-key shortcut on Windows", () => {
+test("native nebula resolution and a dedicated three-key shortcut on Windows", () => {
   for (const dpr of [1, 1.5, 2, 2.5, 3]) expect(windowsPage.nebulaScale(dpr)).toBe(dpr);
   expect(macPage.nebulaScale(2)).toBe(1.5);
-  expect(windowsPage.skyShortcut(press("Ctrl+Alt+Shift+F9"))).toBe(true);
-  expect(macPage.skyShortcut(press("Ctrl+Alt+Shift+F9"))).toBe(false);
-  for (const keys of ["Ctrl+Alt+F9", "Alt+Shift+F9", "Ctrl+Shift+F9", "Ctrl+Alt+Shift+F8"]) {
+  expect(windowsPage.skyShortcut(press("Ctrl+Shift+B"))).toBe(true);
+  expect(macPage.skyShortcut(press("Ctrl+Shift+B"))).toBe(false);
+  for (const keys of ["Ctrl+b", "Shift+B", "Ctrl+Alt+Shift+B", "Ctrl+Alt+Shift+F9"]) {
     expect(windowsPage.skyShortcut(press(keys))).toBe(false);
   }
 });

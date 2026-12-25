@@ -6,6 +6,7 @@ import { join } from "node:path";
 import { createServer, type AddressInfo } from "node:net";
 import { serve } from "@hono/node-server";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import { system } from "../src/system/index.js";
 import { AcpRuntime } from "../src/server/acp.js";
 import { workerFollowUp, workerPreamble } from "../src/server/delegateText.js";
 import { createApp } from "../src/server/index.js";
@@ -271,18 +272,27 @@ test("after a restart, running items are interrupted, their work kept, and the m
   void delegations;
 }, 60_000);
 
-test("permissions: Rymoux's own tools never ask; a third-party MCP tool can be allowed for good, as Rymoux's own choice", async () => {
+test("permissions: Rymoux's own tools never ask; a third-party MCP tool uses the project approval policy", async () => {
   context = await setup();
   const { runner, google, main } = context;
   await runner.start(main, "permissions", google);
   await vi.waitFor(() => expect(runner.snapshot(main.id)?.permissions[0]?.mcp).toEqual({ server: "ext", tool: "search" }), { timeout: 15_000 });
   const card = runner.snapshot(main.id)!.permissions[0];
-  expect(card.options.map(({ optionId, name }) => [optionId, name])).toEqual([["allow", "Allow"], ["deny", "Deny"], ["rymoux-remember", "以后都允许"]]);
+  expect(card.options.map(({ optionId, name }) => [optionId, name])).toEqual([["allow", "Allow"], ["deny", "Deny"], ["rymoux-remember", system.projectCommand ? "允许 24 小时" : "以后都允许"]]);
+  const started = Date.now();
   expect(runner.respond(main.id, card.requestId, "rymoux-remember")).toBe(true);
   await vi.waitFor(() => expect(runner.isRunning(main.id)).toBe(false), { timeout: 15_000 });
   expect(JSON.parse((await store.messages(main.id)).at(-1)!.content)).toEqual(["allow", "allow", "allow"]);
   const folder = await realpath(cwd);
-  expect((await store.settings()).mcpApprovals).toEqual([expect.objectContaining({ project: folder, runtimeId: "google", server: "ext", tool: "search" })]);
+  const approvals = (await store.settings()).mcpApprovals;
+  expect(approvals).toEqual([expect.objectContaining({ project: folder, runtimeId: system.projectCommand ? "*" : "google", server: "ext", tool: "search" })]);
+  if (system.projectCommand) {
+    const expiry = approvals![0].expires!;
+    expect(expiry).toBeGreaterThanOrEqual(started + 86_400_000);
+    expect(expiry).toBeLessThanOrEqual(Date.now() + 86_400_000);
+    const now = vi.spyOn(Date, "now").mockReturnValue(expiry);
+    try { expect((await store.settings()).mcpApprovals).toEqual([]); } finally { now.mockRestore(); }
+  } else expect(approvals![0].expires).toBeUndefined();
 }, 30_000);
 
 test("the delegation tools are attached to main sessions only; side sessions get the history tools", async () => {

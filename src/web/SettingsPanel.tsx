@@ -16,8 +16,8 @@ type Tab = "general" | "replies" | "delegation" | "runtimes" | "advanced";
 const tabs: [Tab, Label][] = [["general", "常规"], ["replies", "回复"], ["delegation", "下派"], ["runtimes", "运行时@@分栏"], ["advanced", "高级"]];
 const stateLabel: Record<RuntimeCheck["state"], Label> = { connected: "已连接", "signed-out": "未登录", missing: "未安装", unknown: "无法确认" };
 
-export function SettingsPanel({ initialTab, contact, runtimes, busy, close, refresh, report }: {
-  initialTab: Tab; contact?: Status["contact"]; runtimes: RuntimeInfo[]; busy: boolean; close: () => void; refresh: () => Promise<void>; report: (error: unknown) => void;
+export function SettingsPanel({ initialTab, desktopVersion, contact, runtimes, busy, close, refresh, report }: {
+  initialTab: Tab; desktopVersion?: string; contact?: Status["contact"]; runtimes: RuntimeInfo[]; busy: boolean; close: () => void; refresh: () => Promise<void>; report: (error: unknown) => void;
 }) {
   const [settings, setSettings] = useState<Values>();
   const [tab, setTab] = useState<(typeof tabs)[number][0]>(initialTab);
@@ -34,7 +34,7 @@ export function SettingsPanel({ initialTab, contact, runtimes, busy, close, refr
   const [checks, setChecks] = useState<RuntimeCheck[]>();
   const [exporting, setExporting] = useState(false);
   const [changingFigures, setChangingFigures] = useState(false);
-  const keychain = desktopHandlers()?.deepseekKey;
+  const keychain = runtimes.some(entry => entry.id === "deepseek") ? desktopHandlers()?.deepseekKey : undefined;
   const companion = desktopHandlers()?.companion;
   const [mya, setMya] = useState<boolean>();
   useEffect(() => {
@@ -82,7 +82,7 @@ export function SettingsPanel({ initialTab, contact, runtimes, busy, close, refr
   }
   if (!settings) return null;
   return <section className="settings-panel tabbed" aria-label={say("设置")}>
-    <header><h2>{say("设置")}</h2><button type="button" className="icon-button" aria-label={say("关闭")} onClick={close}><Icon name="close" /></button></header>
+    <header><h2>{say("设置")}{desktopVersion && <small className="desktop-version">{desktopVersion}</small>}</h2><button type="button" className="icon-button" aria-label={say("关闭")} onClick={close}><Icon name="close" /></button></header>
     <div className="segmented settings-tabs" role="tablist" aria-label={say("设置分栏")}>
       {tabs.map(([id, label]) => <button key={id} type="button" role="tab" aria-selected={tab === id} aria-checked={tab === id} onClick={() => setTab(id)}>{say(label)}</button>)}
     </div>

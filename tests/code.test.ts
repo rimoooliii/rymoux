@@ -217,8 +217,9 @@ const [does, ...files] = process.argv.slice(2); if (does !== "--trash-files") pr
 
 test("without a working folder, Rymoux's records of the conversation stay out of reach", async () => {
   const { store, call } = await setup();
-  const { id } = await store.create({}, "claude");
-  await writeFile(join(store.sessionDir(id), "a.py"), "1");
+  const session = await store.create({}, "claude");
+  const { id } = session;
+  await writeFile(join(store.workspace(session), "a.py"), "1");
   expect((await call(id + "/tree")).body.map(({ name }: { name: string }) => name)).toEqual(["a.py"]);
   expect((await call(id + "/code?path=meta.json")).status).toBe(400);
   expect((await call(id + "/trash", "POST", { path: "meta.json" })).status).toBe(400);

@@ -80,7 +80,7 @@ test("migration checks all source and destination versions before copying, prese
 test("project memory rejects unknown roots, traversal, file links and linked parents in both directions", async () => {
   const outside = join(root, "outside");
   await mkdir(outside);
-  await symlink(outside, join(target, "memory"));
+  await symlink(outside, join(target, "memory"), "junction");
   await mkdir(join(source, "memory"));
   await symlink(join(source, "AGENTS.md"), join(source, "memory/link.md"));
   expect((await view()).issues.join()).toContain("符号链接");

@@ -16,7 +16,7 @@ export function shortcutFor({ key, code, metaKey, ctrlKey, shiftKey, altKey }: K
   if (!shiftKey && (metaKey || ctrlKey) && letter === "k") return "search";
   if (!main) return;
   if (shiftKey) return code === "BracketRight" ? "next" : code === "BracketLeft" ? "previous" : letter === "d" ? "changes" : letter === "a" ? "side" : letter === "j" ? "main" : undefined;
-  return letter === "j" ? "code" : letter === "b" ? "sidebar" : key === "." ? "side" : key === ";" ? "sideChat" : undefined;
+  return letter === "j" ? "code" : letter === "b" ? "sidebar" : key === "." && !system.command ? "side" : key === ";" ? "sideChat" : undefined;
 }
 
 /** The session before or after the selected one, in the sidebar's order: pinned, by project, then the rest. */

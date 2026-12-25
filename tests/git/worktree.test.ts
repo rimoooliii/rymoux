@@ -112,7 +112,7 @@ test("refuses bad bases, branch collisions, occupied paths and nested destinatio
   await expect(createWorktree(cwd, { path, existingBranch: "unknown" })).rejects.toThrow();
   await expect(createWorktree(cwd, { ...source, path: "relative" })).rejects.toThrow();
   const alias = join(root, "alias");
-  await symlink(cwd, alias);
+  await symlink(cwd, alias, "junction");
   await expect(createWorktree(cwd, { ...source, path: join(alias, "nested") })).rejects.toThrow("之外");
   await mkdir(path);
   await expect(createWorktree(cwd, source)).rejects.toThrow("已存在");

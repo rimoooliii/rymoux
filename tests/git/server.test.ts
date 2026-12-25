@@ -1,3 +1,4 @@
+import { system } from "../../src/system/index.js";
 import { createHash } from "node:crypto";
 import { mkdir, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { join } from "node:path";
@@ -96,7 +97,9 @@ test("creates at HEAD, compares against the base, protects dirty and ignored fil
     expect(reply.status).toBe("complete");
     expect(reply.changes?.before).toBeTruthy();
     expect(reply.changes?.before).toBe(reply.changes?.after);
-    expect(await readFile(join(cwd, ".rymoux", "conversations", id + ".md"), "utf8")).toContain("normal");
+    const transcript = join(cwd, ".rymoux", "conversations", id + ".md");
+    if (system.sessionFolders) await expect(stat(transcript)).rejects.toMatchObject({ code: "ENOENT" });
+    else expect(await readFile(transcript, "utf8")).toContain("normal");
   }
   await expect(stat(join(path, ".rymoux"))).rejects.toMatchObject({ code: "ENOENT" });
   const result = await call("/worktree/remove", {});

@@ -1,6 +1,7 @@
 // Unsent drafts, kept in the page's IndexedDB so that they survive switching conversations, a remount of the window and
 // a restart of the app. One record per draft key: a session id, "new" for the new-conversation pane, or
-// "side:<parent>:<tab>" for a side tab that has not been sent yet (dropped at the next start, with its tab).
+// "side:<parent>:<tab>" for a side tab that has not been sent yet (dropped when the tab is no longer restored).
+import { pageSystem } from "../system/page.js";
 import type { CodeRef } from "./codeLink.js";
 export interface StoredQuote { text: string; sourceId?: string; formulaSource?: string; code?: CodeRef }
 export interface Draft { text: string; files: File[]; quotes: StoredQuote[] }
@@ -28,10 +29,19 @@ function queue<T>(work: (store: IDBObjectStore) => Promise<T>, mode: IDBTransact
   return next.catch(() => undefined);
 }
 
+// A reload can abort an IndexedDB transaction. Leave only a marker (never text) until the clear commits.
+const clearedKey = (key: string) => "rymoux.cleared." + key;
+export function markDraftCleared(key?: string) {
+  if (pageSystem.command && key) localStorage.setItem(clearedKey(key), crypto.randomUUID());
+}
 export function loadDraft(key: string) {
   return queue((store) => new Promise<Draft | undefined>((resolve) => {
     const request = store.get(key);
-    request.onsuccess = () => resolve(request.result as Draft | undefined);
+    request.onsuccess = () => {
+      const value = request.result as Draft | undefined;
+      if (value && pageSystem.command && localStorage.getItem(clearedKey(key))) value.text = "";
+      resolve(value);
+    };
     request.onerror = () => resolve(undefined);
   }), "readonly");
 }
@@ -51,11 +61,15 @@ export function loadDrafts() {
 }
 /** Merges `part` into the draft of `key`; an empty draft is removed. Writes keep their order. */
 export function saveDraft(key: string, part: Partial<Draft>) {
+  const cleared = pageSystem.command && part.text !== undefined && localStorage.getItem(clearedKey(key));
   return queue((store) => new Promise<void>((resolve) => {
     const request = store.get(key);
     request.onsuccess = () => {
       const next: Draft = { text: "", files: [], quotes: [], ...(request.result as Draft | undefined), ...part };
       const write = !next.text && !next.files.length && !next.quotes.length ? store.delete(key) : store.put(next, key);
+      if (cleared) store.transaction.oncomplete = () => {
+        if (localStorage.getItem(clearedKey(key)) === cleared) localStorage.removeItem(clearedKey(key));
+      };
       write.onsuccess = () => resolve();
       write.onerror = () => resolve();
     };

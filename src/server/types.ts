@@ -21,6 +21,10 @@ export type RuntimeBinding = Binding & { lastSyncedSeq: number; parentSyncedSeq?
 export type SessionKind = "main" | "side";
 export interface SessionMeta {
   id: string; title: string; cwd?: string; roleId: string; runtimeId: string;
+  /** Project-relative directory, shared by the main conversation and its side tabs. */
+  fileArea?: string;
+  /** User-written. An empty string revokes an earlier request in a resumed session. */
+  requirements?: string;
   updatedAt?: string; titleLocked?: boolean;
   /** The agent named the conversation again once it was under way (from the third turn on, once). */
   retitled?: boolean;
@@ -52,12 +56,12 @@ export interface Attachment {
 export interface UserEdit { path: string; patch: string; undo?: boolean }
 export type TurnStatus = "complete" | "cancelled" | "failed" | "interrupted";
 /** `command`: what a shell call ran, for the run button to suggest. */
-export interface ToolActivity { id: string; title: string; status: string; command?: string }
+export interface ToolActivity { id: string; title: string; status: string; command?: string; exitCode?: number; beforeEdit?: boolean }
 export interface Message {
   id: string; role: "user" | "assistant"; content: string; createdAt: string;
   seq?: number;
   attachments?: Attachment[]; runtimeId?: string; roleName?: string; model?: string;
-  status?: TurnStatus; error?: string; sentContext?: string; tools?: ToolActivity[]; superseded?: boolean;
+  turnStartedAt?: number; status?: TurnStatus; error?: string; sentContext?: string; tools?: ToolActivity[]; superseded?: boolean;
   figures?: string[];
   /** Documents and code the turn created or changed in the working folder. */
   files?: string[];
@@ -95,7 +99,7 @@ export interface DelegationSettings {
   autoContinue: boolean; autoContinueRounds: number;
 }
 /** A third-party MCP tool the user allowed for good: answered "allow once" automatically. */
-export interface McpApproval { project: string; runtimeId: string; server: string; tool: string; at: string }
+export interface McpApproval { expires?: number; project: string; runtimeId: string; server: string; tool: string; at: string }
 export interface TurnUsage { input: number; cached: number; output: number; cacheWrite?: number }
 
 export interface Settings {
@@ -117,6 +121,7 @@ export interface Settings {
 }
 export interface Permission {
   requestId: string; title: string; input?: unknown;
+  projectGrant?: { directory: string; action: string; day: boolean };
   /** ACP tool kind (edit, execute, ...), files it touches and the shell command, when the agent reports them. */
   kind?: string; paths?: string[]; command?: string;
   /** An MCP tool call: which server and tool, so the user can allow it for good. */
@@ -128,7 +133,7 @@ export type RunEvent =
   | { type: "text"; text: string }
   | { type: "thought"; text: string }
   | { type: "phase" }
-  | { type: "tool"; id: string; title?: string; status?: string; paths?: string[]; kind?: string; partial?: boolean; command?: string }
+  | { type: "tool"; id: string; title?: string; status?: string; paths?: string[]; kind?: string; partial?: boolean; command?: string; exitCode?: number }
   | { type: "permission"; permission: Permission }
   | { type: "permission_resolved"; requestId: string }
   | { type: "config"; options: ConfigOption[] }
@@ -141,7 +146,7 @@ export type RunEvent =
   /** An agent saved a spec: pages read the library again. */
   | { type: "specs" }
   | { type: "error" | "warning"; message: string }
-  | { type: "turn_started" | "turn_ended" }
+  | { type: "turn_started" | "turn_ended"; ended?: { startedAt: number; status: TurnStatus } }
   /** A delegated item of this main session changed (not part of any turn). */
   | { type: "delegation"; item: string; status: string };
 

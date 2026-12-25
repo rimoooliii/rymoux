@@ -14,7 +14,7 @@ import { toPosix } from "./workspace.js";
 const git = promisify(execFile);
 const transcriptRoot = (meta: SessionMeta) => meta.worktree && !meta.worktree.removed ? meta.worktree.repoRoot : meta.cwd;
 export function transcriptPath(meta: SessionMeta) {
-  if (!meta.cwd) return;
+  if (!meta.cwd || system.sessionFolders) return;
   const path = `.rymoux/conversations/${meta.id}.md`;
   const root = transcriptRoot(meta);
   return root && root !== meta.cwd ? join(root, path) : path;
@@ -48,7 +48,7 @@ const isFigure = (path: string) => /\.(?:svg|png|jpe?g|webp)$/i.test(path);
 const unavailable = (error: unknown) => error instanceof FileError ||
   ["ENOENT", "ENOTDIR", "EACCES", "EPERM"].includes((error as NodeJS.ErrnoException).code ?? "");
 
-export async function figureSnapshot(root: string) {
+export async function figureSnapshot(root: string, area?: string) {
   const snapshot = new Map<string, number>();
   async function walk(folder: string) {
     try {
@@ -62,7 +62,12 @@ export async function figureSnapshot(root: string) {
       }
     } catch (error) { if (!unavailable(error)) throw error; }
   }
-  await walk(join(root, "figures"));
+  const folder = join(root, area ?? "", "figures");
+  if (area) {
+    const real = await realpath(folder).catch(error => { if (!unavailable(error)) throw error; });
+    if (!real || system.key(real) !== system.key(folder)) return snapshot;
+  }
+  await walk(folder);
   return snapshot;
 }
 
@@ -79,7 +84,7 @@ const textDocuments = /\.(?:md|txt|tex|bib|csv|tsv|html?|ipynb|qmd|dat|npy|npz|h
 const isCode = (path: string) => codeFile.test(path) && !builtCode.test(path);
 // Scratch folders (render checks, intermediate builds) hold no deliveries.
 const skippedFolders = new Set(["node_modules", "__pycache__", "venv", "target", "_freeze", "tmp", "temp", "cache"]);
-export async function fileSnapshot(root: string, limit = 30_000) {
+export async function fileSnapshot(root: string, limit = 30_000, area?: string) {
   const snapshot = new Map<string, number>();
   let seen = 0;
   async function walk(folder: string, depth: number) {
@@ -90,6 +95,14 @@ export async function fileSnapshot(root: string, limit = 30_000) {
       if (++seen > limit) return;
       if (entry.name.startsWith(".") || skippedFolders.has(entry.name)) continue;
       const file = join(folder, entry.name);
+      if (area && depth === 0 && entry.name === "rymoux-files") {
+        if (entry.isDirectory()) {
+          const output = join(root, area, "output");
+          const real = await realpath(output).catch(error => { if (!unavailable(error)) throw error; });
+          if (real && system.key(real) === system.key(output)) await walk(output, depth + 1);
+        }
+        continue;
+      }
       if (entry.isDirectory()) await walk(file, depth + 1);
       else if (entry.isFile() && (binaryDocuments.test(entry.name) || textDocuments.test(entry.name) || isCode(toPosix(relative(root, file))))) {
         const info = await stat(file).catch(() => undefined);
@@ -100,10 +113,10 @@ export async function fileSnapshot(root: string, limit = 30_000) {
   await walk(root, 0);
   return snapshot;
 }
-export async function turnFiles(root: string, before: Map<string, number>, exclude: Iterable<string>, text: string) {
-  const after = await fileSnapshot(root);
+export async function turnFiles(root: string, before: Map<string, number>, exclude: Iterable<string>, text: string, area?: string) {
+  const after = await fileSnapshot(root, undefined, area);
   const skip = new Set([...exclude, ...referencedPaths(root, text)]);
-  const files = [...after].filter(([path, mtime]) => !skip.has(path) && !path.startsWith("figures/") && (before.has(path)
+  const files = [...after].filter(([path, mtime]) => !skip.has(path) && !path.startsWith(area ? area + "/figures/" : "figures/") && (before.has(path)
     ? before.get(path) !== mtime && (binaryDocuments.test(path) || isCode(path)) : true));
   // Documents, then text, then code, each newest first; a render that rewrote a whole site shows its first few.
   const rank = (path: string) => binaryDocuments.test(path) ? 0 : textDocuments.test(path) ? 1 : 2;
@@ -125,9 +138,9 @@ export async function writtenElsewhere(root: string, written: Iterable<string>, 
   return found.slice(0, 8);
 }
 
-export async function turnFigures(root: string, before: Map<string, number>, toolPaths: Iterable<string>, startedAt: number, text: string) {
+export async function turnFigures(root: string, before: Map<string, number>, toolPaths: Iterable<string>, startedAt: number, text: string, area?: string) {
   const changed = new Map<string, number>();
-  const after = await figureSnapshot(root);
+  const after = await figureSnapshot(root, area);
   for (const [path, mtime] of after) if (mtime !== before.get(path)) changed.set(path, mtime);
   for (const raw of toolPaths) {
     const path = workspacePath(root, raw);
@@ -180,6 +193,7 @@ export async function removeTranscript(meta: SessionMeta) {
 }
 
 export async function writeTranscript(meta: SessionMeta, messages: Message[], names: Record<string, string>, modelNames: Record<string, Record<string, string>>, mode: boolean | "existing" = false) {
+  if (system.sessionFolders && mode !== "existing") return;
   const cwd = transcriptRoot(meta);
   if (!cwd) return;
   if (mode === "existing") {

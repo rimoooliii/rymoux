@@ -1,4 +1,5 @@
-import { mkdtemp, readFile, realpath, rm } from "node:fs/promises";
+import { system } from "../src/system/index.js";
+import { mkdir, writeFile, mkdtemp, readFile, realpath, rm } from "node:fs/promises";
 import { randomUUID } from "node:crypto";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -54,6 +55,11 @@ test("deletion removes a single message, prior agent context, pins, search hits 
     await call("/" + main.id, "PATCH", { pin: first.id });
     await store.append(main.id, record("user", "后续问题"));
     await store.append(main.id, record("assistant", "后续结论", { sentContext: unique }));
+    // A legacy transcript may still exist. Deleted text must also leave that copy.
+    if (system.sessionFolders) {
+      await mkdir(join(root,".rymoux","conversations"),{recursive:true});
+      await writeFile(join(root,".rymoux","conversations",main.id+".md"), unique);
+    }
     const route = "/" + main.id + "/messages/" + first.id;
     expect((await call(route, "DELETE")).status).toBe(200);
     expect((await call(route, "DELETE")).status).toBe(404);

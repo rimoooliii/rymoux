@@ -23,6 +23,11 @@ const server = agent()
   .onRequest("turn/start", cast<TurnStartParams>, async ({ params, client }) => {
     const { threadId } = params;
     const turnId = "turn-fixture";
+    await client.notify("item/completed", { threadId, turnId, item: { type: "commandExecution", id: "check", command: "npm test", commandActions: [], status: "failed", exitCode: 2 } });
+    const item = { type: "agentMessage", id: "note", phase: "commentary", text: "" };
+    await client.notify("item/started", { threadId, turnId, item });
+    await client.notify("item/agentMessage/delta", { threadId, turnId, itemId: item.id, delta: "progress" });
+    await client.notify("item/completed", { threadId, turnId, item: { ...item, text: "progress" } });
     await client.notify("item/agentMessage/delta", { threadId, turnId, itemId: "message", delta: "fixture reply" });
     // Two model calls in one turn, on a thread that already had usage from earlier turns.
     const usage = (input: number, cached: number, output: number) => ({ totalTokens: input + output, inputTokens: input, cachedInputTokens: cached, cacheWriteInputTokens: 0, outputTokens: output, reasoningOutputTokens: 0 });

@@ -2,7 +2,6 @@ import { mkdir, readFile, stat, symlink, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { expect, onTestFinished, test, vi } from "vitest";
 import { AcpRuntime } from "../src/server/acp.js";
-import { writeTranscript } from "../src/server/conversation.js";
 import { createApp } from "../src/server/index.js";
 import { record, Store } from "../src/server/store.js";
 import { repository } from "./git/fixture.js";
@@ -18,6 +17,9 @@ async function family() {
       args: ["--import", import.meta.resolve("tsx"), own("tests/fake-agent.ts")] }, emit) });
   onTestFinished(() => runner.close());
   const main = await store.create({ cwd }, "google");
+  // This family predates per-session folders. All referenced files retain their legacy locations.
+  delete main.fileArea;
+  await store.save(main);
   const side = await store.create({ cwd, parentId: main.id }, "google");
   const headers = { host: "127.0.0.1:4317", cookie: "rymoux=fixture", "content-type": "application/json" };
   const request = (id: string, method: string, body?: object) => app.request("/api/sessions/" + id, { method, headers, body: body && JSON.stringify(body) });
@@ -63,7 +65,7 @@ test("rejects a destination symlink before copying outside the new project", asy
   const { request, main, store, cwd, target, root, write } = await family();
   await mkdir(join(cwd, "plots"));
   await write("plots/x.svg", "plot");
-  await symlink(root, join(target, "plots"));
+  await symlink(root, join(target, "plots"), "junction");
   await store.append(main.id, record("assistant", "![x](plots/x.svg)"));
   expect((await request(main.id, "PATCH", { cwd: target })).status).toBe(409);
   await expect(stat(join(root, "x.svg"))).rejects.toMatchObject({ code: "ENOENT" });
@@ -74,7 +76,8 @@ test("refuses an active child, then cancels the main and removes exactly its fam
   const { store, main, side, request, runner, cwd, target } = await family();
   const other = await store.create({ cwd }, "google");
   const path = (id: string) => join(cwd, ".rymoux", "conversations", id + ".md");
-  for (const item of [main, side, other]) await writeTranscript(item, [], {}, {});
+  await mkdir(join(cwd, ".rymoux", "conversations"), { recursive: true });
+  for (const item of [main, side, other]) await writeFile(path(item.id), "legacy transcript");
   const start = async (id: string) => {
     expect((await request(id + "/turns", "POST", { text: "cancel" })).status).toBe(202);
     await vi.waitFor(() => expect(runner.snapshot(id)?.text).toContain("native-"));

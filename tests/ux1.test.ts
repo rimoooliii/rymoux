@@ -91,7 +91,7 @@ test("DeepSeek names a new chat from system instructions, caps the title and ski
     },
   }) });
   try {
-    const config = (await store.settings()).runtimes.find(r => r.id === "deepseek")!;
+    const config = { id: "deepseek", kind: "openai-chat" as const, label: "DeepSeek" };
     const a = await store.create({}, config.id);
     const b = await store.create({ title: "我的标题" }, config.id);
     for (const session of [a, b]) {

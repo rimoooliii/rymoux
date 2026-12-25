@@ -1,4 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { pageSystem } from "../system/page.js";
 import { Icon } from "./Icon.js";
 import { ImageAttachment } from "./Figure.js";
 import { say } from "../i18n/index.js";
@@ -14,10 +15,10 @@ function Preview({ file }: { file: File }) {
   return url ? <ImageAttachment src={url} name={file.name} /> : <Icon name="paperclip" inline />;
 }
 
-export function Composer({ sessionId, quoted, draft, files, update, attach, removeFile, submit, stop, running, disabled, children, notice, context,
+export function Composer({ sessionId, quoted, draft, files, update, attach, removeFile, submit, stop, running, queued, disabled, children, notice, context,
   leftControls, focusToken, placeholder = say("回复…") }: {
   sessionId?: string; quoted?: boolean; draft: string; files: File[]; update: (value: string) => void; attach: (files: File[]) => void;
-  removeFile: (index: number) => void; submit: () => void; stop: () => void; running: boolean;
+  removeFile: (index: number) => void; submit: () => void; stop: () => void; running: boolean; queued?: boolean;
   disabled: boolean; children: ReactNode; notice?: ReactNode; context?: ReactNode;
   leftControls?: ReactNode; focusToken?: number; placeholder?: string;
 }) {
@@ -42,14 +43,16 @@ export function Composer({ sessionId, quoted, draft, files, update, attach, remo
     box.style.height = "auto";
     const minimum = box.offsetHeight;
     const height = box.scrollHeight;
-    const maximum = Math.min(height, Math.round(window.innerHeight * 0.4));
+    const automatic = Math.min(height, Math.round(window.innerHeight * 0.4));
+    const maximum = pageSystem.composerFraction > .4 ? window.innerHeight * pageSystem.composerFraction : automatic;
     heightLimit.current = limit === undefined ? undefined : Math.max(minimum, Math.min(maximum, limit));
-    box.style.height = (heightLimit.current ?? maximum) + "px";
+    box.parentElement!.toggleAttribute("data-manual", limit !== undefined);
+    box.style.height = (heightLimit.current ?? automatic) + "px";
     box.scrollTop = scroll;
-    setAdjustable(height > minimum + 1);
+    setAdjustable(height > minimum + 1 || pageSystem.composerFraction > .4);
   }
   useLayoutEffect(() => {
-    if (!draft) heightLimit.current = undefined;
+    if (!draft && !drag.current) heightLimit.current = undefined;
     resize();
   }, [draft]);
   useLayoutEffect(() => {
@@ -63,13 +66,14 @@ export function Composer({ sessionId, quoted, draft, files, update, attach, remo
     window.addEventListener("resize", adjust);
     return () => { observer.disconnect(); window.removeEventListener("resize", adjust); };
   }, []);
+  useLayoutEffect(() => { if (pageSystem.composerFraction > .4) resetHeight(); }, [sessionId]);
   function resetHeight() {
     heightLimit.current = undefined;
     resize();
   }
   return <footer className="composer-area" data-session-id={sessionId}>
-    {notice}
-    <form className={"composer" + (running ? " busy" : "")} onSubmit={(event) => { event.preventDefault(); if (!running && !disabled) submit(); }}
+    {pageSystem.composerFraction > .4 ? <div className="composer-notices">{notice}</div> : notice}
+    <form className={"composer" + (running ? " busy" : "")} onSubmit={(event) => { event.preventDefault(); if ((!running || pageSystem.command) && !queued && !disabled) submit(); }}
       onDragOver={(event) => { if (event.dataTransfer.types.includes("Files")) event.preventDefault(); }}
       onDrop={(event) => { if (event.dataTransfer.files.length) { event.preventDefault(); attach(Array.from(event.dataTransfer.files)); } }}>
       {adjustable && <div className="composer-resize" role="separator" aria-label={say("调整输入框高度")} tabIndex={0}
@@ -93,7 +97,7 @@ export function Composer({ sessionId, quoted, draft, files, update, attach, remo
       {!!files.length && <div className="attachments">{files.map((file, index) => <div className="file" key={file.name + index}>
         <Preview file={file} /><span>{file.name}</span><button type="button" aria-label={say("移除 {name}", { name: file.name })} onClick={() => removeFile(index)}><Icon name="close" size={13} /></button>
       </div>)}</div>}
-      <textarea ref={input} rows={1} aria-label={say("消息")} placeholder={running ? say("正在回复…") : placeholder} value={draft}
+      <textarea ref={input} rows={1} aria-label={say("消息")} placeholder={running ? pageSystem.command ? say("继续输入，按 Enter 排队…") : say("正在回复…") : placeholder} value={draft}
         onChange={(event) => update(event.target.value)}
         onCompositionStart={() => { composing.current = true; }}
         onCompositionEnd={(event) => { composing.current = false; compositionEnd.current = event.timeStamp; }}
@@ -106,7 +110,7 @@ export function Composer({ sessionId, quoted, draft, files, update, attach, remo
           event.preventDefault();
           // WebKit can dispatch compositionend just before the confirming Enter, in the same keystroke.
           if (event.repeat || event.timeStamp - compositionEnd.current < 50) return;
-          if (!running && !disabled) submit();
+          if ((!running || pageSystem.command) && !queued && !disabled) submit();
         }} />
       <div className="composer-bar">
         <input ref={chooser} type="file" hidden multiple onChange={(event) => {
@@ -118,8 +122,9 @@ export function Composer({ sessionId, quoted, draft, files, update, attach, remo
         </div>
         <div className="composer-actions">
           {children}
+          {pageSystem.command && running && !queued && (draft.trim() || files.length || quoted) && <button type="submit" className="queue-next" disabled={disabled}>{say("排队")}</button>}
           {running ? <button type="button" className="send stop" aria-label={say("停止")} title={say("停止")} onClick={stop}><Icon name="stop" size={14} /></button>
-            : <button type="submit" className="send" aria-label={say("发送")} title={say("发送（Enter，Shift + Enter 换行）")} disabled={(!draft.trim() && !files.length && !quoted) || disabled}><Icon name="arrowUp" size={17} /></button>}
+            : <button type="submit" className="send" aria-label={say("发送")} title={say("发送（Enter，Shift + Enter 换行）")} disabled={queued || (!draft.trim() && !files.length && !quoted) || disabled}><Icon name="arrowUp" size={17} /></button>}
         </div>
       </div>
     </form>

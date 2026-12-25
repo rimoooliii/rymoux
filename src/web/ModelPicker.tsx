@@ -1,3 +1,4 @@
+import { agent } from "../server/agents/index.js";
 import type { ConfigOption, Role, SessionKind } from "../server/types.js";
 import { effectiveMode, modeChoices, modeOption } from "../server/modes.js";
 import type { RuntimeInfo } from "./api.js";
@@ -7,7 +8,7 @@ import { builtIn, inLanguage, say } from "../i18n/index.js";
 
 export type ModelChoices = Record<string, string | boolean>;
 export const modelOption = (runtime?: RuntimeInfo) => runtime?.options.find(({ category }) => category === "model" || category === "model_config");
-export const runtimeColor = (id?: string) => ({ claude: "#d97757", codex: "#6b6a66", google: "#4c8df6", deepseek: "#6a5cf0", dsh: "#6a5cf0" } as Record<string, string>)[id ?? ""] ?? "#a19e96";
+export const runtimeColor = (id?: string) => agent(id)?.color ?? (id === "deepseek" ? "#6a5cf0" : "#a19e96");
 
 export function modelName(runtimes: RuntimeInfo[], runtimeId?: string, model?: string) {
   const runtime = runtimes.find(({ id }) => id === runtimeId);

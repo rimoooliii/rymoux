@@ -2,6 +2,12 @@
 // the page puts it into English where it is shown. {gaps} are recognised by the text around them.
 export const fromServer: Record<string, string | readonly [one: string, other: string]> = {
   // 会话与请求
+  "当前要求仅限主会话，最多 2000 个字符": "Requirements are limited to 2,000 characters in the main conversation.",
+  "允许 24 小时": "Allow for 24 hours",
+  "会话文件夹无效或包含链接，已取消操作": "Invalid conversation folder or link. Operation cancelled.",
+  "目标项目已有同名会话文件夹，未覆盖": "A conversation folder with that name already exists in the destination. Nothing was overwritten.",
+  "文件核对失败，已取消移动": "The files did not match. Move cancelled.",
+  "请在主会话中移动文件夹": "Move the folder from the main conversation",
   "请输入工作目录的绝对路径": "Enter the full path of the working folder",
   "工作目录不存在": "The working folder does not exist",
   "未授权": "Not authorised",
@@ -124,6 +130,7 @@ export const fromServer: Record<string, string | readonly [one: string, other: s
   "已拒绝：{title}。文件被 {holder} 锁定": "Refused: {title}. The file is held by {holder}",
   "已按记住的选择允许：{server} · {tool}": "Allowed, as you chose before: {server} · {tool}",
   "已自动允许作图：{what}": "Figure work allowed automatically: {what}",
+  "已按记住的选择允许：{command}": "Allowed by project permissions: {command}",
   "以后都允许": "Always allow",
   "未能记录轮次开始时的文件：{error}": "The files at the start of the turn could not be recorded: {error}",
   "未能记录轮次结束时的文件：{error}": "The files at the end of the turn could not be recorded: {error}",

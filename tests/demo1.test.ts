@@ -1,7 +1,7 @@
 // DEMO1: a variant's data folder, link scheme and first run; runtimes that are not installed; the exported diagnostics.
 import { execFile } from "node:child_process";
 import { mkdir, mkdtemp, readFile, writeFile } from "node:fs/promises";
-import { homedir, tmpdir, userInfo } from "node:os";
+import { homedir, hostname, tmpdir, userInfo } from "node:os";
 import { join } from "node:path";
 import { promisify } from "node:util";
 import { afterEach, beforeEach, expect, test } from "vitest";
@@ -35,7 +35,7 @@ test("work for a tier whose runtime is not installed is refused at once and noth
   await expect(delegations.delegate(main.id, { tasks: [{ goal: "读一遍", tier: "主力" }] })).rejects.toThrow("「主力」档的运行时 Claude Code 未安装");
   expect((await delegations.list({ parent: main.id })).groups).toEqual([]);
   const status = await (await get("/api/status")).json() as { runtimes: { id: string; installed: boolean }[] };
-  expect(status.runtimes.map(({ id, installed }) => [id, installed])).toEqual([["claude", false], ["codex", false], ["google", false], ["dsh", false], ["deepseek", true]]);
+  expect(status.runtimes.map(({ id, installed }) => [id, installed])).toEqual([["claude", false], ["codex", false], ["google", false], ["dsh", false], ...(onWindows ? [] : [["deepseek", true]])]);
 });
 
 test("a new data folder opens the runtime check once, with install and sign-in commands", async () => {
@@ -44,8 +44,8 @@ test("a new data folder opens the runtime check once, with install and sign-in c
   const checks = await (await get("/api/runtime-check")).json() as { id: string; state: string; commands?: string[] }[];
   const codex = checks.find(({ id }) => id === "codex")!;
   expect(codex.state).toBe("missing");
-  expect(codex.commands).toEqual(onWindows ? ["irm https://chatgpt.com/codex/install.ps1 | iex", "codex login"] : ["curl -fsSL https://chatgpt.com/codex/install.sh | sh", expect.stringMatching(/\/codex login$/)]);
-  expect(checks.find(({ id }) => id === "claude")!.commands!.at(-1)).toMatch(onWindows ? /^claude auth login$/ : /\/claude auth login$/);
+  expect(codex.commands).toEqual(onWindows ? ["irm https://chatgpt.com/codex/install.ps1 | iex", expect.stringMatching(/^(?:codex|& '[^']*\\codex\.exe') login$/i)] : ["curl -fsSL https://chatgpt.com/codex/install.sh | sh", expect.stringMatching(/\/codex login$/)]);
+  expect(checks.find(({ id }) => id === "claude")!.commands!.at(-1)).toMatch(onWindows ? /^(?:claude|[A-Za-z]:\\[^\s']+\\claude\.exe|& '[^']*\\claude\.exe') auth login$/i : /\/claude auth login$/);
   expect((await (await get("/api/status")).json() as { firstRun?: boolean }).firstRun).toBeUndefined();
 });
 
@@ -73,6 +73,8 @@ test("the privacy scan stops at the user's name, home folder and key-shaped stri
     return promisify(execFile)(process.execPath, [repository("scripts/scan-private.mjs"), folder],
       { cwd: repository("") }).then(() => "", (error: { stderr: string }) => error.stderr);
   };
+  expect(await scan("host.txt", "COMPUTERNAME=" + hostname())).toContain("发现主机名");
+  expect(await scan("wide-host.bin", Buffer.from("\\\\" + hostname() + "\\docs", "utf16le"))).toContain("发现主机名");
   const user = userInfo().username, body = "aB3dE5fG7hJ9kL1mN2pQ4";
   expect(await scan("a.txt", "made by " + user)).toContain("发现用户名");
   expect(await scan(user + "-notes.txt", "x")).toContain("发现用户名");

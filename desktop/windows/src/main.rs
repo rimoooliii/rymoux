@@ -18,7 +18,7 @@ use tauri::{
     webview::{NewWindowResponse, PageLoadEvent},
     AppHandle, Manager, RunEvent, Url, WebviewUrl, WebviewWindow, WebviewWindowBuilder, WindowEvent,
 };
-use tauri_plugin_dialog::{DialogExt, MessageDialogKind};
+use tauri_plugin_dialog::DialogExt;
 use words::say;
 
 /// What tells this Rymoux from another on the same computer. Set from outside only for tests and for trying the shell.
@@ -28,7 +28,6 @@ pub struct State {
     pub settings: settings::Settings,
     pub activity: mya::Activity,
     server: OnceLock<Server>,
-    key_unlocked: Mutex<bool>,
     /// A rymoux:// link that came before the page.
     pending: Mutex<Option<[String; 2]>>,
     page_ready: Mutex<bool>,
@@ -55,14 +54,14 @@ fn main() {
     };
     let settings = settings::Settings::read(variant.data.join("shell.json"));
     words::set(&settings.get().language);
-    let state = State { variant, settings, activity: Default::default(), server: OnceLock::new(), key_unlocked: Mutex::new(false), pending: Mutex::new(None), page_ready: Mutex::new(false), quitting: Mutex::new(false) };
+    let state = State { variant, settings, activity: Default::default(), server: OnceLock::new(), pending: Mutex::new(None), page_ready: Mutex::new(false), quitting: Mutex::new(false) };
 
     tauri::Builder::default()
         .plugin(tauri_plugin_single_instance::init(|app, arguments, _| { show(app); follow(app, &arguments); }))
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_window_state::Builder::default().with_denylist(&[mya::LABEL]).build())
         .manage(state)
-        .invoke_handler(tauri::generate_handler![choose_workspace, deepseek_key, companion, language, window_button, drag_header, zoom, shortcuts, mya::mya_move, mya::mya_moved, mya::mya_scale, mya::mya_menu])
+        .invoke_handler(tauri::generate_handler![choose_workspace, companion, language, window_button, drag_header, zoom, shortcuts, mya::mya_move, mya::mya_moved, mya::mya_scale, mya::mya_menu])
         .on_menu_event(|app, event| menu_event(app, event.id().as_ref()))
         .setup(move |app| {
             let app = app.handle();
@@ -174,10 +173,6 @@ fn received(app: &AppHandle, line: &str) {
     let state = app.state::<State>();
     if let Some(activity) = line.strip_prefix("companion ") { return mya::receive(app, activity); }
     if let Some(text) = line.strip_prefix("notice ") { if let Ok(notice) = serde_json::from_str::<Notice>(text) { notify(app, notice) } return; }
-    if line == "deepseek-key-updated" {
-        if let Some(server) = state.server.get() { if let Some(taken) = server.key_taken.lock().unwrap().take() { let _ = taken.send(()); } }
-        return;
-    }
     if *state.page_ready.lock().unwrap() { return; }
     let prefix = format!("rymoux {}?token=", state.origin());
     let address = line.strip_prefix(&prefix).filter(|token| token.len() == 64 && token.bytes().all(|byte| byte.is_ascii_hexdigit()))
@@ -270,26 +265,6 @@ async fn choose_workspace(app: AppHandle, window: WebviewWindow, current: String
     dialog.blocking_pick_folder().and_then(|folder| folder.into_path().ok()).map(|folder| folder.to_string_lossy().into_owned())
 }
 
-/// The DeepSeek key: whether there is one, handing it to the service, saving or removing it. The page never gets it back.
-#[tauri::command]
-async fn deepseek_key(app: AppHandle, action: String, key: Option<String>) -> Result<bool, String> {
-    let state = app.state::<State>();
-    let service = format!("{}.deepseek", app.config().identifier);
-    if action == "status" { return platform::has_key(&service); }
-    let server = state.server.get().ok_or("本地服务无法接收密钥更新。")?;
-    if action == "unlock" {
-        if *state.key_unlocked.lock().unwrap() { return Ok(true); }
-        let key = platform::load_key(&service).map_err(|_| "无法读取钥匙串。请授权后重试 DeepSeek。")?;
-        if !server.send_key(key.as_deref()) { return Err("本地服务无法接收密钥更新。".into()); }
-    } else {
-        if key.as_ref().is_some_and(|key| key.is_empty() || key.len() > 2048 || !key.bytes().all(|byte| (33..=126).contains(&byte))) { return Err("密钥不能包含空格或换行。".into()); }
-        platform::save_key(&service, key.as_deref())?;
-        if !server.send_key(key.as_deref()) { return Err("本地服务无法接收密钥更新。".into()); }
-    }
-    *state.key_unlocked.lock().unwrap() = true;
-    Ok(action == "unlock" || key.is_some())
-}
-
 #[tauri::command]
 fn companion(app: AppHandle, state: tauri::State<State>, visible: Option<bool>) -> bool {
     if let Some(visible) = visible { mya::set_visible(&app, visible) }
@@ -322,9 +297,5 @@ fn zoom(window: WebviewWindow, state: tauri::State<State>, step: i32) -> tauri::
 }
 #[tauri::command]
 fn shortcuts(app: AppHandle) {
-    let text = say("Ctrl+N 新会话 · Ctrl+K 搜索 · Ctrl+, 设置 · Ctrl+/ 快捷键\nCtrl+B 左侧会话列表 · Ctrl+. 右侧协作侧栏 · Ctrl+; 新的侧栏对话\nCtrl+Shift+] 下一个会话 · Ctrl+Shift+[ 上一个会话（也可用 Ctrl+Tab、Ctrl+Shift+Tab）\nEsc 停止回复 · Ctrl+Shift+I 模型与推理强度 · Ctrl+Shift+D 文件改动\nCtrl+J 代码栏 · Ctrl+Shift+J 收起或展开主会话（代码栏打开时）· Ctrl+` 终端\nCtrl+F 在对话中查找 · Ctrl+G 下一个 · Ctrl+Shift+G 上一个\nCtrl++ 放大 · Ctrl+- 缩小 · Ctrl+0 实际大小 · F11 全屏\nCtrl+Alt+Shift+F9 纯星云（新会话中） · Esc 返回",
-        "Ctrl+N New conversation · Ctrl+K Search · Ctrl+, Settings · Ctrl+/ Shortcuts\nCtrl+B Conversations on the left · Ctrl+. Asides on the right · Ctrl+; New aside\nCtrl+Shift+] Next conversation · Ctrl+Shift+[ Previous conversation (also Ctrl+Tab, Ctrl+Shift+Tab)\nEsc Stop the reply · Ctrl+Shift+I Model and reasoning effort · Ctrl+Shift+D Changed files\nCtrl+J Code column · Ctrl+Shift+J Hide or show the conversation (while the code column is open) · Ctrl+` Terminal\nCtrl+F Find in conversation · Ctrl+G Next · Ctrl+Shift+G Previous\nCtrl++ Zoom in · Ctrl+- Zoom out · Ctrl+0 Actual size · F11 Full screen\nCtrl+Alt+Shift+F9 View nebula (new conversation) · Esc Return");
-    let mut dialog = app.dialog().message(text).title(say("Rymoux 快捷键", "Rymoux shortcuts")).kind(MessageDialogKind::Info);
-    if let Some(window) = page(&app) { dialog = dialog.parent(&window); }
-    dialog.show(|_| {});
+    tell(&app, "commands");
 }

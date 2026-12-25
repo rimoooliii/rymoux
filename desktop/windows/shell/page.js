@@ -14,7 +14,6 @@
   }, true);
   window.webkit = { messageHandlers: {
     chooseWorkspace: handler((current) => invoke("choose_workspace", { current })),
-    deepseekKey: handler((message) => invoke("deepseek_key", typeof message === "string" ? { action: message, key: null } : { action: "save", key: message.key })),
     droppedFiles: handler(() => dropped),
     companion: handler((message) => invoke("companion", { visible: typeof message === "boolean" ? message : null })),
     language: handler((language) => invoke("language", { language })),
@@ -22,13 +21,12 @@
 
   const say = (event) => window.dispatchEvent(new Event("rymoux:" + event));
   document.addEventListener("keydown", (event) => {
+    if (event.isComposing || event.target.closest?.(".terminal-view") && event.ctrlKey && /^[a-z]$/i.test(event.key)) return;
     if (event.key === "F11") { event.preventDefault(); void invoke("window_button", { button: "fullscreen" }); return; }
     if (!event.ctrlKey || event.metaKey || event.altKey) return;
-    const does = { n: () => say("new-conversation"), ",": () => say("settings"), "/": () => invoke("shortcuts"), w: () => invoke("window_button", { button: "close" }),
+    const does = { n: () => say("new-conversation"), ",": () => say("settings"), "/": () => say("commands"),
       "=": () => invoke("zoom", { step: 1 }), "+": () => invoke("zoom", { step: 1 }), "-": () => invoke("zoom", { step: -1 }), 0: () => invoke("zoom", { step: 0 }) }[event.key.toLowerCase()];
     if (!does || (event.shiftKey && event.key !== "+")) return;
-    // In the terminal Ctrl+W deletes a word.
-    if (event.key.toLowerCase() === "w" && event.target.closest?.(".terminal-view")) return;
     event.preventDefault();
     event.stopPropagation();
     void does();

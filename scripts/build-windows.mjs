@@ -18,11 +18,16 @@ const node = (...args) => run(process.execPath, args);
 
 rmSync(stage, { recursive: true, force: true });
 for (const folder of [join(app, "bin"), join(pages, "companion")]) mkdirSync(folder, { recursive: true });
-node("node_modules/vite/bin/vite.js", "build", "--outDir", join(app, "dist"), "--emptyOutDir");
+node("node_modules/vite/bin/vite.js", "build", "--mode", "windows", "--outDir", join(app, "dist"), "--emptyOutDir");
 node("scripts/bundle-server.mjs", join(app, "src", "server"));
 
+// Keep the variable fonts and their OFL notices together in the offline installer.
+for (const file of readdirSync(join(shell, "fonts"))) {
+  if (file.endsWith(".txt")) cpSync(join(shell, "fonts", file), join(app, file));
+}
+
 // Source Han Serif for the page: Windows has no typeface like the Mac's Songti. The official file, by commit and checksum.
-const font = { from: "https://raw.githubusercontent.com/adobe-fonts/source-han-serif/7889f11bf31170b5d092a083b357c8c8130f89e0/", cache: join(root, "node_modules", ".cache", "rymoux"),
+const font = { from: "https://raw.githubusercontent.com/adobe-fonts/source-han-serif/7889f11bf31170b5d092a083b357c8c8130f89e0/", cache: join(root, "dist", "windows-font-cache"),
   files: [["Variable/WOFF2/OTF/Subset/SourceHanSerifCN-VF.otf.woff2", "808cb3203bb9cdd6b166a8a656a0c7608a7dc2a31c41c2cd0374550cae445471", join(app, "dist", "assets", "source-han-serif.woff2")],
     ["LICENSE.txt", "9ff5bb567e1b92c801fc1069e5fbf992ff8efccacb9db94e5959a5b3ba9bb903", join(app, "SourceHanSerif-LICENSE.txt")]] };
 mkdirSync(font.cache, { recursive: true });
@@ -64,10 +69,15 @@ if (extra.length) { console.error("包里有不该带的文件：\n" + extra.joi
 const base = process.env.RYMOUX_BASE ?? execFileSync("git", ["describe", "--always", "--dirty"], { encoding: "utf8" }).trim();
 // The builder's folders stay out of the program's messages.
 const flags = [process.env.USERPROFILE, root].filter(Boolean).map((folder) => `--remap-path-prefix=${folder.replace(/[\\/]$/, "")}=.`).join(" ");
-run(process.execPath, [join(root, "node_modules/@tauri-apps/cli/tauri.js"), "build"], { cwd: shell, env: { ...process.env, RYMOUX_BASE: base, RUSTFLAGS: flags } });
-const made = join(target, "release", "bundle", "nsis"), installer = readdirSync(made).find((name) => name.endsWith("-setup.exe"));
-const out = join(root, "dist", "windows");
-rmSync(out, { recursive: true, force: true });
+// Faster lossless packing for local iterations. Keep the standard compression for distribution.
+const local = process.argv[2] === "local";
+const packing = local ? ["--config", JSON.stringify({ bundle: { windows: { nsis: { compression: "zlib" } } } })] : [];
+run(process.execPath, [join(root, "node_modules/@tauri-apps/cli/tauri.js"), "build", ...packing], { cwd: shell, env: { ...process.env, RYMOUX_BASE: base, RUSTFLAGS: flags } });
+const version = JSON.parse(readFileSync(join(shell, "tauri.conf.json"), "utf8")).version;
+const made = join(target, "release", "bundle", "nsis");
+const installer = readdirSync(made).find(name => name.startsWith(`Rymoux_${version}_`) && name.endsWith("-setup.exe"));
+if (!installer) throw new Error(`Missing Rymoux ${version} installer`);
+const out = local ? join(root, "dist", "windows-dev", version) : join(root, "dist", "windows");
 mkdirSync(out, { recursive: true });
 cpSync(join(made, installer), join(out, installer));
 node("scripts/scan-private.mjs", stage, join(target, "release", "Rymoux.exe"), join(out, installer));

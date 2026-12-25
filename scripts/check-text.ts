@@ -13,7 +13,8 @@ const han = /[\u3400-\u9fff]/;
  * or what stands in these functions and constants, or begins like this. */
 const kept: Record<string, true | { in?: string[]; begins?: string[] }> = {
   "delegateText.ts": true, "handoff.ts": true, "historyTools.ts": true, "codeView.ts": true, "mcpBridge.ts": true, "rx.ts": true, "title.ts": true,
-  "runner.ts": { in: ["academicLayout", "tableMath", "proactiveFigures", "inkGuidance", "layerGuidance", "fileScope", "figureFormats", "titleHead", "titleRules", "titleGuidance", "retitleGuidance", "languageRule", "math", "replyRole", "paths", "viewed", "request", "memory", "promptText"],
+  "harness.ts": { in: ["harnessProfile"] }, "antigravity.ts": { in: ["antigravityProfile"] },
+  "runner.ts": { in: ["academicLayout", "tableMath", "proactiveFigures", "inkGuidance", "layerGuidance", "fileScope", "destinations", "figureFormats", "titleHead", "titleRules", "titleGuidance", "retitleGuidance", "languageRule", "math", "replyRole", "paths", "viewed", "requestRequirements", "request", "memory", "promptText"],
     begins: ["请把主会话当作旁听背景", "本轮只读", "本轮按需确认", "已自动允许：", "已拒绝："] },
 "delegate.ts": { in: ["parseTasks", "requireInstalled", "taskText", "handoff", "checks", "flush", "quota"], begins: ["第 {} 项", "已排队，不等完成", "主 agent 的补充说明", "补充：", "无法保存下派状态", "下派调度失败", "无法写入下派记录", "自动续", "协作任务", "（无法检查改动", "没能读取 rx 记录", "找不到 worker 会话", "档次的运行时不存在"] },
   "specs.ts": { in: ["specBlock", "listSpecsTool", "readSpecTool", "saveSpecTool", "listSessionsTool"] }, "conventions.ts": { begins: ["{}## 约定", "## 约定"] }, "tiers.ts": { in: ["abilities"], begins: ["可用档次", "- {}：{}", "（未写用途）"] }, "project.ts": { begins: ["Rymoux 会在对话中直接显示图片", "{}\n[项目记忆已截断]"] },

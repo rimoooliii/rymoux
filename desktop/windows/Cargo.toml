@@ -1,6 +1,6 @@
 [package]
 name = "rymoux"
-version = "0.0.0" # The version is package.json's (tauri.conf.json).
+version = "0.0.0" # Windows version comes from tauri.conf.json.
 edition = "2021"
 publish = false
 

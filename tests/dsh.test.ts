@@ -1,3 +1,4 @@
+import { system } from "../src/system/index.js";
 import { randomBytes } from "node:crypto";
 import { mkdir, mkdtemp, readFile, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -15,15 +16,21 @@ test("upgrades the existing runtime list without disturbing DeepSeek API or dupl
     await store.init();
     const settings = await store.settings();
     settings.activeRuntimeId = "deepseek";
+    if (!system.directChat) settings.runtimes.push({ id: "deepseek", kind: "openai-chat", label: "DeepSeek", readOnlyMode: undefined });
     settings.runtimes = settings.runtimes.filter(r => r.id !== "dsh");
     await store.saveSettings(settings);
     await store.init();
     await store.init();
     const upgraded = await store.settings();
     const ids = upgraded.runtimes.map(r => r.id);
-    expect(ids.indexOf("dsh") + 1).toBe(ids.indexOf("deepseek"));
-    expect(upgraded.activeRuntimeId).toBe("deepseek");
-    expect(upgraded.runtimes.filter(r => r.id !== "dsh")).toEqual(settings.runtimes);
+    if (system.directChat) {
+      expect(ids.indexOf("dsh") + 1).toBe(ids.indexOf("deepseek"));
+      expect(upgraded.activeRuntimeId).toBe("deepseek");
+    } else {
+      expect(ids).not.toContain("deepseek");
+      expect(ids).toContain(upgraded.activeRuntimeId);
+    }
+    expect(upgraded.runtimes.filter(r => r.id !== "dsh")).toEqual(settings.runtimes.filter(r => system.directChat || r.kind !== "openai-chat"));
     expect(upgraded.runtimes.filter(r => r.id === "dsh")).toEqual([expect.objectContaining({
       kind: "acp", args: ["--profile", "acp"], readOnlyMode: "read-only",
     })]);

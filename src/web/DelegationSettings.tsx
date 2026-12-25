@@ -1,3 +1,4 @@
+import { pageSystem } from "../system/page.js";
 // Settings: delegation tiers (add, edit, reorder, default), the global limits, and remembered MCP approvals.
 import { useEffect, useState } from "react";
 import type { DelegationSettings, McpApproval, Tier } from "../server/types.js";
@@ -110,13 +111,13 @@ export function DelegationSection({ runtimes, report }: { runtimes: RuntimeInfo[
     </details>
     <small className="tier-note">{say("增删档次或改名只影响新会话；改某一档的运行时或模型，之后的下派立即生效。")}</small>
     <div className="actions"><button type="button" className="primary" disabled={!dirty || saving} onClick={() => void save()}>{say("保存下派设置")}</button></div>
-    <details className="advanced-settings"><summary>{say("记住的 MCP 工具 · {count}", { count: approvals.length })}</summary>
+    <details className="advanced-settings"><summary>{pageSystem.command ? say("项目授权 · {count}", { count: approvals.length }) : say("记住的 MCP 工具 · {count}", { count: approvals.length })}</summary>
     {approvals.length ? <ul className="approvals">{approvals.map((entry) =>
       <li key={[entry.project, entry.runtimeId, entry.server, entry.tool].join("\0")}>
-        <span><strong>{entry.server} · {entry.tool}</strong><small>{runtimes.find(({ id }) => id === entry.runtimeId)?.label ?? entry.runtimeId} · {entry.project}</small></span>
+        <span><strong>{entry.server && entry.server + " · "}{entry.tool}</strong><small>{entry.runtimeId === "*" ? say("所有 Agent") : runtimes.find(({ id }) => id === entry.runtimeId)?.label ?? entry.runtimeId} · {entry.project}{entry.expires && " · " + say("到期时间 {time}", { time: new Date(entry.expires).toLocaleString() })}</small></span>
         <button type="button" onClick={() => void revoke(entry)}>{say("撤销")}</button>
       </li>)}</ul>
-      : <p className="tier-note">{say("权限卡片上选“以后都允许”的第三方 MCP 工具会列在这里，之后在同一项目、同一运行时里自动允许一次。")}</p>}
+      : <p className="tier-note">{pageSystem.command ? say("项目中已允许的命令和工具会列在这里，可以随时撤销。") : say("权限卡片上选“以后都允许”的第三方 MCP 工具会列在这里，之后在同一项目、同一运行时里自动允许一次。")}</p>}
     </details>
   </>;
 }

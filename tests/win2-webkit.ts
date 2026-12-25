@@ -65,7 +65,7 @@ try {
   console.log("SVG, Markdown, PDF OK");
   await page.locator(".new-chat").click();
   await page.locator('.nebula canvas[data-state="moving"]').waitFor();
-  await page.keyboard.press("Control+Alt+Shift+F9");
+  await page.keyboard.press("Control+Shift+b");
   await page.locator(".app[data-sky]").waitFor();
   await page.waitForFunction(()=>document.querySelector("canvas")?.width===innerWidth*devicePixelRatio);
   await page.waitForTimeout(1500);

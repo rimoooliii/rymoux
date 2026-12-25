@@ -4,6 +4,8 @@
 // A line does not say whether PowerShell, cmd or Git Bash will read it, and the three disagree about quotes, escapes and
 // special characters. So a line passes only if it means the same to all of them: plain words and simple quotes, joined
 // by ; && || | or new lines. Whatever one of them would expand, substitute, escape or redirect is refused.
+import { lstatSync, realpathSync } from "node:fs";
+import { join } from "node:path";
 import { gitVerdict } from "./bash.js";
 
 interface Word { text: string; quoted: boolean }
@@ -163,3 +165,48 @@ export function reviewWindows(line: string, depth = 0): string | undefined {
 
 /** What a worker is told, so that it does not try what will be refused. */
 export const workerCommands = "这台电脑是 Windows，只放行明确认识的命令，其余会被拒绝，被拒绝后不要换写法重试。可以用：Get-ChildItem、Get-Content、Select-String、Test-Path 等只读的 PowerShell 命令（写全名，不用别名），ls、cat、grep、rg、find、head、tail、wc，只读的 git 命令，以及项目检查：npm test、npm run <test|check|lint|build>、node --test、python -m pytest、cargo、go、dotnet 的检查和测试。不要用变量、反引号、括号、重定向、脚本文件或 -EncodedCommand；改文件用编辑工具。";
+
+// Only a small set of literal commands may bypass a question. Unknown input,
+// provider paths and links always require a fresh decision, even on a repeat.
+type Decision = "read" | "project" | "day" | "ask";
+const rank: Decision[] = ["read", "project", "day", "ask"];
+const secret = /(?:^|[\\/])(?:\.env(?:\..*)?|\.ssh|\.aws|\.git|\.npmrc|\.netrc|\.pypirc|\.config|\.kube|id_[^\\/]+|[^\\/]*(?:token|secret|credential|password|api[_-]?key)[^\\/]*|[^\\/]+\.(?:pem|pfx|p12|key|kdbx))(?:[\\/]|$)/i;
+function localFile(cwd: string, path: string) {
+  if (secret.test(path) || !path || /[:?*[\]~<>%$@=!|,;]/.test(path) || /^[\\/]/.test(path)) return false;
+  let location = cwd;
+  try {
+    for (const part of path.split(/[\\/]/)) {
+      if (!part || part === ".") continue;
+      if (/[ .]$/.test(part) || /^(?:con|prn|aux|nul|com\d|lpt\d)(?:\.|$)/i.test(part)) return false;
+      location = join(location, part);
+      if (lstatSync(location).isSymbolicLink()) return false;
+    }
+    return realpathSync.native(location).toLowerCase() === location.toLowerCase();
+  } catch { return false; }
+}
+
+function classify(cwd: string, words: Word[]): Decision {
+  if (words[0].quoted || verdict(words, 0)) return "ask";
+  const name = words[0].text.toLowerCase(), args = words.slice(1).map(w => w.text);
+  if (args.some(arg => secret.test(arg))) return "ask";
+  if (["get-childitem", "get-item", "get-content", "test-path", "get-filehash", "cat", "ls", "dir"].includes(name)) {
+    const paths = args.filter(a => !/^-(?:literalpath|path|raw|name|file|directory|force|noenumerate)$/i.test(a));
+    return (paths.length || ["ls","dir","get-childitem"].includes(name)) && paths.every(p => !p.startsWith("-") && localFile(cwd,p)) ? "read" : "ask";
+  }
+  if (["get-location","pwd"].includes(name) && !args.length) return "read";
+  if (name === "git" && args.length === 1 && ["status","diff","log","ls-files"].includes(args[0])) return "read";
+  if (["npm","pnpm","yarn"].includes(name) && localFile(cwd, "package.json")
+    && (args.length === 1 && args[0] === "test" || args.length === 2 && args[0] === "run" && script.test(args[1]))) return "project";
+  if (name === "node" && args.length === 1 && args[0] === "--test") return "project";
+  if (name === "cargo" && args.length === 1 && ["check","build","test"].includes(args[0]) && localFile(cwd, "Cargo.toml")) return "project";
+  if (["python","python3"].includes(name) && args.length === 2 && args[0] === "-m" && args[1] === "pytest") return "project";
+  if (["git","node","python","python3","cargo"].includes(name) && args.length === 1 && args[0] === "--version") return "day";
+  return "ask";
+}
+
+export function projectCommand(cwd: string, line: string): Decision {
+  if (/[<>]/.test(line)) return "ask";
+  const commands = commandsOf(line.trim());
+  if (typeof commands === "string" || !commands.length) return "ask";
+  return rank[Math.max(...commands.map(words => rank.indexOf(classify(cwd, words))))];
+}

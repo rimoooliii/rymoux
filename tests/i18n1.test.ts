@@ -95,7 +95,8 @@ test("new conversations are asked to keep to the user's language, once; those th
   // Fixed on its first turn, before this rule existed: the instructions are the same but for the sentence.
   const old = await store.create({}, "claude");
   await store.save({ ...(await store.get(old.id))!, replyRules: { academic: true, figures: true } });
-  expect((await send(old.id)).replace(/\s+/g, "")).toBe(first.replace(sentence, "").replace(/\s+/g, ""));
+  const previous = await send(old.id);
+    expect(previous.replaceAll(old.fileArea ?? "unused", fresh.fileArea ?? "unused").replace(/\s+/g, "")).toBe(first.replace(sentence, "").replace(/\s+/g, ""));
   runner.close();
   await runner.settle();
   await rm(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });

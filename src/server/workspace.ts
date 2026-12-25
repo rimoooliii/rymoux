@@ -46,7 +46,7 @@ export async function walk(root: string, visit: (path: string, size: number, mod
   while (pending.length) {
     const folder = pending.pop()!;
     for (const entry of await readdir(join(root, folder), { withFileTypes: true }).catch(() => [])) {
-      if (skipped.has(entry.name)) continue;
+      if (skipped.has(entry.name) || system.sessionFolders && entry.name === "rymoux-files") continue;
       const path = folder ? folder + "/" + entry.name : entry.name;
       if (entry.isDirectory()) pending.push(path);
       else if (entry.isFile()) {

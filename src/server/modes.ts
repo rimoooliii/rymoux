@@ -27,13 +27,6 @@ const known: Record<string, Omit<ModeInfo, "value">> = {
   "workspace-write": { label: "自动", description: "在工作区沙盒内自动执行，越界时才询问", level: 3 },
 };
 
-// dsh exposes no ACP mode. This choice belongs to Rymoux and must never reach session/set_config_option.
-export const dshMode: ConfigOption = {
-  id: "rymoux_mode", category: "mode", name: "权限模式", type: "select", currentValue: "ask",
-  options: [{ value: "read-only", name: "只读" },
-    { value: "ask", name: "按需确认", description: "DeepSeek Harness 请求权限时由你确认" }],
-};
-
 export function modeOption(options?: ConfigOption[]) {
   return options?.find(({ category, type }) => category === "mode" && type === "select");
 }

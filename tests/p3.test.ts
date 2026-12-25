@@ -14,6 +14,9 @@ test("uploads source as inert text and retains binary files without enabling arb
   try {
     const { app } = await createApp({ store, port: 4317, token: "fixture" });
     const session = await store.create({}, "google");
+    // Existing conversations retain the configured uploads directory and dated names.
+    delete session.fileArea;
+    await store.save(session);
     const base = "/api/sessions/" + session.id;
     const headers = { host: "127.0.0.1:4317", cookie: "rymoux=fixture" };
     const upload = async (file: File) => {
@@ -63,6 +66,9 @@ test("uploads to the configured directory, rejects traversal, symlinks and overs
     await writeFile(join(cwd, "untrusted.html"), "<script>throw new Error()</script>");
     const { app } = await createApp({ store, port: 4317, token: "test-token" });
     const session = await store.create({ cwd }, "google");
+    // Existing conversations retain the configured uploads directory and dated names.
+    delete session.fileArea;
+    await store.save(session);
     const base = "/api/sessions/" + session.id;
     const headers = { host: "127.0.0.1:4317", cookie: "rymoux=test-token" };
     const payload = new FormData();

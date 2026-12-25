@@ -9,6 +9,7 @@ import remarkMath from "remark-math";
 import rehypeKatex from "rehype-katex";
 import { harden } from "rehype-harden";
 import { escapeCurrencyDollars, normalizeMathDelimiters } from "@assistant-ui/react-markdown";
+import { pageSystem } from "../system/page.js";
 import { api, fileUrl } from "./api.js";
 import { insideFolder, linkTarget, urlPath } from "./paths.js";
 import { Icon } from "./Icon.js";
@@ -359,6 +360,18 @@ export function QuoteButtons({ actions, text, id, done }: { actions: QuoteAction
 
 /** Memoised: with the stable, id-taking handlers MessageList passes, history messages never re-render while a reply
  * streams or the user types. */
+function commandResults(tools: NonNullable<import("../server/types.js").Message["tools"]>) {
+  let zero = 0, failed = 0, unknown = 0, earlier = 0;
+  for (const tool of tools) {
+    if (tool.exitCode === undefined) { if (tool.command) unknown++; continue; }
+    if (tool.exitCode !== 0) failed++;
+    else if (tool.beforeEdit) earlier++;
+    else zero++;
+  }
+  return [zero && say("退出码 0 × {count}", { count: zero }), failed && say("非零退出 × {count}", { count: failed }),
+    earlier && say("修改前执行 × {count}", { count: earlier }), unknown && say("无退出码 × {count}", { count: unknown })].filter(Boolean).join(" · ");
+}
+
 export const Message = memo(function Message({ item, runtime, modelLabel, streaming, macros, onPin: pinById, onDelete, onRetry: retryById, onEdit: editById, beingEdited, pinned, sessionId, open, transfer, cwd, allowFigureSave, picked, onPick: pickById, showChanges, undo, undone, showWorkers, runtimeLabels }: {
   item: ChatMessage; runtime?: string; modelLabel?: string; streaming?: boolean; macros?: Readonly<Record<string, string>>;
   onPin?: (id: string) => void; onDelete?: (id: string) => void; onRetry?: (id: string) => void; onEdit?: (id: string) => void; beingEdited?: boolean;
@@ -451,8 +464,13 @@ export const Message = memo(function Message({ item, runtime, modelLabel, stream
       {item.sentContext && <HandoffInfo text={item.sentContext} />}
     </div>
     {item.tools && item.tools.length > 0 && <details className="activity">
-      <summary><Icon name="wrench" size={14} />{say("使用了 {count} 个工具", { count: item.tools.length })}<Icon name="chevron" size={13} /></summary>
-      <ul>{item.tools.map((tool) => <li key={tool.id} data-status={tool.status}><span className="dot" />{inLanguage(tool.title)}<small>{tool.status}</small></li>)}</ul>
+      <summary><Icon name="wrench" size={14} />{say("使用了 {count} 个工具", { count: item.tools.length })}
+        {pageSystem.command && !streaming && <span className="exit-summary" title={say("仅记录命令退出码，测试结果请核对实际输出")}>{commandResults(item.tools)}</span>}<Icon name="chevron" size={13} /></summary>
+      <ul>{item.tools.map((tool) => <li key={tool.id} data-status={tool.status}><span className="dot" /><span className="tool-name">{inLanguage(tool.title)}</span><small>{pageSystem.command && tool.exitCode !== undefined
+        ? [say("退出码 {code}", { code: tool.exitCode }), tool.beforeEdit && say("修改前")].filter(Boolean).join(" · ")
+        : pageSystem.command && tool.command && !streaming ? say("无退出码")
+        : pageSystem.command && tool.status === "completed" ? say("完成")
+        : pageSystem.command && tool.status === "failed" ? say("失败") : tool.status}</small></li>)}</ul>
     </details>}
     <Layered id={item.id} text={conventions.body} streaming={streaming} render={{ verify: true, macros, sessionId, cwd, open, allowFigureSave }} />
     {!streaming && conventions.conventions.map((text) => <ConventionTag key={text} sessionId={sessionId} text={text} />)}

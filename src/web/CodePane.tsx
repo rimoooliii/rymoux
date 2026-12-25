@@ -7,6 +7,7 @@ import { api, fileUrl } from "./api.js";
 import { pageSystem } from "../system/page.js";
 import { docOf, docsVersion, lockDocs, openDoc, resolveClash, retrySave, showLine, subscribeDocs, textNow, type Doc } from "./codeDocs.js";
 import { codeColumn, fileName, type CodeRef, type OpenFile } from "./codeLink.js";
+import { ImageReader } from "./Reader.js";
 import { FigureContext, WorkspaceFigure } from "./Figure.js";
 import { Icon } from "./Icon.js";
 import { QuoteButtons, RenderMarkdown } from "./Message.js";
@@ -131,7 +132,8 @@ function RunOutput({ session, edit, askAgent, height, handle }: { session: strin
 const statusText: Record<Doc["status"], Label> = { saved: "已保存", dirty: "正在保存…", saving: "正在保存…", conflict: "有两个版本", error: "没有保存" };
 const kindText: Record<string, Label> = { loading: "正在读取…", other: "这个文件不是文字，代码栏打不开。", large: "文件超过 2 MB，请用本机程序打开。" };
 
-export function CodePane({ session, cwd, files, active, line, locked, revision, quote, select, closeFile, close, system, ask, report, tabs, terminal, setTerminal, folded, fold, leading, drop }: {
+export function CodePane({ pending, done, blank, session, cwd, files, active, line, locked, revision, quote, select, closeFile, close, system, ask, report, tabs, terminal, setTerminal, folded, fold, leading, drop }: {
+  pending?: "focusCode" | "tree" | "blank"; done: () => void; blank: () => void;
   session: string; cwd?: string; files: string[]; active?: string; line?: { number: number; token: number }; locked: boolean;
   /** Counts up after every turn: the file list is read again. */
   revision: number;
@@ -154,7 +156,27 @@ export function CodePane({ session, cwd, files, active, line, locked, revision, 
   const setListed = (open: boolean) => { showList(open); writePreference("codeList", open ? "open" : "closed"); };
   const [menu, setMenu] = useState<{ x: number; y: number; path: string; file: boolean }>();
   const pane = useRef<HTMLElement>(null);
-  useEffect(() => { for (const path of files) openDoc(session, path); }, [session, files]);
+  useEffect(() => {
+    if (!pageSystem.command) { for (const path of files) openDoc(session, path); }
+    else if (active) openDoc(session, active);
+  }, [session, files, active]);
+  useEffect(() => {
+    if (pageSystem.command && active) pane.current?.querySelector(".code-tabs .active")?.scrollIntoView({block: "nearest", inline: "nearest"});
+  }, [active]);
+  useEffect(() => {
+    if (!pending || !pane.current?.getClientRects().length) return;
+    if (pending === "blank") blank();
+    if (pending === "tree") setListed(true);
+    pane.current.querySelector<HTMLButtonElement>(".tree-toggle")?.focus();
+    done();
+  }, [pending]);
+  async function createFile() {
+    const path = await askText({ title: say("新建文件"), label: say("输入项目内的相对路径"), value: "", confirm: say("打开文件") });
+    if (!path?.trim()) return;
+    const name = await api<string>("/sessions/" + session + "/new-file", "POST", { path: path.trim() });
+    setChanged(n => n + 1);
+    select(name);
+  }
   useEffect(() => { lockDocs(session, locked); }, [session, locked]);
   useEffect(() => { if (!files.length) showList(true); }, [files.length]);
   // A pane that gets narrow puts its list away, which would cover the code there; wide again, it is as the user left it.
@@ -252,12 +274,13 @@ export function CodePane({ session, cwd, files, active, line, locked, revision, 
   const openFigure = useCallback<OpenFile>((path) => system(path), [session]);
   const note = doc && (doc.kind === "missing" ? inLanguage(doc.message) : kindText[doc.kind] && say(kindText[doc.kind]));
   const fileTabs = <div className="side-tabs code-tabs" role="tablist" aria-label={say("打开的文件")}>
-      <button type="button" className={"icon-button" + (listed ? " on" : "")} aria-label={say("文件列表")} aria-pressed={listed} title={listed ? say("收起文件列表") : say("展开文件列表")} onClick={() => setListed(!listed)}><Icon name="folder" size={15} /></button>
+      <button type="button" className={"icon-button tree-toggle" + (listed ? " on" : "")} aria-label={say("文件列表")} aria-pressed={listed} title={listed ? say("收起文件列表") : say("展开文件列表")} onClick={() => setListed(!listed)}><Icon name="folder" size={15} /></button>
       {files.map((path) => <div key={path} role="tab" tabIndex={0} aria-selected={path === active} className={"side-tab" + (path === active ? " active" : "")} title={path} onContextMenu={(event) => { event.preventDefault(); setMenu({ x: event.clientX, y: event.clientY, path, file: !path.startsWith("/") }); }}
         onClick={() => select(path)} onKeyDown={(event) => { if (event.key === "Enter") select(path); }}>
         <span className="side-tab-label">{fileName(path)}</span>
         <button type="button" aria-label={say("关闭 {fileName}", { fileName: fileName(path) })} title={say("关闭")} onClick={(event) => { event.stopPropagation(); closeFile(path); }}><Icon name="close" size={12} /></button>
       </div>)}
+      {pageSystem.command && <button className="icon-button code-new" type="button" title={say("新建代码标签")} aria-label={say("新建代码标签")} onClick={blank}><Icon name="plus" size={15} /></button>}
     </div>;
   return <section ref={pane} className="main side-session code-pane-body" aria-label={say("代码")}
     onDragOverCapture={(event) => { if (!hasFiles(event)) return; event.preventDefault(); event.stopPropagation(); event.dataTransfer.dropEffect = "copy"; setDropping(true); }}
@@ -268,11 +291,11 @@ export function CodePane({ session, cwd, files, active, line, locked, revision, 
       <div className="pane-lead">{leading}{fold && <button type="button" className="icon-button" aria-label={folded ? say("展开主会话") : say("收起主会话")} title={(folded ? say("展开主会话") : say("收起主会话")) + pageSystem.words("（⌘⇧J）")} onClick={fold}><Icon name={folded ? "showMain" : "foldMain"} /></button>}{tabs ?? fileTabs}</div>
       <div className="pane-actions">
         {locked ? <span className="code-status">{say("AI 操作中，只能看")}</span> : doc?.kind === "text" && <span className={"code-status " + doc.status} role="status">{say(statusText[doc.status])}</span>}
-        {doc?.kind === "text" && (markdown || isTable(doc.path) || isPage(doc.path)) && <button type="button" className="run-button" onClick={() => setSwitched(switched.includes(doc.path) ? switched.filter((path) => path !== doc.path) : [...switched, doc.path])}>
+        {doc?.kind === "text" && (markdown || isTable(doc.path) || isPage(doc.path)) && <button type="button" className="run-button file-preview" onClick={() => setSwitched(switched.includes(doc.path) ? switched.filter((path) => path !== doc.path) : [...switched, doc.path])}>
           {markdown ? preview ? say("源码") : say("预览") : preview ? isTable(doc.path) ? say("看文字") : say("看代码") : isTable(doc.path) ? say("看表格") : say("预览")}</button>}
         <button type="button" className={"icon-button" + (terminal ? " on" : "")} aria-label={say("终端")} aria-pressed={terminal} title={terminal ? say("收起终端，里面的程序继续运行（⌃`）") : say("终端（⌃`）")} onClick={() => setTerminal(!terminal)}><Icon name="terminal" size={15} /></button>
-        {running ? <button type="button" className="run-button" title={say("停止运行")} onClick={() => void stopRun(session).catch(report)}><Icon name="stop" size={12} />{say("停止")}</button>
-          : doc?.kind === "text" && codeFile.test(doc.path) && <button type="button" className="run-button" title={say("运行这个文件")} onClick={() => void runFile(doc.path)}><Icon name="play" size={12} />{say("运行")}</button>}
+        {running ? <button type="button" className="run-button file-run" title={say("停止运行")} onClick={() => void stopRun(session).catch(report)}><Icon name="stop" size={12} />{say("停止")}</button>
+          : doc?.kind === "text" && codeFile.test(doc.path) && <button type="button" className="run-button file-run" title={say("运行这个文件")} onClick={() => void runFile(doc.path)}><Icon name="play" size={12} />{say("运行")}</button>}
         <button type="button" className="icon-button" aria-label={tabs ? say("隐藏侧栏") : say("合上代码栏")} title={tabs ? say("隐藏侧栏（⌘.）") : say("合上代码栏（⌘J）")} onClick={close}><Icon name={tabs ? "side" : "close"} /></button>
       </div>
     </header>
@@ -284,7 +307,12 @@ export function CodePane({ session, cwd, files, active, line, locked, revision, 
       <div className="code-split">
         {listed && <FileTree session={session} active={active} revision={revision + changed} open={(path) => { select(path); if (pane.current!.clientWidth < 520) showList(false); }} menu={(x, y, path, file) => setMenu({ x, y, path, file })} />}
         <div className="code-view">
-          {!doc ? <p className="code-empty">{say("从左边的列表选一个文件，或把文件从访达拖到这里。")}</p>
+          {!active && pageSystem.command ? <div className="code-empty code-start">
+            <Icon name="code" size={32} />
+            <p>{say("拖入文件，或从项目中选择")}</p>
+            <div><button type="button" className="button" onClick={() => setListed(true)}>{say("打开文件")}</button>
+            <button type="button" disabled={locked} className="button primary" onClick={() => void createFile().catch(report)}>{say("新建文件")}</button></div>
+          </div> : !doc ? <p className="code-empty">{say("从左边的列表选一个文件，或把文件从访达拖到这里。")}</p>
             : preview && markdown ? <article key={doc.path} className="markdown code-markdown">
               <RenderMarkdown text={textNow(doc)} sessionId={session} cwd={cwd} documentPath={doc.path} open={(path, how) => {
                 if (how?.system) system(path); else if (path) select(path);
@@ -294,6 +322,9 @@ export function CodePane({ session, cwd, files, active, line, locked, revision, 
             : preview ? <PagePreview session={session} path={doc.path} version={doc.hash} />
             : doc.kind === "pdf" ? <PdfPreview session={session} path={doc.path} version={revision + changed} />
             : doc.kind === "text" && doc.state ? <Editor key={doc.path} doc={doc} line={line} quote={quote} />
+            : doc.kind === "image" && pageSystem.pdfReader ? <ImageReader key={doc.path + ":" + (revision + changed)}>
+              <FigureContext.Provider value={{ open: openFigure }}><WorkspaceFigure src={fileUrl(session, doc.path) + "&v=" + (revision + changed)} /></FigureContext.Provider>
+            </ImageReader>
             : doc.kind === "image" ? <div className="code-figure markdown"><FigureContext.Provider value={{ open: openFigure }}><WorkspaceFigure key={revision} src={fileUrl(session, doc.path) + "&v=" + revision} /></FigureContext.Provider></div>
             : <div className="code-empty"><p>{note}</p>{["other", "large"].includes(doc.kind) && <button type="button" className="button" onClick={() => system(doc.path)}>{say("用本机程序打开")}</button>}</div>}
         </div>

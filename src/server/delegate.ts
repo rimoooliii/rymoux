@@ -1,3 +1,5 @@
+import { agent } from "./agents/index.js";
+import { dshMode } from "./agents/harness.js";
 // Asynchronous delegation. A main agent's delegate call queues items and returns their ids at once; each item runs as
 // a worker side session when its dependencies, a concurrency slot and its write lock allow. When a worker ends,
 // Rymoux checks its folder (changes, out-of-scope edits, stale reads), takes its done_when result from rx's record of
@@ -11,13 +13,13 @@ import { isAbsolute, join, resolve, sep } from "node:path";
 import { report as compressReport, summarize } from "./compress.js";
 import { workerContinue, workerFollowUp, workerPreamble, delegateGuidance } from "./delegateText.js";
 import { Locks } from "./locks.js";
-import { dshMode, effectiveMode, modeChoices, modeOption, writesFiles } from "./modes.js";
+import { effectiveMode, modeChoices, modeOption, writesFiles } from "./modes.js";
 import { pageText } from "./references.js";
 import { errorMessage, type Runner, type TurnHooks, type WorkerPolicy } from "./runner.js";
 import { titleFrom } from "./title.js";
 import type { Store } from "./store.js";
 import { resolveTier, tierGuide } from "./tiers.js";
-import type { ConfigOption, DelegationNote, DelegationSettings, Message, RunEvent, RuntimeConfig, SessionMeta, Tier } from "./types.js";
+import type { McpApproval, ConfigOption, DelegationNote, DelegationSettings, Message, RunEvent, RuntimeConfig, SessionMeta, Tier } from "./types.js";
 import { changesSince, diffSince, hashFile, normalizePath, overlayTree, recoveryPoint, restore, sinceTrees, takeSnapshot, within, type Snapshot, pruneCopies } from "./workspace.js";
 
 export class DelegateError extends Error {}
@@ -153,7 +155,7 @@ function workerChoices(config: RuntimeConfig, options: ConfigOption[] | undefine
 /** A worker asks before edits and commands, and Rymoux answers by its rules: so its edits are checked by path and its
  * commands by what they do. A worker that may not write gets the runtime's read-only mode. */
 function workerMode(config: RuntimeConfig, options: ConfigOption[] | undefined, writes: boolean): Record<string, string> {
-  if (config.id === "dsh") return { [dshMode.id]: writes ? "ask" : "read-only" };
+  if (agent(config.id)?.localMode) return { [dshMode.id]: writes ? "ask" : "read-only" };
   const mode = modeOption(options);
   const values = modeChoices(mode);
   const chosen = writes ? values.find(({ level }) => level === 1)?.value
@@ -256,7 +258,7 @@ export class Delegations implements TurnHooks {
     if (!parent) return false;
     const config = (await this.store.settings()).runtimes.find(({ id }) => id === parent.runtimeId);
     if (!config || config.kind === "openai-chat") return false;
-    const options = config.id === "dsh" ? [dshMode] : this.o.options(config.id);
+    const options = agent(config.id)?.localMode ? [dshMode] : this.o.options(config.id);
     const mode = effectiveMode(options, parent.configChoices[config.id], "main", config.readOnlyMode);
     return writesFiles(mode, Boolean(modeOption(options)));
   }
@@ -928,14 +930,14 @@ export class Delegations implements TurnHooks {
     }
   }
   remembered(folder: string, runtimeId: string, mcp: { server: string; tool: string }) {
-    return this.approvals.some((entry) => entry.project === folder && entry.runtimeId === runtimeId && entry.server === mcp.server && entry.tool === mcp.tool);
+    return this.approvals.some((entry) => (entry.expires === undefined || entry.expires > Date.now()) && entry.project === folder && entry.runtimeId === runtimeId && entry.server === mcp.server && entry.tool === mcp.tool);
   }
-  private approvals: { project: string; runtimeId: string; server: string; tool: string }[] = [];
+  private approvals: McpApproval[] = [];
   async loadApprovals() { this.approvals = (await this.store.settings()).mcpApprovals ?? []; }
-  async remember(folder: string, runtimeId: string, mcp: { server: string; tool: string }) {
+  async remember(folder: string, runtimeId: string, mcp: { server: string; tool: string; expires?: number }) {
     const entry = { project: folder, runtimeId, ...mcp, at: new Date().toISOString() };
-    const same = (item: typeof entry) => item.project === folder && item.runtimeId === runtimeId && item.server === mcp.server && item.tool === mcp.tool;
-    this.approvals = [...this.approvals.filter((item) => !same(item as typeof entry)), entry];
+    const same = (item: McpApproval) => item.project === folder && item.runtimeId === runtimeId && item.server === mcp.server && item.tool === mcp.tool;
+    this.approvals = [...this.approvals.filter((item) => !same(item)), entry];
     const settings = await this.store.settings();
     await this.store.saveSettings({ ...settings, mcpApprovals: [...(settings.mcpApprovals ?? []).filter((item) => !same(item)), entry] });
   }

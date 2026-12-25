@@ -27,6 +27,9 @@ test("saves unique SVGs only under the workspace and serves them with the image 
     await mkdir(cwd);
     const { app } = await createApp({ store: data, port: 4317, token: "fixture" });
     const session = await data.create({ cwd }, "google");
+    // Exercise the old layout as well as the new isolated folders in win3-files.
+    delete session.fileArea;
+    await data.save(session);
     const headers = { host: "127.0.0.1:4317", cookie: "rymoux=fixture", "content-type": "image/svg+xml" };
     const path = "/api/sessions/" + session.id;
     const svg = '<svg xmlns="http://www.w3.org/2000/svg" onload="window.v1Onload=true"><script>window.v1Script=true</script><rect width="40" height="40"/><image href="https://figure-test.invalid/external.png"/></svg>';
@@ -46,8 +49,10 @@ test("saves unique SVGs only under the workspace and serves them with the image 
     expect((await save("x".repeat(maxSvgBytes + 1))).status).toBe(413);
     const escaped = join(root, "escaped");
     await mkdir(escaped);
-    await symlink(root, join(escaped, "figures"));
+    await symlink(root, join(escaped, "figures"), "junction");
     const escapedSession = await data.create({ cwd: escaped }, "google");
+    delete escapedSession.fileArea;
+    await data.save(escapedSession);
     expect((await save(svg, "/api/sessions/" + escapedSession.id)).status).toBe(400);
     const side = await data.create({ cwd, parentId: session.id }, "codex");
     expect((await save(svg, "/api/sessions/" + side.id)).status).toBe(201);

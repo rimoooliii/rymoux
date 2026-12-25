@@ -1,28 +1,35 @@
 # Windows 版
 
-一份代码，两个系统：界面（`src/web`）和服务端（`src/server`）共用，系统差异只在 `src/system` 和外壳（`desktop/macos`、`desktop/windows`）。同步规则见 `AGENTS.md` 第 10 节，设计见 `docs/design.md` 第 33 节。
+一份代码，两个系统：界面（`src/web`）和服务端（`src/server`）共用，系统差异只在 `src/system` 和外壳（`desktop/macos`、`desktop/windows`）。设计见 [现行设计](design.md)。
 
 - 系统要求：Windows 10 1809 或更高、64 位（x64）。
-- 程序在 `%LOCALAPPDATA%\Programs\Rymoux`，数据在 `%LOCALAPPDATA%\Rymoux`，DeepSeek 密钥在 Windows 凭据管理器（`local.rymoux.desktop.deepseek`）。卸载不删数据。
-- 安装包：打标签后由 GitHub Actions 生成，在仓库的 Releases 里下载 `Rymoux_<版本>_x64-setup.exe`。
+- 程序在 `%LOCALAPPDATA%\Programs\Rymoux`，数据在 `%LOCALAPPDATA%\Rymoux`。早期版本在凭据管理器保存的直连密钥不再读取或改写。卸载不删数据。
+- Windows 0.0.1 使用独立的发布标签 windows-v0.0.1。请在对应的 GitHub Release 下载 x64 安装程序，校验同名 .sha256 文件。
 
 ## 功能对照表
 
-“已自动测试”：在每个 PR 上跑（`npm test`），或每次打安装包时在 Windows 云主机上装好、启动、关闭、卸载（`tests/windows-app.ts`）。装好的应用里的界面操作没有自动测试，都在下面的真机清单里。
+“已自动测试”指仓库已有自动化覆盖，并不表示此发布跑完所有系统。测试入口包括（`npm test`），或每次使用旧版自动化流程时在 Windows 云主机上装好、启动、关闭、卸载（`tests/windows-app.ts`）。窗口检查使用独立数据目录和虚构项目。安装向导、实体触摸板和账号授权仍需分别验证。
 
 | 功能 | 状态 | 说明 |
 |---|---|---|
+| 会话要求、排队和阅读恢复 | 示例窗口及定向测试 | 切换会话时保留阅读位置、代码标签和侧栏。排队只在当前轮成功结束后发送 |
+| 项目授权范围、命令结果 | 模拟数据 | 展示操作、项目和期限。Codex 提供退出码时显示数字，缺失时不推断执行成功 |
 | 安装、开始菜单、卸载后保留数据 | 已自动测试 | 静默安装；安装向导的界面只能在真机看 |
 | 首次启动显示各家安装和登录命令 | 服务端已自动测试 / 界面只能在真机测 | 命令本身没有执行过 |
 | 一轮对话、停止、权限确认 | 服务端已自动测试 / 界面只能在真机测 | 自动测试用假 agent |
 | Codex、Antigravity 真实对话和编辑 | Windows 真机通过 | 通过 Rymoux 适配器在中文、空格临时路径中编辑并核对内容，未覆盖停止和恢复 |
 | Codex 推理强度 | 页面测试通过 | 首次对话前从本机目录读取，切换模型后按支持的档次显示 |
-| 星云背景 | Windows 页面测试通过 | 前台连续播放，按屏幕像素密度绘制。在新会话按 Ctrl+Alt+Shift+F9 只看星云，Esc 返回 |
+| 星云背景 | Windows 实窗已检查 | 24 张离线原图，按屏幕像素密度绘制，前台最多 30 帧。在新会话按 Ctrl+Shift+B 只看星云，Ctrl+N 换星云，Esc 返回 |
 | Markdown 文件 | Windows 页面测试通过 | 默认预览，点“源码”编辑，点“预览”查看最新内容 |
 | PDF 阅读 | Windows 页面测试通过 | 本地 PDF.js，双指滚动、捏合或 Ctrl+滚轮缩放、按住拖动。实体触摸板手感待确认 |
 | SVG 图表 | Windows 页面测试通过 | 画布留白过多时按内容调整预览，原文件保留 |
 | Claude Code、DeepSeek Harness 真实对话 | 未测试 | 本轮只验证 Codex、Antigravity |
-| DeepSeek API 对话、密钥存进凭据管理器 | 只能在真机测 | |
+| 四家 Agent 入口 | Windows 实窗已检查 | 缺少命令也显示入口。Claude Code 另需 claude-agent-acp，DeepSeek Harness 需要 dsh |
+| 旧 DeepSeek 直连对话 | 保留历史 | 不再提供直连、密钥设置或读取。DeepSeek Harness 使用自身登录 |
+| 新会话文件 | 临时项目测试通过 | 各会话独立，主侧栏共享。同名去重，核对后移动，默认删除会话保留文件 |
+| 项目权限 | 分类已自动测试 | 识别只读、可长期允许、可允许 24 小时、每次询问。真实 Agent 的请求覆盖范围待验证 |
+| 操作面板、标签与工作区恢复 | Windows 实窗已检查 | Ctrl+/，Ctrl+W，Ctrl+T。重新打开时不重跑终端任务 |
+| 图片与 PDF | Windows 实窗已检查 | 适应可用空间，指针定位缩放和拖动，实体触摸板未验证 |
 | 启动 npm 装的 CLI（`.cmd`） | 已自动测试 | 解析到真正的程序再启动，不经过 cmd |
 | 结束 agent 时连同子进程 | 已自动测试 | |
 | 关闭窗口、外壳崩溃后没有残留进程 | 已自动测试 | |
@@ -42,7 +49,7 @@
 | Mya：显示、动作 | 只能在真机测 | 云主机截图里正常，背景透明 |
 | Mya：拖动、滚轮缩放、右键菜单、置顶、鼠标穿透 | 只能在真机测 | |
 | 快捷键（⌘ 换成 Ctrl）、中英文用词 | 已自动测试 | |
-| 思源宋体正文 | 只能在真机测 | |
+| 界面与正文字体 | Windows 实窗已检查 | 安装包附带 Inter、Source Serif 4、思源黑体和思源宋体及许可证 |
 | 诊断信息 | 已自动测试 | |
 | 在“Windows 11 的窗口布局”里选位置 | 暂不支持 | 窗口按钮是自己画的，鼠标停在最大化上不会弹出布局；可以用 Win + 方向键 |
 | 导出时选择保存位置 | 暂不支持 | 直接存到“下载”，右上角显示下载提示；Mac 版会先问位置 |
@@ -116,7 +123,7 @@ Codex 可直接使用商店版桌面应用附带的 CLI。Antigravity 需要 agy
 
 ### 13. 托盘和快捷键
 <!-- 涉及：desktop/windows, src/web/shortcuts.ts, src/system/page.ts -->
-托盘图标左键、右键都试；按 Ctrl+/ 看快捷键列表，逐个试一遍，包括 Ctrl+加号、Ctrl+减号、F11。
+托盘图标左键、右键都试；按 Ctrl+/ 看快捷键列表，逐个试一遍，检查 Ctrl+O 切换文件列表、Ctrl+Shift+H 打开侧栏历史、Ctrl+W 关闭当前标签、Ctrl+Alt+W 和 Ctrl+Shift+W 分别关闭代码或侧栏标签。
 应该看到：左键显示窗口；每个快捷键和列表一致，不会触发浏览器的打印、刷新、查找。
 
 ### 14. 下派
@@ -134,6 +141,27 @@ Codex 可直接使用商店版桌面应用附带的 CLI。Antigravity 需要 agy
 再运行一次安装包覆盖安装；最后在“设置 → 应用”里卸载。
 应该看到：覆盖安装后会话都在；卸载后程序没有了，`%LOCALAPPDATA%\Rymoux` 里的数据还在。
 
+### 17. 阅读与星云
+<!-- 涉及：src/web/Nebula.tsx, src/web/nebulae, src/system/page.css, desktop/windows/sky, src/web/Reader.tsx -->
+浅色、深色各看新会话、长对话、三栏、设置。拖动输入框后双击恢复，切换舒适与紧凑。新会话按 Ctrl+Shift+B，Ctrl+N 更换星云，Esc 返回。用触摸板捏合不规则图片与 PDF。
+检查公式不拥挤，输入框不盖住末条消息，星云无灰雾、无黑边，阅读器缩放不丢失当前阅读位置。
+
+### 18. 标签和恢复
+<!-- 涉及：src/web/App.tsx, src/web/CodePane.tsx, src/system/commands.ts, src/server/index.ts -->
+只在临时项目中按 Ctrl+T 新建一个已有的文件名，确认打开原文件、内容不变。展开侧栏与代码栏，正常关闭后重开，确认恢复会话与标签。
+
+### 19. 文件目录与权限
+<!-- 涉及：src/server/sessionArea.ts, src/server/files.ts, src/server/store.ts, src/server/runner.ts, src/server/delegate.ts, src/system/powershell.ts, src/web/DelegationSettings.tsx -->
+在临时项目建两个会话，分别上传同名不同内容文件并生成同名图。检查主侧栏共享和两会话隔离。把其中一个移到另一临时项目，再删除会话，核对默认保留文件。用测试命令检查授权范围、到期和撤销。只模拟危险命令的权限请求。
+
+### 20. 当前要求、排队和命令记录
+<!-- 涉及：src/web/SessionPane.tsx, src/web/queued.ts, src/web/Composer.tsx, src/web/Message.tsx, src/web/PermissionCard.tsx, src/web/drafts.ts, src/server/runner.ts, src/server/codex.ts, src/server/index.ts -->
+用模拟运行时。主会话标题菜单保存两行要求，恢复对话后检查请求，清空并再次核对。在回复中按 Enter 排队，模拟完成、停止、出错和修改草稿。核对只发送一次。检查临时项目授权卡的目录、范围和期限，确认编辑前的命令记录与新的退出码区分显示。
+
+### 21. 会话之间的布局和阅读位置
+<!-- 涉及：src/web/App.tsx, src/web/places.ts, src/web/ReadingRail.tsx, src/web/SettingsPanel.tsx, desktop/windows/tauri.conf.json -->
+用两个虚构会话打开不同标签，滚到长文中段，切换并重新打开。核对各自的文件、侧栏、滚动位置及设置页版本。确认不会自动运行上次的命令。
+
 ## 在 Windows 上搭建开发环境
 
 1. 安装 [Git](https://git-scm.com/download/win)、[Node.js 26](https://nodejs.org)（x64）、[Rust](https://rustup.rs)（默认的 MSVC 工具链）和 Visual Studio 生成工具里的“使用 C++ 的桌面开发”。WebView2 在 Windows 11 上自带。
@@ -141,7 +169,7 @@ Codex 可直接使用商店版桌面应用附带的 CLI。Antigravity 需要 agy
 3. 取代码并安装依赖：
 
    ```powershell
-   git clone https://github.com/rimoooliii/rymoux.git
+   git clone --branch windows --single-branch https://github.com/rimoooliii/rymoux.git
    cd rymoux
    npm ci
    ```
@@ -160,14 +188,16 @@ Codex 可直接使用商店版桌面应用附带的 CLI。Antigravity 需要 agy
    npm run build:windows
    ```
 
-6. 改外壳时不必每次打包：先 `node scripts/build-windows.mjs stage`，再在 `desktop\windows` 里运行 `cargo run`。用环境变量把它和你正在用的 Rymoux 分开：`RYMOUX_SHELL_APP`（`stage\app` 的完整路径）、`RYMOUX_SHELL_DATA`（另一个数据文件夹）、`RYMOUX_SHELL_PORT`（`4337`）。同一时间只能运行一个外壳，先退出正在用的 Rymoux。
-7. 在 Windows 上修的问题一样走分支和 PR，两边测试都通过才合并。
+   本地试用运行 `npm run build:windows -- local`，输出到 `dist/windows-dev/<版本号>`，不触发上传。
 
-**在 Mac 上试外壳：** 步骤 6 同样可用，不设置变量时自动用端口 4337 和临时数据文件夹。通知只打印在终端里，密钥只在内存里。Windows 专用的代码（`src/platform/windows.rs`）只能在 Windows 上运行。
+6. 改外壳时不必每次打包：先 `node scripts/build-windows.mjs stage`，再在 `desktop\windows` 里运行 `cargo run`。用环境变量把它和你正在用的 Rymoux 分开：`RYMOUX_SHELL_APP`（`stage\app` 的完整路径）、`RYMOUX_SHELL_DATA`（另一个数据文件夹）、`RYMOUX_SHELL_PORT`（`4337`）。同一时间只能运行一个外壳，先退出正在用的 Rymoux。
+
+**在 Mac 上试外壳：** 步骤 6 同样可用，不设置变量时自动用端口 4337 和临时数据文件夹。通知只打印在终端里。Windows 专用的代码（`src/platform/windows.rs`）只能在 Windows 上运行。
 
 ## 已知问题
 
-- **没有代码签名**：安装时 SmartScreen 会警告，少数杀毒软件可能误报。签名证书要付费，需要你决定。
+
+- **没有代码签名**：安装时 SmartScreen 会警告，少数杀毒软件可能误报。本版本未签名。
 - **Claude Code 没有沙盒**：原生 Windows 上它的命令能访问你能访问的一切（[官方说明](https://code.claude.com/docs/en/setup)）。所以它那一档的 worker 默认只读，设置里有说明。
 - **命令审查偏严**：分不清一行命令是给 PowerShell、cmd 还是 Git Bash 的，所以变量、括号、反引号、重定向一律拒绝。worker 会被告知可以用哪些命令。
 - **Git 自动转换换行符**（Git for Windows 默认打开）：撤回一个已经被删掉的文件时，换行符按 Git 的设置写成 CRLF，可能和原来的 LF 不同，内容不变。

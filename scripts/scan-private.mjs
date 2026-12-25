@@ -3,7 +3,7 @@
 import { execFileSync } from "node:child_process";
 import { lstatSync, readdirSync, readFileSync, readlinkSync } from "node:fs";
 import { homedir, hostname, userInfo } from "node:os";
-import { join } from "node:path";
+import { basename, join } from "node:path";
 import { inflateSync } from "node:zlib";
 
 const ask = (command, args) => { try { return execFileSync(command, args, { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).trim(); } catch { return ""; } };
@@ -21,6 +21,18 @@ const quote = (text) => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 // Files are searched as bytes (latin1), as UTF-8 and as UTF-16; a name counts only as a whole word.
 const rules = [...new Map(wanted.map(([kind, value]) => [value.toLowerCase(), [kind, value]])).values()].flatMap(([kind, value]) => {
   const bytes = Buffer.from(value, "utf8").toString("latin1"), wide = Buffer.from(value, "utf16le").toString("latin1");
+  // A one-letter host is also a JS variable, a drive letter and an arbitrary byte.
+  // Match these names in UNC paths, URLs, machine metadata and as entire values.
+  if (kind === "主机名" && value.length === 1) {
+    const host = (name, gap) => {
+      const prefix = ["://", "computername=", "hostname=", "host=", "host: ", "machine: "]
+        .map(part => quote([...part].join(gap) + gap)).join("|");
+      const slash = quote("\\" + gap);
+      const unc = "(?:^|[\\s=:\"']" + gap + ")" + slash + slash + quote(name) + slash + "(?!\\\\)";
+      return new RegExp("^" + quote(name) + "$|" + unc + "|(?:" + prefix + ")" + quote(name) + "(?![a-z0-9])", "i");
+    };
+    return [[kind, host(bytes, "")], [kind, host(wide, "\0")]];
+  }
   return [[kind, new RegExp(`(?<![A-Za-z0-9])${quote(bytes)}(?![A-Za-z0-9])`, "i")], [kind, new RegExp(`(?<![A-Za-z0-9]\0)${quote(wide)}(?![A-Za-z0-9])`, "i")]];
 });
 rules.push(["形似密钥", /(?<![A-Za-z0-9_-])(?:sk-(?:ant|proj|svcacct|admin)-[A-Za-z0-9_-]{20,}|sk-[A-Za-z0-9_]{20,}|gh[pousr]_[A-Za-z0-9]{30,}|github_pat_[A-Za-z0-9_]{30,}|AKIA[0-9A-Z]{16}|AIza[A-Za-z0-9_-]{35}|xox[abprs]-[A-Za-z0-9-]{20,})(?![A-Za-z0-9])/],
@@ -32,12 +44,11 @@ function search(text, where) {
     const match = pattern.exec(text);
     if (!match) continue;
     found++;
-    const around = text.slice(Math.max(0, match.index - 40), match.index + match[0].length + 40).replace(/[^\x20-\x7e]/g, "·");
-    console.error(`发现${kind}：${where}\n    ${around}`);
+    console.error("发现" + kind + "：" + where + "（位置 " + match.index + "）");
   }
 }
 function visit(path) {
-  search(Buffer.from(path.split("/").pop(), "utf8").toString("latin1"), path + "（文件名）");
+  search(Buffer.from(basename(path), "utf8").toString("latin1"), path + "（文件名）");
   const info = lstatSync(path);
   if (info.isSymbolicLink()) return search(Buffer.from(readlinkSync(path), "utf8").toString("latin1"), path + "（链接目标）");
   if (info.isDirectory()) { for (const name of readdirSync(path)) visit(join(path, name)); return; }

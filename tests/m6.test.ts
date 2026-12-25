@@ -1,3 +1,4 @@
+import { system } from "../src/system/index.js";
 import { mkdir, mkdtemp, readFile, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -50,10 +51,14 @@ test("preserves runtime bindings and sends only the unseen turns on return", asy
     await send("start anew", claude, true);
     expect(runs[3].native).not.toBe(runs[0].native);
     expect(runs[3].prompt).toContain("<handoff>");
-    const file = await readFile(join(root, ".rymoux", "conversations", session.id + ".md"), "utf8");
-    expect(file).toContain("## [助手 · Claude Code]");
-    expect(file).toContain("codex-only question");
-    expect(await readFile(join(root, ".rymoux", ".gitignore"), "utf8")).toBe("*\n");
+    const transcript = join(root, ".rymoux", "conversations", session.id + ".md");
+    if (system.sessionFolders) await expect(readFile(transcript)).rejects.toMatchObject({ code: "ENOENT" });
+    else {
+      const file = await readFile(transcript, "utf8");
+      expect(file).toContain("## [助手 · Claude Code]");
+      expect(file).toContain("codex-only question");
+      expect(await readFile(join(root, ".rymoux", ".gitignore"), "utf8")).toBe("*\n");
+    }
     const all = await store.messages(session.id);
     expect(all.map(({ seq }) => seq)).toEqual([1, 2, 3, 4, 5, 6, 7, 8]);
     expect(sinceLast(all, 0, 4, {}, ".rymoux/conversations/main.md")).not.toContain("first question");

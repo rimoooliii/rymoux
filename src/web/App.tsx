@@ -11,6 +11,8 @@ import { Icon } from "./Icon.js";
 import { desktopHandlers } from "./desktop.js";
 import { collectProjects, ProjectList, type SidebarActions, type SidebarProject } from "./ProjectList.js";
 import { runtimeColor } from "./ModelPicker.js";
+import { Commands, navigateList } from "./Commands.js";
+import type { Command } from "../system/commands.js";
 import { covered, neighbour, shortcutFor } from "./shortcuts.js";
 import { RunMark, type RunState } from "./RunMark.js";
 import { ChangesPanel } from "./Changes.js";
@@ -19,6 +21,8 @@ import { watchActivity, type Activity } from "./stream.js";
 import { readPreference, writePreference } from "./preferences.js";
 import { RoleEditor } from "./RoleEditor.js";
 import { SessionPane, type DraftQuote } from "./SessionPane.js";
+import { unqueue } from "./queued.js";
+import { placeOf, keepPlace, forgetPlace, rememberSideDraft, type SideTab } from "./places.js";
 import { dropDrafts, loadDrafts, saveDraft } from "./drafts.js";
 import { MemoryPanel } from "./MemoryPanel.js";
 import { SettingsPanel } from "./SettingsPanel.js";
@@ -35,8 +39,6 @@ import { sayWith, useLanguage } from "./language.js";
 const CodePane = lazy(() => import("./CodePane.js").then(({ CodePane }) => ({ default: CodePane })));
 const codeDocs = () => import("./codeDocs.js");
 
-/** A side tab holds a side conversation, or the changes view (whole session, or one turn when `message` is set). */
-type SideTab = { key: number; id?: string; changes?: { message?: string }; code?: boolean };
 type SideState = { parent: string; tabs: SideTab[]; active: number };
 /** The code column of one main session. `parked`: put away because an agent changes files; it comes back afterwards. */
 type CodeState = { files: string[]; active?: string; line?: { number: number; token: number }; open: boolean; parked?: boolean; revision: number; terminal?: boolean };
@@ -86,13 +88,15 @@ export function App() {
     };
   }, []);
   const [memory, setMemory] = useState<SidebarProject>();
+  const [commandsOpen, setCommandsOpen] = useState(false);
+  const returnTo = useRef<HTMLElement | null>(null);
   const [panel, setPanel] = useState<"settings" | "runtimes" | "advanced" | "roles">();
   const [sidebar, setSidebar] = useState(() => readPreference("sidebar") !== "closed");
   const [query, setQuery] = useState("");
   const [error, setError] = useState("");
   // Side panel: one set of tabs per main session; each tab is its own side session (and its own agent process).
   const [sides, setSides] = useState<Record<string, SideState>>({});
-  const tabKey = useRef(0);
+  const tabKey = useRef(pageSystem.command ? Date.now() : 0);
   const [sideVisible, setSideVisible] = useState(false);
   const [sideHistory, setSideHistory] = useState<Record<string, SessionSummary[]>>({});
   const [leftWidth, setLeftWidth] = useState(() => clamp(stored("leftWidth", left.initial), left.min, left.max));
@@ -103,6 +107,8 @@ export function App() {
   const [quotes, setQuotes] = useState<(DraftQuote & { target: string | number })[]>([]);
   const quoteId = useRef(0);
   function enqueue(target: string | number, text: string, sourceId?: string, formulaSource?: string, code?: CodeRef) {
+    if (typeof target === "string") unqueue(target);
+    else if (selected) unqueue(sides[selected]?.tabs.find(tab => tab.key === target)?.id);
     const quote = { id: ++quoteId.current, target, text, sourceId, formulaSource, code };
     setQuotes(current => [...current, quote]);
   }
@@ -111,7 +117,7 @@ export function App() {
   const quotesRestored = useRef(false);
   const savedTargets = useRef(new Set<string>());
   useEffect(() => {
-    void dropDrafts((key) => key.startsWith("side:")).then(() => loadDrafts()).then((drafts) => {
+    void dropDrafts((key) => key.startsWith("side:") && !rememberSideDraft(key)).then(() => loadDrafts()).then((drafts) => {
       const restoredQuotes = Object.entries(drafts ?? {}).flatMap(([target, draft]) => (draft.quotes ?? []).map((quote) => ({ ...quote, id: ++quoteId.current, target })));
       setQuotes((current) => [...restoredQuotes, ...current]);
       for (const { target } of restoredQuotes) savedTargets.current.add(target);
@@ -191,13 +197,13 @@ export function App() {
   }
   // Every mounted conversation asks for the status after a reconnection: one request serves them all.
   const statusRequest = useRef<Promise<void>>(undefined);
-  function refreshStatus(probe?: "dsh") {
+  function refreshStatus(probe?: string) {
     if (probe) return loadStatus(probe);
     statusRequest.current ??= loadStatus().finally(() => { statusRequest.current = undefined; });
     return statusRequest.current;
   }
-  async function loadStatus(probe?: "dsh") {
-    const next = await api<Status>(probe === "dsh" ? "/status?probe=dsh" : "/status");
+  async function loadStatus(probe?: string) {
+    const next = await api<Status>(probe ? "/status?probe=" + encodeURIComponent(probe) : "/status");
     const deepseek = next.runtimes.find(({ id }) => id === "deepseek");
     if (deepseek && deepseek.reason === "请设置 DEEPSEEK_API_KEY" && await desktopHandlers()?.deepseekKey?.postMessage("status").catch(() => false)) {
       deepseek.available = true;
@@ -222,7 +228,8 @@ export function App() {
   function select(id?: string) {
     navigation.current++; setTarget(undefined);
     changed.current = true;
-    if (drawer) setSideVisible(false);
+    if (pageSystem.command && id && id !== selected) restoreWorkspace(id, drawer);
+    else if (drawer) setSideVisible(false);
     setSelected(id);
     setPanel(undefined);
     if (!id) { setDraftDirectory(""); setDraftKey((value) => value + 1); }
@@ -239,7 +246,8 @@ export function App() {
   const [sky, setSky] = useState(false);
   const [nebula, setNebula] = useState<{ item: Nebula; leaving?: boolean }>();
   useEffect(() => {
-    if (!nebula || selected || nebula.leaving) { setSky(false); return; }
+    if (selected || nebula?.leaving) { setSky(false); return; }
+    if (!nebula) return;
     function viewSky(event: KeyboardEvent) {
       if (event.isComposing || covered()) return;
       const toggle = pageSystem.skyShortcut(event);
@@ -247,7 +255,11 @@ export function App() {
       if (!toggle && event.key === "F11") return;
       event.preventDefault();
       event.stopImmediatePropagation();
-      if (!event.repeat && (toggle || event.key === "Escape")) setSky(!sky);
+      if (event.repeat) return;
+      if (toggle || event.key === "Escape") setSky(!sky);
+      else if (sky && event.ctrlKey && !event.altKey && !event.metaKey && !event.shiftKey && event.key.toLowerCase() === "n") {
+        setNebula({ item: nextNebula() });
+      }
     }
     window.addEventListener("keydown", viewSky, true);
     return () => window.removeEventListener("keydown", viewSky, true);
@@ -488,6 +500,7 @@ export function App() {
   const codeOnScreen = codeOpen || (codeLayout === "side" && sideState?.tabs.some((tab) => tab.code)) ? { files: codeState.files, active: codeState.active } : undefined;
   const codePane = (tabs?: ReactNode, close?: () => void) => selected && <Suspense fallback={<div className="code-empty">{say("正在打开…")}</div>}>
     <CodePane key={selected} session={selected} cwd={sessions.find(({ id }) => id === selected)?.cwd} files={codeState.files} active={codeState.active} line={codeState.line} locked={editing} revision={codeState.revision}
+      pending={pendingCode} done={() => setPendingCode(undefined)} blank={() => updateCode(selected, () => ({active: undefined, line: undefined}))}
       quote={codeQuote} select={(path) => openCode(path)} closeFile={(path) => void closeCodeFile(path).catch(report)} close={close ?? (() => closeCode(selected))} tabs={tabs}
       terminal={Boolean(codeState.terminal)} setTerminal={(on) => setTerminal(selected, on)} folded={full} fold={tabs ? undefined : () => setMainFolded(!mainFolded)} leading={full && !leftOpen ? sidebarButton : undefined}
       drop={(paths) => void api<string[]>("/sessions/" + selected + "/dropped", "POST", { paths }).then((names) => { if (names.length) for (const name of names) openCode(name); else setError(say("只能打开文件，不能打开文件夹")); }).catch(report)}
@@ -495,9 +508,11 @@ export function App() {
       system={(path, how) => void api("/sessions/" + selected + "/open", "POST", { path, reveal: how?.reveal, app: how?.app }).catch(report)} />
   </Suspense>;
   function newTab() {
-    if (!sideState) return;
+    if (!selected) return;
     const key = ++tabKey.current;
-    updateSide(sideState.parent, (state) => ({ ...state, tabs: [...state.tabs, { key }], active: key }));
+    if (!sideState) void refreshSide(selected).catch(report);
+    setSides(previous => ({ ...previous, [selected]: { parent: selected, tabs: [...previous[selected]?.tabs ?? [], { key }], active: key } }));
+    setSideVisible(true);
   }
   function openInTab(id?: string) {
     if (!sideState) return;
@@ -524,12 +539,54 @@ export function App() {
     await refreshSide(parent);
   }
 
+  // Load only the selected conversation. Keep a saved side layout until its tabs have been checked
+  // against this parent's history. Never reopen terminals or execute a command on startup.
+  const loadingTabs = useRef(new Set<string>());
+  function restoreWorkspace(id: string, narrow: boolean) {
+    const place = placeOf(id);
+    if (!codes[id] && place.code) updateCode(id, () => place.code!);
+    setSideVisible(!narrow && Boolean(place.side?.open));
+    const saved = place.side;
+    if (!saved || sides[id] || loadingTabs.current.has(id)) return;
+    loadingTabs.current.add(id);
+    void refreshSide(id).then(history => {
+      const tabs = saved.tabs.filter(t => !t.id || history.some(s => s.id === t.id));
+      const active = tabs.find(t => t.key === saved.active) ?? tabs[0];
+      if (active) setSides(previous => previous[id] ? previous : { ...previous, [id]: { parent: id, tabs, active: active.key } });
+      else keepPlace(id, { side: undefined });
+    }).catch(report).finally(() => loadingTabs.current.delete(id));
+  }
   useEffect(() => {
-    void refreshSessions().then((result) => { if (!changed.current) setSelected(result.find((item) => !item.empty)?.id); setLoaded(true); }).catch(report);
+    void refreshSessions().then(result => {
+      if (changed.current) { setLoaded(true); return; }
+      const raw = pageSystem.command && readPreference("lastWorkspace");
+      const last: { id?: string; files?: string[]; active?: string; code: boolean; side?: SideState } | null = raw ? JSON.parse(raw) : null;
+      const id = last && (!last.id || result.some(item => item.id === last.id)) ? last.id : result.find(item => !item.empty)?.id;
+      if (pageSystem.command && id) {
+        if (last?.id === id && last.files && !placeOf(id).code) keepPlace(id, {
+          code: { files: last.files, active: last.active, open: last.code },
+          side: last.side && { tabs: last.side.tabs, active: last.side.active, open: true },
+        });
+        restoreWorkspace(id, false);
+      }
+      setSelected(id);
+      setLoaded(true);
+    }).catch(error => { setLoaded(true); report(error); });
     void refreshStatus().catch(report);
     void refreshRoles().catch(report);
     void api<Record<string, ProjectDisplay>>("/projects").then(setProjectSettings).catch(report);
   }, []);
+  useEffect(() => {
+    if (!loaded || !pageSystem.command) return;
+    // Persist identifiers and layout only. Never reopen a terminal or run a command on startup.
+    const files = codeState.files.filter(path => !/^(?:[A-Za-z]:|[\\/])/.test(path));
+    const active = codeState.active && files.includes(codeState.active) ? codeState.active : undefined;
+    localStorage.setItem("rymoux.lastWorkspace", JSON.stringify({ id: selected }));
+    if (selected) keepPlace(selected, {
+      code: { files, active, open: codeOpen || !!codeState.parked },
+      ...(sideState && { side: { tabs: sideState.tabs, active: sideState.active, open: sideOpen } }),
+    });
+  }, [loaded, selected, codeOpen, codeState.parked, codeState.files, codeState.active, sideOpen, sideState]);
   /** A delegation line under a reply opens the activity panel; its rows open the workers in the side panel. */
   function showWorkers() { setActivityOpen(true); }
   function showSideResult(parent: string, id: string) {
@@ -603,38 +660,147 @@ export function App() {
     window.addEventListener("drop", guard);
     return () => { window.removeEventListener("dragover", guard); window.removeEventListener("drop", guard); };
   }, []);
-  useEffect(() => {
-    const toggle = () => { if (sideOpen) setSideVisible(false); else void openSide().catch(report); };
-    function shortcut(event: KeyboardEvent) {
-      const action = shortcutFor(event);
-      if (!action) return;
-      event.preventDefault();
-      if (event.repeat || covered()) return;
-      if (action === "search") { showSidebar(true); requestAnimationFrame(() => search.current?.focus()); }
-      else if (action === "sidebar") showSidebar(!sidebar);
-      else if (action === "side") toggle();
-      else if (action === "code") { if (!selected) return; if (codeOpen) closeCode(selected); else if (codeLayout === "side" && sideOpen && sideState?.tabs.find(({ key }) => key === sideState.active)?.code) setSideVisible(false); else openCode(codeState.active); }
-      else if (action === "main") { if (codeOpen) setMainFolded(!mainFolded); }
-      else if (action === "terminal") {
+  function dismissCommands() {
+    setCommandsOpen(false);
+    returnTo.current?.focus({ preventScroll: true });
+  }
+  function execute(action: Command) {
+    const root = app.current!;
+    const focused = document.activeElement;
+    const inSide = !!focused?.closest(".side-pane"), inCode = !!focused?.closest(".code-pane-body");
+    const sideTab = sideState?.tabs.find(t => t.key === sideState.active);
+    const visibleCode = codeOpen || !!(sideOpen && sideTab?.code);
+    const codeRoot = root.querySelector<HTMLElement>(".code-pane .code-pane-body,.side-pane.open .side-tab-pane:not([hidden]) .code-pane-body");
+    const conversation = inSide && !inCode ? ".side-pane.open .side-tab-pane:not([hidden]) .side-session" : ".main:not(.side-session)";
+    const current = [...root.querySelectorAll<HTMLElement>(conversation)].find(el => el.offsetWidth);
+    const jump = (selector: string) => requestAnimationFrame(() => {
+      const element = [...root.querySelectorAll<HTMLElement>(selector)].find(el => el.offsetWidth);
+      element?.focus({ preventScroll: true });
+      element?.scrollIntoView({ block: "nearest" });
+    });
+    const switchAside = () => { if (sideOpen) hideSide(); else void openSide().catch(report); };
+    switch (action) {
+      case "palette":
+        returnTo.current = focused as HTMLElement;
+        setCommandsOpen(true); break;
+      case "new": select(); break;
+      case "settings": returnTo.current = focused as HTMLElement; setPanel("settings"); break;
+      case "find": window.dispatchEvent(new Event("rymoux:find")); break;
+      case "focusList": showSidebar(true); jump(".sidebar .session.selected .nav-main,.sidebar:not(:has(.selected.session)) .new-chat"); break;
+      case "focusMain": setMainFolded(false); if (drawer) hideSide(); jump(".main:not(.side-session) .composer textarea"); break;
+      case "focusSide": case "history": {
         if (!selected) return;
-        const shown = codeOpen || (codeLayout === "side" && sideOpen && sideState?.tabs.find(({ key }) => key === sideState.active)?.code);
-        setTerminal(selected, !(shown && codeState.terminal));
-        if (!shown) openCode(codeState.active);
+        const enter = () => requestAnimationFrame(() => {
+          const pane = root.querySelector(".side-pane.open .side-tab-pane:not([hidden])");
+          if (action === "history") pane?.querySelector<HTMLButtonElement>(".side-history")?.click();
+          else (pane?.querySelector("textarea") ?? pane?.querySelector<HTMLElement>(".side-tab.active"))?.focus();
+        });
+        if (action === "history" && (sideTab?.code || sideTab?.changes)) {
+          const chat = sideState?.tabs.find(t => !t.changes && !t.code);
+          if (chat) updateSide(selected, s => ({ ...s, active: chat.key })); else newTab();
+          setSideVisible(true); enter();
+        } else void openSide().then(enter).catch(report);
+        break;
       }
-      else if (action === "sideChat") { if (sideState) { newTab(); setSideVisible(true); } else void openSide().catch(report); }
-      else if (action === "changes") {
-        const showing = sideOpen && sideState?.tabs.find(({ key }) => key === sideState.active)?.changes;
-        if (showing) setSideVisible(false);
-        else if (sessions.find(({ id }) => id === selected)?.projectPath) void openChanges().catch(report);
-      } else {
+      case "focusCode": case "tree": case "blank": {
+        if (!selected) return;
+        if (!visibleCode) openCode(codeState.active);
+        const operate = (pane: HTMLElement) => {
+          if (action === "focusCode") (pane.querySelector<HTMLElement>(".cm-content") ?? pane.querySelector<HTMLElement>(".tree-row,.code-tabs button"))?.focus();
+          else if (action === "blank" || visibleCode || !pane.querySelector(".code-tree")) pane.querySelector<HTMLButtonElement>(action === "tree" ? ".tree-toggle" : ".code-new")?.click();
+        };
+        if (codeRoot) operate(codeRoot);
+        else setPendingCode(action);
+        break;
+      }
+      case "run": case "preview": codeRoot?.querySelector<HTMLButtonElement>(action === "run" ? ".file-run" : ".file-preview")?.click(); break;
+      case "closeSide": case "closeCode": case "close":
+        if (sideState && sideOpen && (action === "closeSide" || (action === "close" && inSide && !inCode && !sideTab?.code))) {
+          void closeTab(sideState.active).catch(report);
+        } else if (visibleCode && action !== "closeSide") {
+          if (!codeState.active && codeState.files.length) openCode(codeState.files.at(-1));
+          else if (codeState.active) void closeCodeFile(codeState.active).catch(report);
+          else if (codeOpen && selected) closeCode(selected); else hideSide();
+        } else if (action === "close" && sideOpen && sideState) void closeTab(sideState.active).catch(report);
+        break;
+      case "nextTab": case "prevTab": {
+        const delta = action === "nextTab" ? 1 : -1;
+        if (inSide && !inCode && !sideTab?.code && sideState && selected) {
+          const { tabs, active } = sideState;
+          const key = tabs[(tabs.findIndex(t => t.key === active) + delta + tabs.length) % tabs.length].key;
+          updateSide(selected, state => ({ ...state, active: key }));
+          jump(".side-pane.open .side-tab-pane:not([hidden]) .side-tab.active");
+        } else if (visibleCode && codeState.files.length) {
+          const { files, active } = codeState;
+          openCode(files[(files.indexOf(active ?? "") + delta + files.length) % files.length]);
+        }
+        break;
+      }
+      case "compose": current?.querySelector("textarea")?.focus(); break;
+      case "attach": case "model": current?.querySelector<HTMLButtonElement>(action === "attach" ? ".attach" : ".model-pill")?.click(); break;
+      case "up": case "down": {
+        const scroller = current?.querySelector(".scroller");
+        if (!scroller) return;
+        const top = scroller.getBoundingClientRect().top + 12;
+        const items = [...scroller.querySelectorAll<HTMLElement>("article[data-message]")];
+        const item = action === "up" ? items.findLast(el => el.getBoundingClientRect().top < top - 3) : items.find(el => el.getBoundingClientRect().top > top + 3);
+        if (item) scroller.scrollBy({ top: item.getBoundingClientRect().top - top });
+        else scroller.scrollTop = action === "up" ? 0 : scroller.scrollHeight;
+        break;
+      }
+      case "sky":
+        if (selected) select();
+        setSky(true);
+        break;
+      case "search": showSidebar(true); requestAnimationFrame(() => search.current?.focus()); break;
+      case "sidebar": showSidebar(!leftOpen); break;
+      case "side": switchAside(); break;
+      case "code": if (selected) { if (codeOpen) closeCode(selected); else if (visibleCode) hideSide(); else openCode(codeState.active); } break;
+      case "main": if (codeOpen) setMainFolded(!mainFolded); break;
+      case "terminal": if (selected) { setTerminal(selected, !(visibleCode && codeState.terminal)); if (!visibleCode) openCode(codeState.active); } break;
+      case "sideChat": newTab(); break;
+      case "changes":
+        if (sideOpen && sideTab?.changes) hideSide();
+        else if (sessions.find(item => item.id === selected)?.projectPath) void openChanges().catch(report);
+        break;
+      case "next": case "previous": {
         const id = neighbour(action === "next" ? 1 : -1, selected, sessions, collectProjects(sessions, projectSettings));
         if (id && id !== selected) select(id);
       }
     }
+  }
+  const [pendingCode, setPendingCode] = useState<"focusCode" | "tree" | "blank">();
+  useEffect(() => {
+    const toggle = () => execute("side");
+    function shortcut(event: KeyboardEvent) {
+      if (event.isComposing || event.keyCode === 229 || event.defaultPrevented) return;
+      const target = event.target as HTMLElement;
+      if (pageSystem.command) {
+        if (sky) return;
+        if (target.closest?.(".terminal-view") && event.ctrlKey && /^[a-z]$/i.test(event.key)) return;
+        navigateList(event);
+        if (event.defaultPrevented) return;
+        if (event.key === "F5" || event.ctrlKey && !event.altKey && event.key.toLowerCase() === "p") event.preventDefault();
+        if (event.key === "Escape" && panel && !document.querySelector(".menu,.dialog-backdrop,dialog[open]")) {
+          event.preventDefault(); event.stopPropagation(); setPanel(undefined); returnTo.current?.focus(); return;
+        }
+      }
+      const action = pageSystem.command?.(event) ?? shortcutFor(event);
+      if (!action) return;
+      if (pageSystem.command && action === "find" && target.closest?.(".cm-editor")) return;
+      event.preventDefault();
+      if (pageSystem.command) event.stopImmediatePropagation();
+      if (event.repeat || covered()) return;
+      execute(action);
+    }
+    const capture = Boolean(pageSystem.command);
+    const palette = () => { if (pageSystem.command && !covered() && !sky) execute("palette"); };
+    window.addEventListener("rymoux:commands", palette);
     window.addEventListener("rymoux:collaboration", toggle);
-    window.addEventListener("keydown", shortcut);
-    return () => { window.removeEventListener("rymoux:collaboration", toggle); window.removeEventListener("keydown", shortcut); };
-  }, [sideOpen, selected, sides, sessions, sidebar, projectSettings, codes, codeLayout, mainFolded]);
+    window.addEventListener("keydown", shortcut, capture);
+    return () => { window.removeEventListener("rymoux:commands", palette); window.removeEventListener("rymoux:collaboration", toggle); window.removeEventListener("keydown", shortcut, capture); };
+  });
+
 
   const projects = collectProjects(sessions, projectSettings);
   async function patchSession(id: string, fields: object) {
@@ -683,6 +849,7 @@ export function App() {
       destination, members, sessionId: session?.id, confirmPath: trash ? source : undefined,
     }));
     if (action === "delete") {
+      for (const id of members) forgetPlace(id);
       if (selected && members.includes(selected)) select();
       setRecent(previous => previous.filter(id => !members.includes(id)));
     } else {
@@ -703,13 +870,20 @@ export function App() {
     pin: (session) => void patchSession(session.id, { pinned: !session.pinned }).catch(report),
     rename: (session) => void askText({ title: say("重命名会话"), value: session.title }).then((title) => title ? patchSession(session.id, { title }) : undefined).catch(report),
     move: (session, path) => void patchSession(session.id, { cwd: path }).catch(report),
-    remove: (session) => void askConfirm({ title: say("删除「{title}」？", { title: titled(session.title) }), message: say("会话记录会被永久删除，无法恢复。"), danger: true, confirm: say("删除") })
-      .then(async (ok) => {
-        if (!ok) return;
-        await api("/sessions/" + session.id, "DELETE");
-        if (session.id === selected) select();
-        await refreshSessions();
-      }).catch(report),
+    remove: (session) => {
+      let trashFiles = false;
+      void askConfirm({ title: say("删除「{title}」？", { title: titled(session.title) }),
+        message: <>{say("会话记录会被永久删除，无法恢复。")}
+          {session.fileArea && !session.parentId && <label><input type="checkbox" onChange={e => { trashFiles = e.currentTarget.checked; }} />
+            {" "}{say("同时将本会话的文件夹移到废纸篓")}<br /><small>{session.fileArea}</small></label>}</>,
+        danger: true, confirm: say("删除") }).then(async ok => {
+          if (!ok) return;
+          await api("/sessions/" + session.id + (trashFiles ? "?trashFiles=1" : ""), "DELETE");
+          forgetPlace(session.id);
+          if (session.id === selected) select();
+          await refreshSessions();
+        }).catch(report);
+    },
   };
 
   const sidebarButton = <button type="button" className="icon-button" aria-controls="session-sidebar" aria-expanded={leftOpen}
@@ -809,8 +983,12 @@ export function App() {
         setCollected(undefined);
         void api("/knowledge/" + collected.id + "?hash=" + collected.hash, "DELETE").catch(report);
       }}>{say("撤销")}</button></p>}
+    {commandsOpen && <Commands close={dismissCommands} run={action => {
+      dismissCommands();
+      requestAnimationFrame(() => execute(action));
+    }} />}
     {panel && <div className="modal" onMouseDown={(event) => { if (event.target === event.currentTarget) setPanel(undefined); }}>
-      {panel && panel !== "roles" ? <SettingsPanel key={panel} initialTab={panel === "settings" ? "general" : panel} contact={status?.contact} runtimes={status?.runtimes ?? []} busy={Boolean(status?.locked || status?.sideLocked)} close={() => setPanel(undefined)} refresh={refreshStatus} report={report} />
+      {panel && panel !== "roles" ? <SettingsPanel key={panel} initialTab={panel === "settings" ? "general" : panel} desktopVersion={status?.desktopVersion} contact={status?.contact} runtimes={status?.runtimes ?? []} busy={Boolean(status?.locked || status?.sideLocked)} close={() => setPanel(undefined)} refresh={refreshStatus} report={report} />
         : <RoleEditor roles={roles} projectRoles={projectRoles} refresh={refreshRoles} close={() => setPanel(undefined)} report={report} />}
     </div>}
     {specLibrary && <SpecLibrary close={() => setSpecLibrary(false)} />}

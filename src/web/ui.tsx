@@ -98,7 +98,7 @@ export function ContextMenu({ x, y, close, children }: { x: number; y: number; c
 }
 
 // ---------- dialogs ----------
-type Request = { id: number; title: string; message?: ReactNode; confirm: string; danger?: boolean; input?: { label?: string; value: string; placeholder?: string };
+type Request = { id: number; title: string; message?: ReactNode; confirm: string; danger?: boolean; input?: { label?: string; value: string; placeholder?: string; lines?: number };
   resolve: (value: string | boolean | null) => void };
 let requests: Request[] = [];
 let nextId = 0;
@@ -112,13 +112,14 @@ function push(request: Omit<Request, "id" | "resolve">) {
 }
 export const askConfirm = (options: { title: string; message?: ReactNode; confirm?: string; danger?: boolean }) =>
   push({ confirm: say("确定"), ...options }).then((value) => value === true);
-export const askText = (options: { title: string; label?: string; value?: string; placeholder?: string; confirm?: string }) =>
-  push({ title: options.title, confirm: options.confirm ?? say("保存"), input: { label: options.label, value: options.value ?? "", placeholder: options.placeholder } })
+export const askText = (options: { title: string; label?: string; value?: string; placeholder?: string; lines?: number; confirm?: string }) =>
+  push({ title: options.title, confirm: options.confirm ?? say("保存"), input: { label: options.label, value: options.value ?? "", placeholder: options.placeholder, lines: options.lines } })
     .then((value) => typeof value === "string" ? value : null);
 
 function Dialog({ request }: { request: Request }) {
   const [value, setValue] = useState(request.input?.value ?? "");
   const input = useRef<HTMLInputElement>(null);
+  const area = useRef<HTMLTextAreaElement>(null);
   const confirmButton = useRef<HTMLButtonElement>(null);
   const finish = (result: string | boolean | null) => {
     requests = requests.filter(({ id }) => id !== request.id);
@@ -126,11 +127,12 @@ function Dialog({ request }: { request: Request }) {
     request.resolve(result);
   };
   useEffect(() => {
-    if (input.current) { input.current.focus(); input.current.select(); } else confirmButton.current?.focus();
+    if (area.current) area.current.focus();
+    else if (input.current) { input.current.focus(); input.current.select(); } else confirmButton.current?.focus();
   }, []);
   const submit = () => {
     if (!request.input) return finish(true);
-    if (value.trim()) finish(value.trim());
+    if (request.input.lines || value.trim()) finish(value.trim());
   };
   return <div className="dialog-backdrop" onPointerDown={(event) => { if (event.target === event.currentTarget) finish(request.input ? null : false); }}>
     <form role="dialog" aria-modal="true" aria-label={request.title} className="dialog" onSubmit={(event) => { event.preventDefault(); submit(); }}
@@ -138,11 +140,12 @@ function Dialog({ request }: { request: Request }) {
       <h2>{request.title}</h2>
       {request.message && <div className="dialog-message">{request.message}</div>}
       {request.input && <label className="dialog-field">{request.input.label && <span>{request.input.label}</span>}
-        <input ref={input} value={value} placeholder={request.input.placeholder} onChange={(event) => setValue(event.target.value)} /></label>}
+        {request.input.lines ? <textarea ref={area} rows={request.input.lines} maxLength={2000} value={value} placeholder={request.input.placeholder} onChange={(event) => setValue(event.target.value)} />
+          : <input ref={input} value={value} placeholder={request.input.placeholder} onChange={(event) => setValue(event.target.value)} />}</label>}
       <div className="dialog-actions">
         <button type="button" className="button" onClick={() => finish(request.input ? null : false)}>{say("取消")}</button>
         <button ref={confirmButton} type="submit" className={"button " + (request.danger ? "danger" : "primary")}
-          disabled={Boolean(request.input && !value.trim())}>{request.confirm}</button>
+          disabled={Boolean(request.input && !request.input.lines && !value.trim())}>{request.confirm}</button>
       </div>
     </form>
   </div>;

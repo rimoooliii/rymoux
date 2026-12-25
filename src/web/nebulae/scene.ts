@@ -3,10 +3,10 @@
 // picture through a soft filter, thinning out into the page.
 import type { Nebula } from "./list.js";
 
-export interface Material { image: ImageBitmap; depth: ImageBitmap; sprites: ImageBitmap; stars: number[][]; width: number; height: number }
+export interface Material { flow?: "radial" | "filament"; image: ImageBitmap; depth: ImageBitmap; sprites: ImageBitmap; stars: number[][]; width: number; height: number }
 export interface View { width: number; height: number; scale: number; dark: boolean; paper: [number, number, number] }
 
-const grains = 420_000, streaks = 46_000, columns = 128, rows = 96;
+const motes = 32_000, grains = 420_000, streaks = 46_000, columns = 128, rows = 96;
 
 // A point of the picture at depth z (near is positive) lies on the line from the resting viewpoint through its place in
 // the picture, so that at rest the picture is exactly the original; every step aside pulls the depths apart.
@@ -15,19 +15,35 @@ precision highp float; precision highp int;
 uniform sampler2D image, relief;
 uniform vec2 frame, centre, size;
 uniform vec3 eye;
-uniform float time, scale, dark, quiet;
+uniform float time, scale, dark, quiet, flow;
 uniform vec4 hole;
 float hash(uint n) { n = (n << 13U) ^ n; n = n * (n * n * 15731U + 789221U) + 1376312589U; return float(n & 0x7fffffffU) / float(0x7fffffff); }
 // Around a black hole space is a well: the nearer to the middle, the deeper.
-float near(vec2 at) { return hole.w > 0.0 ? 0.1 - 0.5 / (0.6 + length((at - hole.xy) * size) / hole.z) : texture(relief, at).r * 0.8 - 0.58; }
+float near(vec2 at) { return hole.w > 0.0 ? 0.1 - 0.5 / (0.6 + length((at - hole.xy) * size) / hole.z) : (flow > 0.0 ? textureLod(relief, at, 3.0).r : texture(relief, at).r) * 0.8 - 0.58; }
 vec3 place(vec2 at, float z) {
   vec2 flat_ = (at - centre) * size;
   float reach = 1.0 - z;
   vec2 seen = (flat_ * reach - eye.xy) / max(0.05, reach - eye.z);
   return vec3(seen.x / frame.x, -seen.y / frame.y, reach - eye.z);
 }
+// A tangent to the local gas contours, oriented along the prevailing wind.
+// The same vector field carries the material, dust and moving illumination.
+vec2 wind(vec2 at) {
+  vec2 delta = (at - centre) * size;
+  if (flow == 1.0) return delta / max(length(delta), .12);
+  return textureLod(relief, at, 0.0).gb * 2.0 - 1.0;
+}
 // The gas itself stirs, a few points at most and over a minute or more: one continuous motion, so nothing blurs.
 vec2 sway(vec2 at) {
+  if (flow > 0.0) {
+    if (hole.w > 0.0) return vec2(0);
+    vec2 d = (at - centre) * size;
+    vec2 along = flow == 1.0 ? wind(at) : textureLod(relief, at, 4.0).gb * 2.0 - 1.0;
+    float distanceAlong = flow == 1.0 ? length(d) : dot(d, vec2(.8,-.6));
+    float wave = sin(time * .32 - distanceAlong * 3.8);
+    float swell = sin(time * .24 - distanceAlong * 2.1 + d.y * 1.2);
+    return along * (.012 * wave + .009 * swell) / size;
+  }
   return 0.0016 * vec2(sin(at.y * 9.0 + time * 0.083) + 0.6 * sin(at.x * 13.0 - at.y * 6.0 + time * 0.057), sin(at.x * 8.0 - time * 0.071) + 0.6 * sin(at.y * 14.0 + at.x * 5.0 - time * 0.049));
 }
 // The middle, where the greeting and the composer are, stays quiet.
@@ -36,15 +52,35 @@ float calm(vec2 at, float much) { return 1.0 - much * quiet * exp(-pow(abs(at.x)
 float rim(vec2 at) { vec2 d = min(at, 1.0 - at); return smoothstep(0.0, 0.035, min(d.x * size.x / size.y, d.y)); }
 `;
 const cloudVertex = space + `
-out vec2 at; out vec2 seen;
+out vec2 at; out vec2 seen; out float intensity;
 void main() {
   ivec2 cell = ivec2(gl_VertexID / 6 % ${columns}, gl_VertexID / 6 / ${columns});
   int corner = gl_VertexID % 6;
   cell += ivec2(corner == 1 || corner == 2 || corner == 4 ? 1 : 0, corner == 2 || corner == 4 || corner == 5 ? 1 : 0);
+  if (flow > 0.0) cell = ivec2(gl_VertexID % ${columns+1}, gl_VertexID / ${columns+1});
   at = vec2(cell) / vec2(${columns}.0, ${rows}.0);
   vec3 p = place(at + sway(at), near(at));
   seen = p.xy;
+  vec2 d = (at - centre) * size;
+  float path = flow == 1.0 ? length(d) : dot(d, vec2(.8,-.6));
+  intensity = 1.0 + .055 * sin(path * 5.8 - time * .62 + .7 * sin(d.y * 4.0))
+                    + .021 * sin(path * 11.0 - time * .83 + d.x);
   gl_Position = vec4(p.xy, 0, 1);
+}`;
+// Favour the finer mip when reducing a photograph. Recover only small local differences
+// in luminance, with a soft limit so stars do not acquire bright or dark rings.
+const litCloud = `#version 300 es
+precision highp float;
+uniform sampler2D image;
+in vec2 at; in float intensity; out vec4 color;
+void main() {
+  vec3 fine = texture(image, at, -.58).rgb;
+  vec3 body = texture(image, at, 1.25).rgb;
+  vec3 luma = vec3(.2126, .7152, .0722);
+  float y = dot(fine, luma), detail = y - dot(body, luma);
+  float lift = .65 * detail / (1.0 + 15.0 * abs(detail));
+  float light = lift + (intensity - 1.0) * y * (1.0 - y);
+  color = vec4(fine * (1.0 + light / max(y, .12)), 1);
 }`;
 const cloudFragment = `#version 300 es
 precision highp float;
@@ -114,6 +150,33 @@ void main() {
     color.rgb += (fract(sin(dot(cell, vec2(12.9898, 78.233))) * 43758.5453) + fract(sin(dot(cell, vec2(39.3461, 11.135))) * 24634.6345) - 1.0) / 255.0;
   }
 }`;
+const driftingDust = space + `
+out vec4 tint;
+void main() {
+  uint seed = uint(gl_VertexID) * 11U;
+  float speed = hash(seed+1U), age = time / (8.0 + 9.0 * speed) + hash(seed+2U);
+  float life = fract(age);
+  seed += uint(floor(age)) * 7013U;
+  vec2 start = vec2(hash(seed+3U), hash(seed+4U));
+  vec2 v = wind(start);
+  // A grain follows one streamline for its entire lifetime, without orbiting its origin.
+  vec2 at = start + v * (.035 + .035 * speed) * life / size;
+  float z = near(start) + (hash(seed+5U) - .5) * .16;
+  vec3 p = place(at + sway(at), z);
+  // Anchor emission to ridges, not to uniform cloud or empty sky. Sample at
+  // birth so a speck keeps the colour and brightness of the filament it left.
+  vec3 gas = textureLod(image, start, 2.0).rgb;
+  vec3 region = textureLod(image, start, 5.0).rgb;
+  float peak = max(max(gas.r,gas.g),gas.b);
+  float ridge = smoothstep(.008, .09, max(max(gas.r-region.r,gas.g-region.g),gas.b-region.b));
+  float contrast = smoothstep(.035, .23, peak) * (1.0 - smoothstep(.50, .92, peak));
+  float kind = pow(hash(seed+6U), 5.0);
+  float fade = smoothstep(0.0,.22,life) * (1.0-smoothstep(.65,1.0,life));
+  vec3 hue = gas / max(.12, peak);
+  tint = vec4(hue, fade * rim(at) * contrast * (.09 + .33 * ridge + .28 * kind));
+  gl_Position = vec4(p.xy, 0, 1);
+  gl_PointSize = scale * (1.45 + 1.25 * kind + .36 * ridge) / clamp(p.z, .95, 1.24);
+}`;
 const grainVertex = space + `
 out vec4 tint;
 void main() {
@@ -173,6 +236,18 @@ precision mediump float;
 in vec4 tint; out vec4 color;
 void main() { color = vec4(tint.rgb * tint.a, tint.a); }`;
 const starVertex = space + `
+// A stellar core was cut from the photo. Put it back on the very same triangle
+// as its diffraction spikes. Only the background stars have independent parallax.
+vec3 vertexAt(vec2 cell) {
+  vec2 uv = cell / vec2(${columns}.0, ${rows}.0);
+  return place(uv + sway(uv), near(uv));
+}
+vec3 stellarCore(vec2 uv) {
+  vec2 grid = uv * vec2(${columns}.0, ${rows}.0);
+  vec2 base = floor(grid), f = fract(grid);
+  return vertexAt(base) * (1.0 - max(f.x, f.y)) + vertexAt(base + 1.0) * min(f.x, f.y)
+      + vertexAt(base + (f.x > f.y ? vec2(1,0) : vec2(0,1))) * abs(f.x - f.y);
+}
 // Light passing a mass is bent: a star behind it is seen further out, drawn along the ring around it.
 vec2 bend(vec2 seen, vec2 middle, float strength) {
   vec2 from = (seen - middle) * frame;
@@ -194,9 +269,11 @@ void main() {
     at = hole.xy + (about + mat2(cos(turn), sin(turn), -sin(turn), cos(turn)) * from) / size;
     z = -1.2 - 0.8 * seed;
   }
-  vec3 p = place(at, z);
+  bool embedded = flow > 0.0 && far < .5 && hole.w == 0.0;
+  vec3 p = embedded ? stellarCore(at) : place(at, z);
+  if (embedded) p.z = 1.0;
   cut = look.w; sheet = vec2(mod(max(cut, 0.0), 6.0), floor(max(cut, 0.0) / 6.0));
-  float glint = 0.86 + 0.14 * sin(time * (0.35 + seed) + seed * 60.0);
+  float glint = flow > 0.0 ? .94 + .05 * sin(.45 * time + seed * 60.0) : 0.86 + 0.14 * sin(time * (0.35 + seed) + seed * 60.0);
   float still = calm(p.xy, 0.92), reach = star.z * size.x;
   vec2 half_ = vec2(reach) / frame;
   float smallest = 1.5 * scale / 1000.0;
@@ -217,13 +294,15 @@ void main() {
 }`;
 const starFragment = `#version 300 es
 precision highp float;
-uniform sampler2D sprites; uniform float dark;
+uniform sampler2D sprites; uniform float dark, flow; uniform vec4 hole;
 flat in float inside; in vec4 tint; in vec2 corner; flat in vec2 sheet; flat in float cut; out vec4 color;
 void main() {
   float d = length(corner);
   vec3 light;
   if (cut >= 0.0) light = texture(sprites, (sheet + 0.5 + corner * 0.49) / vec2(6, 4)).rgb * smoothstep(1.0, 0.45, d) * 1.5;
   else light = tint.rgb * (exp(-d * d * 9.0) + 0.16 * exp(-d * d * 2.6)) * smoothstep(1.0, 0.7, d) * 1.25;
+  // The surrounding halo is already present in the photograph.
+  if (flow > 0.0 && hole.w == 0.0 && cut >= 0.0) light *= 1.0 - smoothstep(.05, .105, d);
   light *= tint.a;
   if (dark > 0.5) { color = vec4(light, 0); return; }
   // By day a star is a white glint in the coloured light. On the bare page its white core would vanish and leave a ring:
@@ -234,7 +313,7 @@ void main() {
   color = vec4(ink * load, load);
 }`;
 
-const uniforms = ["image", "relief", "sprites", "frame", "size", "centre", "eye", "paper", "time", "scale", "dark", "quiet", "page", "hole"] as const;
+const uniforms = ["flow", "image", "relief", "sprites", "frame", "size", "centre", "eye", "paper", "time", "scale", "dark", "quiet", "page", "hole"] as const;
 
 export class Scene {
   private readonly gl: WebGL2RenderingContext;
@@ -244,12 +323,14 @@ export class Scene {
   private readonly phase = Array.from({ length: 6 }, () => Math.random() * 1000);
 
   private readonly ratio: number;
+  private readonly flowing: boolean;
   constructor(canvas: HTMLCanvasElement, material: Material, private readonly nebula: Nebula) {
+    this.flowing = !!material.flow;
     this.ratio = material.width / material.height;
     const gl = canvas.getContext("webgl2", { alpha: false, antialias: false, depth: false, powerPreference: "low-power" });
     if (!gl) throw new Error("WebGL is not available");
     this.gl = gl;
-    this.programs = [[cloudVertex, cloudFragment], nebula.hole ? [streakVertex, streakFragment] : [grainVertex, grainFragment], [starVertex, starFragment]].map((sources) => {
+    this.programs = [[cloudVertex, this.flowing ? litCloud : cloudFragment], nebula.hole ? [streakVertex, streakFragment] : [this.flowing ? driftingDust : grainVertex, grainFragment], [starVertex, starFragment]].map((sources) => {
       const program = gl.createProgram();
       sources.forEach((source, index) => {
         const shader = gl.createShader(index ? gl.FRAGMENT_SHADER : gl.VERTEX_SHADER)!;
@@ -263,19 +344,30 @@ export class Scene {
     for (const { program, at } of this.programs) {
       gl.useProgram(program);
       gl.uniform1i(at.image, 0); gl.uniform1i(at.relief, 1); gl.uniform1i(at.sprites, 2);
-      gl.uniform1f(at.quiet, 1); gl.uniform1f(at.page, ["sky", "around", "nowhere"].indexOf(nebula.page));
+      gl.uniform1f(at.flow, material.flow === "radial" ? 1 : this.flowing ? 2 : 0);
+      gl.uniform1f(at.quiet, this.flowing ? 0 : 1); gl.uniform1f(at.page, ["sky", "around", "nowhere"].indexOf(nebula.page));
     }
     [material.image, material.depth, material.sprites].forEach((bitmap, unit) => {
       gl.activeTexture(gl.TEXTURE0 + unit);
       gl.bindTexture(gl.TEXTURE_2D, gl.createTexture());
-      // The depth sampler reads red only. Keep the original eight bits at every pixel.
-      gl.texImage2D(gl.TEXTURE_2D, 0, unit === 1 ? gl.R8 : gl.RGBA, unit === 1 ? gl.RED : gl.RGBA, gl.UNSIGNED_BYTE, bitmap);
+      const heightOnly = unit === 1 && !this.flowing;
+      gl.texImage2D(gl.TEXTURE_2D, 0, heightOnly ? gl.R8 : gl.RGBA, heightOnly ? gl.RED : gl.RGBA, gl.UNSIGNED_BYTE, bitmap);
       gl.generateMipmap(gl.TEXTURE_2D);
       gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR);
       gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
       gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
       bitmap.close();
     });
+    if (this.flowing) {
+      // Share neighbouring corners. Same triangles, one vertex evaluation per grid point.
+      const indices = new Uint16Array(columns * rows * 6);
+      for (let y = 0; y < rows; y++) for (let x = 0; x < columns; x++) {
+        const i = y * (columns + 1) + x, j = i + columns + 1;
+        indices.set([i, i + 1, j + 1, i, j + 1, j], 6 * (y * columns + x));
+      }
+      gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, gl.createBuffer());
+      gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, indices, gl.STATIC_DRAW);
+    }
     // The picture's own stars, and once more, mirrored and spread wide, as the far background beyond its borders.
     // Around a black hole the picture is shown much larger than the sky: the stars are brought closer together.
     const pack = nebula.hole ? 0.42 : 1, packed = (value: number) => 0.5 + (value - 0.5) * pack;
@@ -299,6 +391,9 @@ export class Scene {
   /** The viewpoint's place at a moment: slow swings whose periods share no common multiple, so it never comes back. */
   private eye(time: number) {
     const swing = (index: number, ...parts: [number, number][]) => parts.reduce((sum, [much, period]) => sum + much * Math.sin((time + this.phase[index]) * 2 * Math.PI / period), 0);
+    if (this.flowing) return [
+      swing(0, [.045, 72], [.008, 40.3]), swing(1, [.029, 85], [.006, 47.7]), swing(2, [.012, 104], [.003, 58.8]),
+    ];
     return [swing(0, [0.062, 97], [0.026, 41.3]), swing(1, [0.036, 83], [0.016, 53.9]), swing(2, [0.055, 127], [0.022, 67.7])];
   }
 
@@ -309,7 +404,8 @@ export class Scene {
     gl.viewport(0, 0, width, height);
     // Lengths are in halves of the window's height. The picture covers the window with room for the drift.
     const frame = [view.width / view.height, 1];
-    const high = (nebula.whole ? 2 * Math.min(1, frame[0] / 1.25) : Math.max(2, 2 * frame[0] / ratio)) * nebula.zoom, size = [high * ratio, high];
+    const dark = this.flowing || view.dark;
+    const high = (!this.flowing && nebula.whole ? 2 * Math.min(1, frame[0] / 1.25) : Math.max(2, 2 * frame[0] / ratio)) * nebula.zoom, size = [high * ratio, high];
     // As far off centre as asked, but never so far that the picture's border comes into the window.
     const centre = nebula.centre.map((value, axis) => { const spare = Math.max(0, 0.465 - (frame[axis] * 1.1 + 0.08) / size[axis]); return 0.5 + Math.max(-spare, Math.min(spare, value - 0.5)); });
     const eye = this.eye(time);
@@ -317,18 +413,19 @@ export class Scene {
       gl.useProgram(program);
       gl.uniform2fv(at.frame, frame); gl.uniform2fv(at.size, size); gl.uniform2fv(at.centre, centre);
       gl.uniform3fv(at.eye, eye); gl.uniform3fv(at.paper, view.paper);
-      gl.uniform1f(at.time, time); gl.uniform1f(at.scale, view.scale); gl.uniform1f(at.dark, Number(view.dark));
+      gl.uniform1f(at.time, time); gl.uniform1f(at.scale, view.scale); gl.uniform1f(at.dark, Number(dark));
       gl.uniform4f(at.hole, nebula.hole?.x ?? 0, nebula.hole?.y ?? 0, (nebula.hole?.ring ?? 0) * size[0], Number(Boolean(nebula.hole)));
       if (!index) {
         gl.disable(gl.BLEND);
-        const [r, g, b] = view.dark ? [0.03, 0.028, 0.051] : view.paper;
+        const [r, g, b] = dark ? [0.03, 0.028, 0.051] : view.paper;
         gl.clearColor(r, g, b, 1); gl.clear(gl.COLOR_BUFFER_BIT);
-        gl.drawArrays(gl.TRIANGLES, 0, columns * rows * 6);
+        if (this.flowing) gl.drawElements(gl.TRIANGLES, columns * rows * 6, gl.UNSIGNED_SHORT, 0);
+        else gl.drawArrays(gl.TRIANGLES, 0, columns * rows * 6);
         return;
       }
       gl.enable(gl.BLEND);
-      gl.blendFunc(gl.ONE, view.dark ? gl.ONE : gl.ONE_MINUS_SRC_ALPHA);
-      if (index === 1) gl.drawArrays(nebula.hole ? gl.LINES : gl.POINTS, 0, nebula.hole ? streaks * 12 : grains);
+      gl.blendFunc(gl.ONE, dark ? gl.ONE : gl.ONE_MINUS_SRC_ALPHA);
+      if (index === 1) gl.drawArrays(nebula.hole ? gl.LINES : gl.POINTS, 0, nebula.hole ? streaks * 12 : this.flowing ? motes : grains);
       else gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, this.count);
     });
   }

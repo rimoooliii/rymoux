@@ -43,6 +43,7 @@ export interface System {
   /** Claude Code's names for its command tool. */
   shellTools: string[];
   /** Why a worker may not run `line`, or undefined when it may. */
+  projectCommand: ((cwd: string, line: string) => "read" | "project" | "day" | "ask") | null;
   review(line: string): string | undefined;
   /** What a worker is told about commands, beyond what every worker is told; empty when there is nothing. */
   workerNote: string;
@@ -89,6 +90,13 @@ export interface System {
   likeBefore(before: string, text: string): string;
   /** Puts `from` in the place of `to`, at once. */
   replace(from: string, to: string): Promise<void>;
+  /** Use a persistent file area for each new conversation. */
+  sessionFolders: boolean;
+  /** User-set requirements, follow-ups and command results in a conversation. */
+  turnReview: boolean;
+  directChat: boolean;
+  geminiStyle: boolean;
+  separateCommentary: boolean;
   /** Whether a folder stays as long as a program works in it, so that its agents and terminal have to leave first. */
   holdsFolders: boolean;
   /** Removes a folder that a program may have only just left. */

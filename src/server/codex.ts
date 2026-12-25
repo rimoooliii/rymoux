@@ -110,6 +110,7 @@ export class CodexRuntime implements Runtime {
   private models: Model[] = [];
   private selected = new Map<string, { model?: string; effort?: string; mode?: string }>();
   private pending = new Map<string, (decision: Decision) => void>();
+  private commentary = new Map<string, string>();
   private itemPaths = new Map<string, string[]>();
   private sequence = 0;
   private active?: Active;
@@ -136,7 +137,10 @@ export class CodexRuntime implements Runtime {
     await once(child, "spawn");
     const client = appServerClient()
       .onNotification("item/agentMessage/delta", parse<AgentMessageDeltaNotification>, ({ params }) => {
-        if (this.matches(params)) this.emit({ type: "text", text: params.delta });
+        if (!this.matches(params)) return;
+        const note = this.commentary.get(params.itemId);
+        if (note === undefined) this.emit({ type: "text", text: params.delta });
+        else this.commentary.set(params.itemId, note + params.delta);
       })
       .onNotification("item/started", parse<ItemStartedNotification>, ({ params }) => this.tool(params, "in_progress"))
       .onNotification("item/completed", parse<ItemCompletedNotification>, ({ params }) => this.tool(params, "completed"))
@@ -199,6 +203,15 @@ export class CodexRuntime implements Runtime {
   private tool(params: ItemStartedNotification | ItemCompletedNotification, status: string) {
     if (!this.matches(params)) return;
     const item = params.item;
+    if (item.type === "agentMessage" && system.separateCommentary) {
+      if (status === "in_progress" && item.phase === "commentary") this.commentary.set(item.id, "");
+      if (status === "completed" && this.commentary.has(item.id)) {
+        const title = item.text || this.commentary.get(item.id);
+        if (title) this.emit({ type: "tool", id: item.id, title, status });
+        this.commentary.delete(item.id);
+      }
+      return;
+    }
     if (item.type === "fileChange") this.itemPaths.set(item.id, item.changes.map(({ path }) => path));
     if (item.type === "mcpToolCall") {
       this.emit({ type: "tool", id: item.id, title: item.server + ": " + item.tool, status: item.status === "failed" ? "failed" : status });
@@ -209,7 +222,7 @@ export class CodexRuntime implements Runtime {
       const reads = item.type === "commandExecution" ? item.commandActions.filter((action) => action.type === "read") : [];
       this.emit({ type: "tool", id: item.id, title: item.type === "commandExecution" ? item.command : "修改文件", status: item.status ?? status,
         paths: item.type === "fileChange" ? item.changes.map(({ path }) => path) : reads.length ? reads.map(({ path }) => String(path)) : undefined,
-        ...(item.type === "fileChange" ? { kind: "edit" } : { command: item.command }),
+        ...(item.type === "fileChange" ? { kind: "edit" } : { command: item.command, ...(system.turnReview && item.exitCode != null && { exitCode: item.exitCode }) }),
         ...(reads.length && { kind: "read", partial: !reads.every(({ command }) => /^\s*cat\s/.test(command)) }) });
     }
   }
@@ -297,7 +310,7 @@ export class CodexRuntime implements Runtime {
         : turn;
       if (completed.status === "failed") throw new Error(completed.error?.message ?? "Codex 回复失败");
       return completed.status === "interrupted" ? "cancelled" : "end_turn";
-    } finally { this.active = undefined; }
+    } finally { this.active = undefined; this.commentary.clear(); this.itemPaths.clear(); }
   }
 
   async cancel(id: string) {

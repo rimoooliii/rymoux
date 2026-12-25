@@ -1,9 +1,7 @@
-//! Rymoux's local service: the bundled Node running the shared server, and the lines it writes. The same agreement as with
-//! the Mac app: RYMOUX_* in its environment, its address on the first line, then "companion …", "notice …" and
-//! "deepseek-key-updated"; a new key as a line of JSON on its input; the end of that input asks it to end.
+//! Windows service lifetime. Closing the input pipe asks the Node service to stop its agents.
 use crate::Variant;
 use std::{
-    io::{BufRead, BufReader, Write},
+    io::{BufRead, BufReader},
     path::PathBuf,
     process::{ChildStdin, Command, Stdio},
     sync::{mpsc, Mutex},
@@ -12,8 +10,6 @@ use std::{
 
 pub struct Server {
     input: Mutex<Option<ChildStdin>>,
-    /// Set while a key is on its way: the service's answer goes there.
-    pub key_taken: Mutex<Option<mpsc::Sender<()>>>,
     ended: Mutex<mpsc::Receiver<()>>,
 }
 
@@ -52,22 +48,7 @@ impl Server {
             let _ = done.send(());
             gone(code);
         });
-        Ok(Server { input: Mutex::new(input), key_taken: Mutex::new(None), ended: Mutex::new(ended) })
-    }
-
-    /// Hands a DeepSeek key (or none) over and waits until the service has it.
-    pub fn send_key(&self, key: Option<&str>) -> bool {
-        let (sender, taken) = mpsc::channel();
-        {
-            let mut waiting = self.key_taken.lock().unwrap();
-            if waiting.is_some() { return false; }
-            *waiting = Some(sender);
-        }
-        let text = serde_json::to_string(&key).unwrap() + "\n";
-        let sent = self.input.lock().unwrap().as_mut().is_some_and(|input| input.write_all(text.as_bytes()).and_then(|()| input.flush()).is_ok());
-        let arrived = sent && taken.recv_timeout(Duration::from_secs(5)).is_ok();
-        *self.key_taken.lock().unwrap() = None;
-        arrived
+        Ok(Server { input: Mutex::new(input), ended: Mutex::new(ended) })
     }
 
     /// Asks the service to end and gives it a moment to stop its agents. What is left then ends with this app

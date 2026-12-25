@@ -7,22 +7,20 @@ import { basename, join } from "node:path";
 import type { Message, ProjectDisplay, Role, SessionMeta, SessionSummary, Settings, RuntimeConfig } from "./types.js";
 import { defaultDelegation, normalizeDelegation } from "./tiers.js";
 
-const harness = {
-  id: "dsh", label: "DeepSeek Harness", kind: "acp", command: system.dsh(),
-  args: ["--profile", "acp"], readOnlyMode: "read-only",
-} satisfies RuntimeConfig;
+import { defaultAgent, runtimeDefaults } from "./agents/index.js";
+import { harnessProfile } from "./agents/harness.js";
+
+const defaults = runtimeDefaults(system.dsh());
+const harness = defaults.find(item => item.id === harnessProfile.config.id)!;
 
 export const defaultSettings: Settings = {
-  activeRuntimeId: "google", debugProtocolLog: false,
+  activeRuntimeId: defaultAgent, debugProtocolLog: false,
   handoff: { recentTurns: 3, maxChars: 30_000, memoryMaxChars: 15_000 },
   delegation: { ...defaultDelegation, tiers: system.startingTiers(defaultDelegation.tiers) },
   configCache: {},
   runtimes: [
-    { id: "claude", label: "Claude Code", kind: "acp", command: "claude-agent-acp", readOnlyMode: "plan" },
-    { id: "codex", label: "Codex", kind: "app-server", command: "codex", args: ["app-server"], readOnlyMode: "read-only" },
-    { id: "google", label: "Antigravity", kind: "acp", command: "agy", args: ["acp"], readOnlyMode: "plan" },
-    harness,
-    { id: "deepseek", label: "DeepSeek", kind: "openai-chat", baseUrl: "https://api.deepseek.com", apiKeyEnv: "DEEPSEEK_API_KEY" },
+    ...defaults,
+    ...system.directChat ? [{ id: "deepseek", label: "DeepSeek", kind: "openai-chat", baseUrl: "https://api.deepseek.com", apiKeyEnv: "DEEPSEEK_API_KEY" } satisfies RuntimeConfig] : [],
   ],
 };
 
@@ -86,7 +84,7 @@ export class Store {
     }
     const stored = await readJson<Settings>(join(this.root, "settings.json"));
     const migrated = await this.settings();
-    const runtimes = migrated.runtimes;
+    const runtimes: RuntimeConfig[] = migrated.runtimes;
     const apiIndex = runtimes.findIndex(runtime => runtime.id === "deepseek");
     const harnessIndex = runtimes.findIndex(runtime => runtime.id === harness.id);
     if (harnessIndex < 0) runtimes.splice(apiIndex < 0 ? runtimes.length : apiIndex, 0, harness);
@@ -113,6 +111,13 @@ export class Store {
     return join(this.root, "sessions", id);
   }
 
+  workspace(meta: SessionMeta) {
+    if (meta.cwd) return meta.cwd;
+    if (!meta.fileArea) return this.sessionDir(meta.id);
+    // Unassigned conversations must not expose their private history as project files.
+    return join(this.root, "workspaces", basename(this.sessionDir(meta.parentId ?? meta.id)));
+  }
+
   async create(values: { title?: string; cwd?: string; roleId?: string; choices?: Record<string, string | boolean>; parentId?: string; worker?: SessionMeta["worker"] }, runtimeId: string): Promise<SessionMeta> {
     // A worker's title is its task, so it is locked like a title the user typed.
     const meta: SessionMeta = {
@@ -122,6 +127,17 @@ export class Store {
       // A worker sees only its task, never the main conversation.
       ...(values.parentId ? { kind: "side" as const, parentId: values.parentId, ...(values.worker ? { worker: values.worker } : { parentSyncedSeq: 0 }) } : {}),
     };
+    if (system.sessionFolders) {
+      if (values.parentId) {
+        const parent = await this.get(values.parentId);
+        if (parent?.fileArea) { meta.fileArea = parent.fileArea; meta.cwd = parent.cwd; }
+      } else {
+        const now = new Date();
+        const day = new Date(now.getTime() - now.getTimezoneOffset() * 60_000).toISOString().slice(0, 10);
+        meta.fileArea = "rymoux-files/" + day + "-" + meta.id.slice(0, 6);
+      }
+      if (meta.fileArea && !meta.cwd) await mkdir(this.workspace(meta), { recursive: true, mode: 0o700 });
+    }
     await mkdir(this.sessionDir(meta.id), { mode: 0o700 });
     await this.save(meta);
     return meta;
@@ -177,9 +193,14 @@ export class Store {
   }
   async settings() {
     const settings = (await readJson<Settings>(join(this.root, "settings.json")))!;
+    if (!system.directChat) {
+      const removed = settings.runtimes.some(runtime => runtime.kind === "openai-chat" && runtime.id === settings.activeRuntimeId);
+      settings.runtimes = settings.runtimes.filter(runtime => runtime.kind !== "openai-chat");
+      if (removed) settings.activeRuntimeId = settings.runtimes[0]?.id ?? harness.id;
+    }
     const legacy = !settings.runtimes.some(({ readOnlyMode }) => readOnlyMode);
     const defaults = settings.handoff.recentTurns === 6 && settings.handoff.maxChars === 30_000 && settings.handoff.memoryMaxChars === 15_000;
-    return { ...settings, delegation: normalizeDelegation(settings.delegation), mcpApprovals: settings.mcpApprovals ?? [],
+    return { ...settings, delegation: normalizeDelegation(settings.delegation), mcpApprovals: (settings.mcpApprovals ?? []).filter(a => a.expires === undefined || a.expires > Date.now()),
       handoff: { ...settings.handoff, recentTurns: legacy && defaults ? 3 : settings.handoff.recentTurns },
       runtimes: settings.runtimes.map((runtime) => ({ readOnlyMode: defaultSettings.runtimes.find(({ id }) => id === runtime.id)?.readOnlyMode, ...runtime })),
     };

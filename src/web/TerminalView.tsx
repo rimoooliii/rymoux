@@ -26,7 +26,10 @@ export function TerminalView({ session, ended, report }: { session: string; ende
     const fit = new FitAddon();
     view.loadAddon(fit);
     // The window's own shortcuts (⌘J, ⌃` and the rest) stay the window's.
-    view.attachCustomKeyEventHandler((event) => shortcutFor(event) === undefined && !pageSystem.terminalLeaves(event, view.hasSelection()));
+    view.attachCustomKeyEventHandler(event => {
+      if (pageSystem.command && event.ctrlKey && /^[a-z]$/i.test(event.key)) return !pageSystem.terminalLeaves(event, view.hasSelection());
+      return shortcutFor(event) === undefined && !pageSystem.terminalLeaves(event, view.hasSelection());
+    });
     view.open(holder.current!);
     fit.fit();
     // Keys go one request after the other, so that they arrive in the order they were typed.

@@ -1,8 +1,8 @@
-# rymoux S1 能力实测
+# Rymoux 运行时能力
 
-> 以下都是 Mac 上的实测。Windows 上已用真实账号验证 Codex 和 Antigravity 的基本对话和改文件，见 `docs/windows.md`。
+> Windows 0.0.1 提供 Claude Code、Codex、Antigravity 和 DeepSeek Harness 入口，实际可用性取决于已安装的工具及登录状态。Codex 支持按模型选择推理档次。命令退出码只反映工具返回值。参见 [Windows 功能表](windows.md)。
 
-> 适用版本：2026-12-10 的 S1 实测（claude-agent-acp 0.116.0、codex-acp 0.16.0、Antigravity ACP 1.5.28），对应 rymoux 0.1.x。之后各运行时的能力结论见 design.md §21（DLG1 探路）和 §23（0.5.13 现行规则）；Codex 已改用 app-server，DeepSeek Harness 已接入。
+> 适用版本：2026-12-10 的 S1 实测（claude-agent-acp 0.116.0、codex-acp 0.16.0、Antigravity ACP 1.5.28），对应 rymoux 0.1.x。之后各运行时的能力结论见 [旧设计](archive/design-before-WIN3.md) §21（DLG1 探路）和 §23（0.5.13 现行规则）；Codex 已改用 app-server，DeepSeek Harness 已接入。
 
 实测日期为 2026-12-10。原始样本没有随仓库发布，文中的行号只作记录。每项结论以对应 Runtime 的原始样本和步骤记录为依据。`*.trace.ndjson` 中的 `firstWireLine` 和 `lastWireLine` 指向同名原始样本的行号。恢复阶段仅保存协议方法、计数及比对结果。随机暗号和可能包含暗号的回显由探针留在内存；Agent 自己的会话持久化由 Runtime 管理。
 

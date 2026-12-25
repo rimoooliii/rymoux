@@ -11,7 +11,7 @@ import { inLanguage, say } from "../i18n/index.js";
 const load = (path: string) => api<MemoryView>("/projects/memory?path=" + encodeURIComponent(path));
 
 export function MemoryPanel({ project, close }: {
-  status?: Status; refresh?: (probe?: "dsh") => Promise<void>;
+  status?: Status; refresh?: (probe?: string) => Promise<void>;
   project: SidebarProject; projects?: SidebarProject[]; close: () => void;
 }) {
   const { path } = project;

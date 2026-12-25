@@ -10,7 +10,7 @@ import { pathToFileURL } from "node:url";
 import { promisify } from "node:util";
 import { parseFragment } from "parse5";
 import type * as Pty from "node-pty";
-import { insideShell, reviewWindows, workerCommands } from "./powershell.js";
+import { insideShell, projectCommand, reviewWindows, workerCommands } from "./powershell.js";
 import { shimTarget } from "./shims.js";
 import type { System } from "./types.js";
 
@@ -144,6 +144,7 @@ export const windows: System = {
   // Started directly, without a shell: which one Claude Code uses depends on whether Git Bash is there.
   rxHook: (folder) => ({ matcher: "Bash|PowerShell", hooks: [{ type: "command", command: join(folder, "rx.exe"), args: ["--claude-hook"], timeout: 30 }] }),
   shellTools: ["Bash", "PowerShell"],
+  projectCommand,
   review: (line) => reviewWindows(line),
   workerNote: workerCommands,
   shellMeaning: /[;&|`$<>\n\\%^!@{}#]|\(|\)/,
@@ -196,6 +197,11 @@ export const windows: System = {
       }
     }
   },
+  directChat: false,
+  geminiStyle: true,
+  separateCommentary: true,
+  sessionFolders: true,
+  turnReview: true,
   holdsFolders: true,
   removeFolder: (path) => rm(path, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }),
   protectedFolder(path, home) {
@@ -227,7 +233,13 @@ export const windows: System = {
     await writeFile(page, `<!doctype html><meta charset="utf-8"><style>@page{size:${width}px ${height}px;margin:0}html,body{margin:0;overflow:hidden}img{display:block;width:${width}px;height:${height}px}</style><img src="${pathToFileURL(input).href}">`);
     try {
       await run(program, ["--headless", "--disable-gpu", "--no-first-run", "--user-data-dir=" + profile, "--no-pdf-header-footer", "--print-to-pdf=" + output, pathToFileURL(page).href], { ...quiet, timeout: 30_000 });
-      return existsSync(output) ? { file: output, ext: ".pdf" } : undefined;
+      // Edge can hand the job to a process that outlives the launcher.
+      for (let i = 0; i < 50; i++) {
+        const bytes = await readFile(output).catch(() => undefined);
+        if (bytes?.subarray(-64).includes("%%EOF")) return { file: output, ext: ".pdf" };
+        await delay(100);
+      }
+      return undefined;
     } catch { return undefined; }
   },
   async toPng(input, output) {

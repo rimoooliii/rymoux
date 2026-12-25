@@ -11,14 +11,33 @@ const pictures = import.meta.glob<string>("./nebulae/*.jpg", { eager: true, impo
 const skies = import.meta.glob<Pick<Material, "stars" | "width" | "height">>("./nebulae/*.json", { import: "default" });
 
 /** Another one than last time. */
-export function nextNebula(): Nebula {
-  const last = readPreference("nebula"), others = nebulae.filter(({ id }) => id !== last);
+export function nextNebula(system = pageSystem): Nebula {
+  const last = readPreference("nebula"), gallery = system.gallery;
+  const seen = new Set(gallery ? readPreference("nebulaSeen")?.split(",").filter(Boolean) : []);
+  let others = (gallery ?? nebulae).filter(({ id }) => id !== last && (!gallery || !seen.has(id)));
+  if (gallery && !others.length) {
+    seen.clear();
+    others = gallery.filter(({ id }) => id !== last);
+  }
   const next = others[Math.floor(Math.random() * others.length)];
+  if (gallery) {
+    seen.add(next.id);
+    localStorage.setItem("rymoux.nebulaSeen", [...seen].join(","));
+  }
   writePreference("nebula", next.id);
   return next;
 }
 
 async function load({ id }: Nebula, signal: AbortSignal): Promise<Material> {
+  if (pageSystem.gallery) {
+    const file = (suffix: string) => fetch("/assets/sky/" + id + suffix, { signal });
+    const bitmap = async (suffix: string) => createImageBitmap(await (await file(suffix)).blob());
+    const [data, image, depth, sprites] = await Promise.all([
+      file(".json").then(result => result.json()), bitmap(".avif"), bitmap("-field.png"), bitmap("-stars.webp"),
+    ]);
+    const radial = ["ring", "southern", "helix", "butterfly", "crab", "catseye", "bubble", "casa", "spider"];
+    return { ...data, image, depth, sprites, flow: radial.includes(id) ? "radial" : "filament" };
+  }
   const picture = async (name: string) => createImageBitmap(await (await fetch(pictures[`./nebulae/${name}.jpg`], { signal })).blob());
   const [sky, image, depth, sprites] = await Promise.all([skies[`./nebulae/${id}.json`](), picture(id), picture(id + "-depth"), picture(id + "-stars")]);
   return { ...sky, image, depth, sprites };
@@ -40,9 +59,13 @@ export function NebulaView({ nebula, leaving, gone }: { nebula: Nebula; leaving?
       view = { width, height, scale: pageSystem.nebulaScale(devicePixelRatio), dark: chosen === "dark" || (chosen !== "light" && night.matches), paper };
       if (!frame) paint();
     };
+    let nextFrame = 0;
     const tick = (now: number) => {
       frame = requestAnimationFrame(tick);
-      if (now - before < 32) return;
+      if (pageSystem.gallery) {
+        if (now < nextFrame) return;
+        nextFrame = Math.max(nextFrame + 1000 / 30, now + 1000 / 60);
+      } else if (now - before < 32) return;
       time += Math.min(0.1, (now - before) / 1000);
       before = now;
       paint();
@@ -53,7 +76,7 @@ export function NebulaView({ nebula, leaving, gone }: { nebula: Nebula; leaving?
       frame = 0;
       const moving = scene && !still.matches && !document.hidden && document.hasFocus();
       node.dataset.state = !scene ? "loading" : moving ? "moving" : "still";
-      if (moving) { before = performance.now(); frame = requestAnimationFrame(tick); }
+      if (moving) { before = performance.now(); nextFrame = before + 1000 / 30; frame = requestAnimationFrame(tick); }
     };
     const size = new ResizeObserver(look), appearance = new MutationObserver(look);
     void load(nebula, signal).then((material) => {
