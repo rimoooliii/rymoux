@@ -134,7 +134,7 @@ try {
     ["dialog", 1280, 820, async (page) => { await page.getByRole("button", { name: "晶格周期势与能带" }).first().click({ button: "right" }); await page.getByRole("menuitem", { name: /删除会话/ }).click(); }],
     ["dark", 1280, 820, async (page) => { await page.evaluate(() => { document.documentElement.dataset.appearance = "dark"; }); await openMain(page); }],
     ["interface", 1280, 820, async (page) => { await page.evaluate(() => { document.documentElement.dataset.typography = "interface"; }); await openMain(page); }],
-    ["side-tabs", 1280, 820, async (page) => { await openSide(page); await page.locator(".side-pane [aria-label='侧栏会话与历史 的操作'], .side-pane .pane-actions .icon-button").first().click();
+    ["side-tabs", 1280, 820, async (page) => { await openSide(page); await page.locator(".side-pane [data-key='sideHistory']").first().click();
       await page.locator(".menu .menu-item", { hasText: "推导检查" }).click(); await page.waitForTimeout(300); await page.getByRole("button", { name: "新建侧栏标签" }).click(); }],
     ["side-history", 1280, 820, async (page) => { await openSide(page); await page.locator(".side-pane .pane-actions .icon-button").first().click(); }],
     ["side-model-menu", 1280, 640, async (page) => { await openSide(page); await page.locator(".side-pane .model-pill").first().click(); }],

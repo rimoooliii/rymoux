@@ -6,7 +6,6 @@ import { expect, test } from "vitest";
 import { createApp } from "../src/server/index.js";
 import { record, Store } from "../src/server/store.js";
 import { titleFrom } from "../src/server/title.js";
-import { writeTranscript } from "../src/server/conversation.js";
 
 test("automatic titles put the topic first in questions, quotations and worker tasks", () => {
   expect(titleFrom("> 请帮我核对狄拉克方程\n\n为什么？")).toBe("狄拉克方程核对");
@@ -18,7 +17,7 @@ test("automatic titles put the topic first in questions, quotations and worker t
   expect(titleFrom("分析相对论的基本原理与经典力学的联系及应用场景").length).toBeLessThanOrEqual(16);
 });
 
-test("deletion removes a single message, prior agent context, pins, search hits and transcript copies across restarts", async () => {
+test("deletion removes a single message, prior agent context, pins and search hits across restarts", async () => {
   const root = await realpath(await mkdtemp(join(tmpdir(), "rymoux-history-")));
   const store = new Store(join(root, "data"));
   const prompts: string[] = [];
@@ -61,9 +60,6 @@ test("deletion removes a single message, prior agent context, pins, search hits 
       expect((await store.get(id))?.bindings).toEqual({});
       expect(await readFile(join(store.sessionDir(id), "messages.jsonl"), "utf8")).not.toContain(unique);
     }
-    const transcript = await readFile(join(root, ".rymoux", "conversations", main.id + ".md"), "utf8");
-    expect(transcript).not.toContain(unique);
-    expect(transcript).toContain("后续问题");
     expect(await store.summaries(unique)).toEqual([]);
     const cold = new Store(store.root);
     await cold.init();
@@ -73,7 +69,7 @@ test("deletion removes a single message, prior agent context, pins, search hits 
     await turn(side.id, "继续验证");
     await turn(main.id, "补充推导");
     expect(starts).toHaveLength(4);
-    await call("/" + main.id, "PATCH", { runtimeId: "deepseek" });
+    await call("/" + main.id, "PATCH", { runtimeId: "codex" });
     await turn(main.id, "换模型");
     expect(prompts).toHaveLength(3);
     expect(prompts.join("")).not.toContain(unique);
@@ -84,7 +80,6 @@ test("deletion removes a single message, prior agent context, pins, search hits 
     const manual = await store.create({ title: "请保留原名", cwd: root }, "google");
     const one = record("user", "单条");
     await store.append(manual.id, one);
-    await writeTranscript(manual, [one], {}, {});
     expect((await call("/" + manual.id + "/messages/" + one.id, "DELETE")).status).toBe(200);
     expect((await store.get(manual.id))?.title).toBe("请保留原名");
     expect(await store.messages(manual.id)).toEqual([]);

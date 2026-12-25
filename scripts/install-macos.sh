@@ -11,7 +11,8 @@ npm run check
 
 if [[ -d "$HOME/.local-ai-client" ]]; then
     backup="$HOME/.local-ai-client.backup-$(date +%Y%m%d-%H%M%S)"
-    cp -R "$HOME/.local-ai-client" "$backup"
+    # Without versions/: the old files that "take back" works on are many times larger than everything else.
+    /usr/bin/rsync -a --exclude='/versions' "$HOME/.local-ai-client/" "$backup/"
     printf '数据已备份到 %s\n' "$backup"
 fi
 
@@ -24,4 +25,5 @@ for _ in 1 2 3 4 5 6 7 8 9 10; do pgrep -f "$target/Contents/MacOS/rymoux" >/dev
 ditto "$work/rymoux.app" "$target"
 printf '已安装 %s（版本 %s）。旧版本暂存在 %s/previous.app\n' "$target" "$(node -p 'require("./package.json").version')" "$work"
 bash scripts/prune-backups.sh "$HOME/.local-ai-client" "$target/Contents/MacOS/rymoux" || printf '警告：旧备份没有清理完，应用已正常安装。\n' >&2
+bash scripts/prune-installs.sh "$work" || printf '警告：以前安装留下的文件没有清理完，应用已正常安装。\n' >&2
 open "$target"

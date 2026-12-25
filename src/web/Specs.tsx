@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState, type DragEvent } from "react";
 import type { Spec } from "../server/specs.js";
 import { api } from "./api.js";
+import { useFocusInside } from "./keyboard.js";
 import { Icon } from "./Icon.js";
 import { RenderMarkdown } from "./Message.js";
 import { useSpecs } from "./specStore.js";
@@ -152,11 +153,13 @@ export function SpecLibrary({ close }: { close: () => void }) {
     return () => window.removeEventListener("keydown", key);
   }, []);
 
+  const box = useRef<HTMLElement>(null);
+  useFocusInside(true, box, true);
   return <div className="modal" onMouseDown={(event) => { if (event.target === event.currentTarget) void leave(close); }}
     onDragOver={(event) => { if (holdsFiles(event)) { event.preventDefault(); event.dataTransfer.dropEffect = "copy"; setDragging(true); } }}
     onDragLeave={(event) => { if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setDragging(false); }}
     onDrop={(event) => { event.preventDefault(); setDragging(false); if (event.dataTransfer.files.length) void take(Array.from(event.dataTransfer.files)); }}>
-    <section className="spec-library" role="dialog" aria-modal="true" aria-label={say("规范库")}>
+    <section ref={box} className="spec-library" role="dialog" aria-modal="true" aria-label={say("规范库")}>
       <aside className="spec-list">
         <header><h2>{say("规范库")}</h2><span className="spec-count">{specs.length}</span>
           <button type="button" className="icon-button" title={say("导入 .md 文件")} aria-label={say("导入 .md 文件")} onClick={() => picker.current?.click()}><Icon name="upload" /></button>

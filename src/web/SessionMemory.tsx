@@ -1,8 +1,9 @@
-import { useState } from "react";
+import { useState, useRef } from "react";
 import { createPortal } from "react-dom";
 import type { Message, SessionMeta } from "../server/types.js";
 import { RenderMarkdown } from "./Message.js";
 import { plainLayers } from "./layers.js";
+import { useFocusInside } from "./keyboard.js";
 import { Icon } from "./Icon.js";
 import { locale, say, titled } from "../i18n/index.js";
 
@@ -24,9 +25,11 @@ export function SessionMemory({ meta, messages, macros, pin, busy, close }: {
   const items = groups[index].items.filter(m => body(m).toLowerCase().includes(query.trim().toLowerCase()));
   const current = items.find(m => m.id === selected) ?? items.at(-1);
   const label = (m: Message) => "#" + m.seq + " · " + (m.origin === "delegation" ? say("后台任务") : m.role === "user" ? say("用户") : m.model || m.runtimeId || say("助手"));
+  const box = useRef<HTMLElement>(null);
+  useFocusInside(true, box, true);
   return createPortal(<div className="modal" onMouseDown={e => { if (e.target === e.currentTarget) close(); }}
     onKeyDown={e => { if (e.key === "Escape") { e.stopPropagation(); close(); } }}>
-    <section className="settings-panel memory-panel session-memory" role="dialog" aria-modal="true" aria-label={say("会话记忆")}>
+    <section ref={box} className="settings-panel memory-panel session-memory" role="dialog" aria-modal="true" aria-label={say("会话记忆")}>
       <header><h2>{say("会话记忆 · {title}", { title: titled(meta.title) })}</h2><button className="icon-button" aria-label={say("关闭会话记忆")} onClick={close}><Icon name="close" /></button></header>
       <small>{say("仅显示 Rymoux 保存的记录。固定要点会随交接带上，历史消息按需发送。模型内部缓存不可见。")}</small>
       <div className="segmented" role="radiogroup" aria-label={say("记忆分类")}>{groups.map(({ label, items }, i) =>

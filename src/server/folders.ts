@@ -13,12 +13,12 @@ import { atomicJson, readJson } from "./store.js";
 import type { UserEdit } from "./types.js";
 
 /** One stretch of hand edits of one file. While it is open both texts are kept; once a conversation has heard of it, the patch. */
-interface Entry { seq: number; path: string; undo?: boolean; before?: string; after?: string; patch?: string }
+interface Entry { seq: number; path: string; undo?: boolean; created?: boolean; before?: string; after?: string; patch?: string }
 /** A file an agent or a run made (never one the user put there). `script`: the file whose run made it. */
 interface Result { at: number; script?: string; kept?: boolean }
-/** `latest`: when results were last made; `codeAt`: when code last changed; `undone`: turns taken back, with what brings them forward again. */
+/** `codeAt`: when code last changed; `undone`: turns taken back, with what brings them forward again. */
 interface FolderState {
-  folder: string; seq: number; edits: Entry[]; results?: Record<string, Result>; latest?: number; codeAt?: number;
+  folder: string; seq: number; edits: Entry[]; results?: Record<string, Result>; codeAt?: number;
   commands?: Record<string, string>; undone?: Record<string, { from: string; to: string }>;
 }
 /** `replaced`: a later run of the same script did not make this file again. */
@@ -37,6 +37,8 @@ export async function textPatch(before: string, after: string) {
     return output.slice(Math.max(0, output.indexOf("@@")));
   } finally { await rm(folder, { recursive: true, force: true }); }
 }
+
+const newestOf = (items: Result[]) => items.length ? Math.max(...items.map(({ at }) => at)) : undefined;
 
 export class Folders {
   private chain: Promise<unknown> = Promise.resolve();
@@ -61,11 +63,16 @@ export class Folders {
       const last = state.edits.findLast((entry) => entry.path === path);
       if (last?.after === before && last.undo === undo) {
         last.after = after;
-        if (last.before === after) state.edits = state.edits.filter((entry) => entry !== last);
+        if (last.before === after && !last.created) state.edits = state.edits.filter((entry) => entry !== last);
       } else state.edits.push({ seq: ++state.seq, path, before, after, ...(undo && { undo }) });
       state.edits = state.edits.slice(-keptEdits);
       if (codeFile.test(path)) state.codeAt = Date.now();
     });
+  }
+
+  /** The user made a new file; what is typed into it next joins this. */
+  created(folder: string, path: string) {
+    return this.change(folder, (state) => { state.edits = [...state.edits, { seq: ++state.seq, path, before: "", after: "", created: true }].slice(-keptEdits); });
   }
 
   /** What a conversation that has heard everything up to `since` does not know yet. A new one (`undefined`) reads the files as they are. */
@@ -78,11 +85,13 @@ export class Folders {
           entry.patch = patch.length > patchLimit ? "" : patch;
           delete entry.before; delete entry.after;
         }
-        if (since !== undefined && entry.seq > since) edits.push({ path: entry.path, patch: entry.patch!, ...(entry.undo && { undo: true }) });
+        if (since !== undefined && entry.seq > since) edits.push({ path: entry.path, patch: entry.patch!, ...(entry.undo && { undo: true }), ...(entry.created && { created: true }) });
       }
       return { seq: state.seq, edits };
     });
   }
+  /** Where a conversation that comes to work here starts from: it hears of what is edited from now on. */
+  async seq(folder: string) { return (await this.news(folder, undefined)).seq; }
   private async read(folder: string): Promise<FolderState> {
     await this.chain;
     return await readJson<FolderState>(this.file(folder)) ?? { folder, seq: 0, edits: [] };
@@ -96,22 +105,24 @@ export class Folders {
       const at = Date.now(), results = state.results ??= {};
       const mine = made.filter((path) => results[path] || created(path));
       for (const path of mine) results[path] = { at, script: how.script, ...(results[path]?.kept && { kept: true }) };
-      if (mine.length) state.latest = at;
-      else if (how.code) state.codeAt = at;
+      if (!mine.length && how.code) state.codeAt = at;
     });
   }
-  async results(folder: string): Promise<FolderResults> {
-    const { results = {}, latest, codeAt = 0 } = await this.read(folder);
-    const here = Object.entries(results).filter(([path]) => existsSync(join(folder, path)));
+  /** `shown`: which paths concern the conversation that asks (not another one's own files). */
+  async results(folder: string, shown: (path: string) => boolean): Promise<FolderResults> {
+    const { results = {}, codeAt = 0 } = await this.read(folder);
+    const all = Object.entries(results).filter(([path]) => shown(path)), latest = newestOf(all.map(([, item]) => item));
+    const here = all.filter(([path]) => existsSync(join(folder, path)));
     const newest = (script?: string) => Math.max(...here.filter(([, item]) => item.script === script).map(([, { at }]) => at));
     return { files: here.filter(([, { at }]) => at === latest).map(([path]) => path), at: latest, stale: latest !== undefined && codeAt > latest,
       old: here.filter(([, { at, kept }]) => at !== latest && !kept).map(([path, { at, script }]) => ({ path, at, replaced: script !== undefined && at < newest(script) })).sort((a, b) => b.at - a.at) };
   }
   /** The user settled on the present results: the old ones left are to stay. */
-  settled(folder: string, removed: string[]) {
+  settled(folder: string, removed: string[], shown: (path: string) => boolean) {
     return this.change(folder, (state) => {
       for (const path of removed) delete state.results?.[path];
-      for (const item of Object.values(state.results ?? {})) if (item.at !== state.latest) item.kept = true;
+      const items = Object.entries(state.results ?? {}).filter(([path]) => shown(path)).map(([, item]) => item), latest = newestOf(items);
+      for (const item of items) if (item.at !== latest) item.kept = true;
     });
   }
 

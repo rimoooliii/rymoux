@@ -93,9 +93,8 @@ test("creates at HEAD, compares against the base, protects dirty and ignored fil
     expect(reply.status).toBe("complete");
     expect(reply.changes?.before).toBeTruthy();
     expect(reply.changes?.before).toBe(reply.changes?.after);
-    expect(await readFile(join(cwd, ".rymoux", "conversations", id + ".md"), "utf8")).toContain("normal");
   }
-  await expect(stat(join(path, ".rymoux"))).rejects.toMatchObject({ code: "ENOENT" });
+  for (const folder of [path, cwd]) await expect(stat(join(folder, ".rymoux"))).rejects.toMatchObject({ code: "ENOENT" });
   const result = await call("/worktree/remove", {});
   expect(result.status).toBe(200);
   expect(await result.json()).toMatchObject({ cwd, worktree: { path, branch, baseCommit: head, removed: true } });

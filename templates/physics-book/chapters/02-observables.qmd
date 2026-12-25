@@ -19,4 +19,4 @@ $$ {#eq-expectation}
 
 In @eq-expectation, the density matrix has $\Tr(\rho)=1$. In the complex plane, the same two-state formalism uses amplitudes with a phase. @fig-phasor illustrates the decomposition of a unit phasor.
 
-![Projection of a unit phasor onto the real and imaginary axes.](/figures/out/phasor){#fig-phasor width="53%"}
+![Projection of a unit phasor onto the real and imaginary axes.](/chapters/02-observables/phasor){#fig-phasor width="53%"}

@@ -1,6 +1,6 @@
-// Settings: delegation tiers (add, edit, reorder, default), the global limits, and remembered MCP approvals.
+// Settings: delegation tiers (add, edit, reorder, default) and the global limits.
 import { useEffect, useState } from "react";
-import type { DelegationSettings, McpApproval, Tier } from "../server/types.js";
+import type { DelegationSettings, Tier } from "../server/types.js";
 import { abilities, webUnsupported } from "../server/tiers.js";
 import { Icon } from "./Icon.js";
 import { api, type RuntimeInfo } from "./api.js";
@@ -22,18 +22,16 @@ const globals: { key: keyof DelegationSettings; label: Label; min: number; max: 
 
 export function DelegationSection({ runtimes, report }: { runtimes: RuntimeInfo[]; report: (error: unknown) => void }) {
   const [delegation, setDelegation] = useState<DelegationSettings>();
-  const [approvals, setApprovals] = useState<McpApproval[]>([]);
   const [stats, setStats] = useState<Stats>({});
   const [dirty, setDirty] = useState(false);
   const [saving, setSaving] = useState(false);
   useEffect(() => {
-    void api<{ delegation: DelegationSettings; mcpApprovals?: McpApproval[] }>("/settings").then(({ delegation, mcpApprovals }) => {
-      setDelegation(delegation); setApprovals(mcpApprovals ?? []);
+    void api<{ delegation: DelegationSettings }>("/settings").then(({ delegation }) => {
+      setDelegation(delegation);
     }).catch(report);
     void api<Stats>("/delegations/stats").then(setStats).catch(() => {});
   }, []);
   if (!delegation) return null;
-  const usable = runtimes.filter(({ id }) => id !== "deepseek");
   const change = (next: DelegationSettings) => { setDelegation(next); setDirty(true); };
   const update = (id: string, patch: Partial<Tier>) => change({ ...delegation, tiers: delegation.tiers.map((tier) => tier.id === id ? { ...tier, ...patch } : tier) });
   const move = (index: number, by: number) => {
@@ -45,10 +43,6 @@ export function DelegationSection({ runtimes, report }: { runtimes: RuntimeInfo[
   async function save() {
     setSaving(true);
     try { await api("/settings", "PATCH", { delegation }); setDirty(false); } catch (error) { report(error); } finally { setSaving(false); }
-  }
-  async function revoke(entry: McpApproval) {
-    const next = approvals.filter((item) => item !== entry);
-    try { await api("/settings", "PATCH", { mcpApprovals: next }); setApprovals(next); } catch (error) { report(error); }
   }
   return <>
     {delegation.tiers.map((tier, index) => {
@@ -72,7 +66,7 @@ export function DelegationSection({ runtimes, report }: { runtimes: RuntimeInfo[
         <div className="tier-grid">
           <label>{say("名称")}<input value={builtIn(tier.name)} onChange={(event) => update(tier.id, { name: fromBuiltIn(event.target.value) })} /></label>
           <label>{say("运行时")}<select value={tier.runtimeId} onChange={(event) => update(tier.id, { runtimeId: event.target.value, model: undefined, effort: undefined, ...(webUnsupported[event.target.value] && { web: false }) })}>
-            {usable.map(({ id, label, installed }) => <option key={id} value={id}>{label}{installed === false ? say("（未安装）") : ""}</option>)}
+            {runtimes.map(({ id, label, installed }) => <option key={id} value={id}>{label}{installed === false ? say("（未安装）") : ""}</option>)}
           </select></label>
           <label>{say("模型")}<select value={tier.model ?? ""} onChange={(event) => update(tier.id, { model: event.target.value || undefined })}>
             <option value="">{say("运行时默认")}</option>
@@ -94,7 +88,7 @@ export function DelegationSection({ runtimes, report }: { runtimes: RuntimeInfo[
       </details>;
     })}
     <div className="actions">
-      <button type="button" onClick={() => change({ ...delegation, tiers: [...delegation.tiers, { id: "tier-" + Date.now().toString(36), name: say("新档次"), purpose: "", runtimeId: usable[0]?.id ?? "claude", web: true, writes: true }] })}>{say("添加档次")}</button>
+      <button type="button" onClick={() => change({ ...delegation, tiers: [...delegation.tiers, { id: "tier-" + Date.now().toString(36), name: say("新档次"), purpose: "", runtimeId: runtimes[0].id, web: true, writes: true }] })}>{say("添加档次")}</button>
     </div>
     <details className="advanced-settings"><summary>{say("上限与自动续")}</summary>
     <div className="tier-grid">
@@ -108,13 +102,5 @@ export function DelegationSection({ runtimes, report }: { runtimes: RuntimeInfo[
     </details>
     <small className="tier-note">{say("增删档次或改名只影响新会话；改某一档的运行时或模型，之后的下派立即生效。")}</small>
     <div className="actions"><button type="button" className="primary" disabled={!dirty || saving} onClick={() => void save()}>{say("保存下派设置")}</button></div>
-    <details className="advanced-settings"><summary>{say("记住的 MCP 工具 · {count}", { count: approvals.length })}</summary>
-    {approvals.length ? <ul className="approvals">{approvals.map((entry) =>
-      <li key={[entry.project, entry.runtimeId, entry.server, entry.tool].join("\0")}>
-        <span><strong>{entry.server} · {entry.tool}</strong><small>{runtimes.find(({ id }) => id === entry.runtimeId)?.label ?? entry.runtimeId} · {entry.project}</small></span>
-        <button type="button" onClick={() => void revoke(entry)}>{say("撤销")}</button>
-      </li>)}</ul>
-      : <p className="tier-note">{say("权限卡片上选“以后都允许”的第三方 MCP 工具会列在这里，之后在同一项目、同一运行时里自动允许一次。")}</p>}
-    </details>
   </>;
 }

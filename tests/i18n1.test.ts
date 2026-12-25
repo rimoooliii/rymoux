@@ -9,6 +9,7 @@ import { builtIn, fromBuiltIn, inLanguage, say, sayIn, setLanguage, titled } fro
 import { english } from "../src/i18n/english.js";
 import { fromServer } from "../src/i18n/fromServer.js";
 import { exportSession } from "../src/server/export.js";
+import { folderGuide } from "../src/server/sessionFolder.js";
 import { createApp } from "../src/server/index.js";
 import { record, Store } from "../src/server/store.js";
 import { titleFrom } from "../src/server/title.js";
@@ -92,10 +93,14 @@ test("new conversations are asked to keep to the user's language, once; those th
   const first = await send(fresh.id);
   expect(first.split(sentence)).toHaveLength(2);
   expect(await send(fresh.id)).not.toContain(sentence);
-  // Fixed on its first turn, before this rule existed: the instructions are the same but for the sentence.
+  // Fixed on its first turn, before this rule existed: the instructions are the same but for the sentence, and for the
+  // conversation's own folder (0.5.32), which it does not have either.
+  const ours = folderGuide((await store.get(fresh.id))!.folder!, false);
+  expect(first).toContain(ours);
+  const earlier = first.replace(sentence, "").replace(ours, "").replace("放到本会话文件夹的 figures/，再在回复中引用。", "放到 figures/out/，再在回复中用 ![说明](figures/out/文件名.svg) 引用。");
   const old = await store.create({}, "claude");
   await store.save({ ...(await store.get(old.id))!, replyRules: { academic: true, figures: true } });
-  expect((await send(old.id)).replace(/\s+/g, "")).toBe(first.replace(sentence, "").replace(/\s+/g, ""));
+  expect((await send(old.id)).replace(/\s+/g, "")).toBe(earlier.replace(/\s+/g, ""));
   runner.close();
   await runner.settle();
   await rm(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });

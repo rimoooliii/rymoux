@@ -1,8 +1,8 @@
-import { memo, useCallback, useContext, useEffect, useMemo, useRef, useState, type ComponentProps, type KeyboardEvent as ReactKeyboardEvent, type MouseEvent as ReactMouseEvent, type ReactNode } from "react";
+import { Fragment, memo, useCallback, useContext, useEffect, useMemo, useRef, useState, type ComponentProps, type KeyboardEvent as ReactKeyboardEvent, type MouseEvent as ReactMouseEvent, type ReactNode } from "react";
 import { Streamdown } from "streamdown";
 import { createPortal } from "react-dom";
 import type { Root, RootContent } from "hast";
-import { code } from "@streamdown/code";
+import { createCodePlugin } from "@streamdown/code";
 import { cjk } from "@streamdown/cjk";
 import remarkGfm from "remark-gfm";
 import remarkMath from "remark-math";
@@ -16,7 +16,7 @@ import { Deliverables } from "./Files.js";
 import { SpecNote } from "./Specs.js";
 import { ContextMenu, MenuItem, MenuLabel, MenuSeparator, useDismiss } from "./ui.js";
 import { ReferenceMark, referenceLinks } from "./References.js";
-import { runtimeColor } from "./ModelPicker.js";
+import { agentColour } from "../server/agents/index.js";
 import { closeSvgFences, FigureContext, MermaidFence, ImageAttachment, SvgFence, WorkspaceFigure, workspaceImagePath } from "./Figure.js";
 import { protectTableMathPipes } from "./protectTableMathPipes.js";
 import { isolateDisplayMath, slashNotation } from "./displayMath.js";
@@ -26,7 +26,7 @@ import { plainLayers, splitLayers, type Segment } from "./layers.js";
 import { codeFile } from "../server/codeFiles.js";
 import { codeLocation, type OpenFile } from "./codeLink.js";
 import { EditNote } from "./Changes.js";
-import type { Message as ChatMessage } from "../server/types.js";
+import type { Message as ChatMessage, Remark, ToolActivity } from "../server/types.js";
 import "katex/dist/katex.min.css";
 import "streamdown/styles.css";
 import { builtIn, inLanguage, type Label, locale, say } from "../i18n/index.js";
@@ -109,6 +109,17 @@ function ConventionTag({ sessionId, text }: { sessionId?: string; text: string }
   </div>;
 }
 
+/** What a reply did on its way: its tools, and between them what the agent said while it worked. Folded, the first of
+ * that shows on the line. Open when there is nothing else. */
+function Work({ tools, remarks, open }: { tools: ToolActivity[]; remarks: Remark[]; open: boolean }) {
+  if (!tools.length && !remarks.length) return null;
+  const said = (at: number) => remarks.filter((remark) => remark.at === at).map(({ text }, index) => <li key={at + "-" + index} className="remark">{text}</li>);
+  return <details className="activity" open={open || undefined}>
+    <summary><Icon name="wrench" size={14} /><span>{tools.length ? say("使用了 {count} 个工具", { count: tools.length }) : say("过程说明")}</span>{remarks.length > 0 && <span className="remark-first">{remarks[0].text}</span>}<Icon name="chevron" size={13} /></summary>
+    <ul>{tools.map((tool, index) => <Fragment key={tool.id}>{said(index)}<li data-status={tool.status}><span className="dot" />{inLanguage(tool.title)}<small>{tool.status}</small></li></Fragment>)}{said(tools.length)}</ul>
+  </details>;
+}
+
 const reportStatus: Record<string, Label> = { done: "完成", needs_input: "需要输入", failed: "失败", timeout: "超时", cancelled: "已停止", interrupted: "中断" };
 /** The round and per-item summaries of a delegation report (its JSON block); the rest stays in the folded full text. */
 export function delegationReport(content: string) {
@@ -138,6 +149,7 @@ function tableBreaks() {
   };
 }
 const remarkPlugins = [remarkGfm, tableBreaks, [remarkMath, { singleDollarTextMath: true }], ...remarkInk] as NonNullable<ComponentProps<typeof Streamdown>["remarkPlugins"]>;
+const code = createCodePlugin({ themes: ["github-light", "vitesse-dark"] });
 const basePlugins = { code, cjk, renderers: figureRenderers };
 function MessageLink({ href, title, children, "data-reference": claim }: ComponentProps<"a"> & { "data-reference"?: string }) {
   const { open } = useContext(FigureContext);
@@ -154,12 +166,16 @@ function MessageLink({ href, title, children, "data-reference": claim }: Compone
 const Strong = ({ children }: ComponentProps<"strong">) => <strong>{children}</strong>;
 const figureComponents = { img: WorkspaceFigure, a: MessageLink, strong: Strong };
 
-function resolveMessageLinks({ sessionId, cwd, origin }: { sessionId?: string; cwd?: string; origin: string }) {
+function resolveMessageLinks({ sessionId, cwd, origin, folder }: { sessionId?: string; cwd?: string; origin: string; folder: string }) {
   const root = cwd?.replace(/\/+$/, "") ?? "";
-  const base = origin + root.split("/").map(encodeURIComponent).join("/") + "/";
+  const base = origin + (root + "/" + folder).split("/").map(encodeURIComponent).join("/");
   return (tree: Root) => {
     function visit(node: RootContent) {
       if (node.type !== "element" || node.tagName === "pre") return;
+      // From the file's own folder, before the address is checked.
+      if (node.tagName === "img" && folder && typeof node.properties.src === "string" && !/^(?:[a-z][a-z\d+.-]*:|\/)/i.test(node.properties.src)) {
+        node.properties.src = new URL(node.properties.src, origin + "/" + folder.split("/").map(encodeURIComponent).join("/")).href;
+      }
       // `src/a.py:12` in a reply opens the code column at that line.
       const only = node.tagName === "code" && node.children.length === 1 && node.children[0].type === "text" ? node.children[0].value : "";
       if (sessionId && only && /^[^\s'"`$<>|;&*?=()]+$/.test(only) && codeFile.test(codeLocation(only).path) && !/^(?:[a-z][a-z\d+.-]*:\/\/|~|\.\.)/i.test(only)) {
@@ -218,7 +234,9 @@ function renderKatex(base: Readonly<Record<string, string>>) {
   };
 }
 
-export function RenderMarkdown({ text, streaming = false, macros = emptyMacros, sessionId, codeControls = true, cwd, open, allowFigureSave = false, verify = false }: {
+export function RenderMarkdown({ text, streaming = false, macros = emptyMacros, sessionId, codeControls = true, cwd, folder = "", open, allowFigureSave = false, verify = false }: {
+  /** Where relative links and images start, inside cwd: "" or "notes/". */
+  folder?: string;
   verify?: boolean;
   text: string; streaming?: boolean; macros?: Readonly<Record<string, string>>; sessionId?: string; codeControls?: boolean;
   cwd?: string; open?: OpenFile; allowFigureSave?: boolean;
@@ -243,11 +261,11 @@ export function RenderMarkdown({ text, streaming = false, macros = emptyMacros, 
   // Mermaid diagrams are drawn by MermaidFence (into an image, cached), not by Streamdown's own plugin.
   const plugins = basePlugins;
   const controls = useMemo(() => ({ table: false, code: codeControls, mermaid: { copy: true, fullscreen: true, panZoom: false, download: false } }), [codeControls]);
-  const rehypePlugins = useMemo(() => [[renderKatex, macros], [resolveMessageLinks, { sessionId, cwd, origin }],
+  const rehypePlugins = useMemo(() => [[renderKatex, macros], [resolveMessageLinks, { sessionId, cwd, origin, folder }],
     [harden, { defaultOrigin: origin,
       allowDataImages: false, allowedImagePrefixes: sessionId ? [origin + "/"] : [],
       allowedLinkPrefixes: ["*"], linkBlockPolicy: "text-only", imageBlockPolicy: "remove" }], ...(verify && !streaming ? [referenceLinks] : [])] as NonNullable<ComponentProps<typeof Streamdown>["rehypePlugins"]>,
-  [macros, sessionId, cwd, origin, verify, streaming]);
+  [macros, sessionId, cwd, origin, folder, verify, streaming]);
   const urlTransform = useCallback((url: string, key: string) => {
     if (key === "href") return url.startsWith(origin + "/api/sessions/") ? url.slice(origin.length) : /^https?:\/\//i.test(url) ? url : "";
     if (!sessionId || !url) return "";
@@ -432,15 +450,13 @@ export const Message = memo(function Message({ item, runtime, modelLabel, stream
   return <article onContextMenu={messageMenu} data-message={item.id} className={"message assistant" + (pinned ? " pinned" : "") + (streaming ? " streaming" : "") + (picking ? " pickable" : "") + (picked ? " picked" : "")}
     data-runtime={item.runtimeId} data-chars={streaming ? item.content.length : undefined} {...pickProps}>
     {check}
-    <div className="meta"><span className="agent-dot" style={{ background: runtimeColor(item.runtimeId) }} /><span className="source">{source}</span>{item.roleName && <span className="role">· {builtIn(item.roleName)}</span>}
+    <div className="meta"><span className="agent-dot" style={{ background: agentColour(item.runtimeId) }} /><span className="source">{source}</span>{item.roleName && <span className="role">· {builtIn(item.roleName)}</span>}
       {item.session === "new" && <span className="session-tag" title={say("这一轮新开了 Agent 的 CLI 会话，之前的对话通过交接单带上")}>{say("新会话@@CLI")}</span>}
       {item.usage && <UsageNote usage={item.usage} />}
       {item.sentContext && <HandoffInfo text={item.sentContext} />}
     </div>
-    {item.tools && item.tools.length > 0 && <details className="activity">
-      <summary><Icon name="wrench" size={14} />{say("使用了 {count} 个工具", { count: item.tools.length })}<Icon name="chevron" size={13} /></summary>
-      <ul>{item.tools.map((tool) => <li key={tool.id} data-status={tool.status}><span className="dot" />{inLanguage(tool.title)}<small>{tool.status}</small></li>)}</ul>
-    </details>}
+    <Work tools={item.tools ?? []} remarks={item.remarks ?? []} open={!streaming && !item.content} />
+    {streaming && !item.content && item.remarks?.length ? <p className="remark-now">{item.remarks.at(-1)!.text}</p> : null}
     <Layered id={item.id} text={conventions.body} streaming={streaming} render={{ verify: true, macros, sessionId, cwd, open, allowFigureSave }} />
     {!streaming && conventions.conventions.map((text) => <ConventionTag key={text} sessionId={sessionId} text={text} />)}
     {sessionId && item.figures?.length ? <section className="generated-figures" aria-label={say("本轮生成的图")}>

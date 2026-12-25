@@ -1,23 +1,15 @@
 import { builtCode, codeFile } from "./codeFiles.js";
 import { execFile } from "node:child_process";
-import { randomUUID } from "node:crypto";
 import { fromMarkdown } from "mdast-util-from-markdown";
 import type { RootContent } from "mdast";
 import { FileError, resolveWithin } from "./files.js";
-import { link, lstat, mkdir, readdir, realpath, rename, rm, stat, writeFile } from "node:fs/promises";
+import { lstat, readdir, realpath, rm, rmdir, stat } from "node:fs/promises";
 import { isAbsolute, join, relative, resolve } from "node:path";
 import { promisify } from "node:util";
-import type { Message, SessionMeta } from "./types.js";
+import type { Message } from "./types.js";
+import { ownFile } from "./sessionFolder.js";
 
 const git = promisify(execFile);
-const transcriptRoot = (meta: SessionMeta) => meta.worktree && !meta.worktree.removed ? meta.worktree.repoRoot : meta.cwd;
-export function transcriptPath(meta: SessionMeta) {
-  if (!meta.cwd) return;
-  const path = `.rymoux/conversations/${meta.id}.md`;
-  const root = transcriptRoot(meta);
-  return root && root !== meta.cwd ? join(root, path) : path;
-}
-
 export async function gitOverview(cwd?: string) {
   if (!cwd) return undefined;
   const options = { shell: false, timeout: 3000, maxBuffer: 1024 * 1024 };
@@ -46,7 +38,8 @@ const isFigure = (path: string) => /\.(?:svg|png|jpe?g|webp)$/i.test(path);
 const unavailable = (error: unknown) => error instanceof FileError ||
   ["ENOENT", "ENOTDIR", "EACCES", "EPERM"].includes((error as NodeJS.ErrnoException).code ?? "");
 
-export async function figureSnapshot(root: string) {
+/** `own`: the conversation's folder, whose figures/ counts beside the project's: what is drawn there is shown too. */
+export async function figureSnapshot(root: string, own?: string) {
   const snapshot = new Map<string, number>();
   async function walk(folder: string) {
     try {
@@ -61,6 +54,7 @@ export async function figureSnapshot(root: string) {
     } catch (error) { if (!unavailable(error)) throw error; }
   }
   await walk(join(root, "figures"));
+  if (own) await walk(join(root, own, "figures"));
   return snapshot;
 }
 
@@ -77,7 +71,7 @@ const textDocuments = /\.(?:md|txt|tex|bib|csv|tsv|html?|ipynb|qmd|dat|npy|npz|h
 const isCode = (path: string) => codeFile.test(path) && !builtCode.test(path);
 // Scratch folders (render checks, intermediate builds) hold no deliveries.
 const skippedFolders = new Set(["node_modules", "__pycache__", "venv", "target", "_freeze", "tmp", "temp", "cache"]);
-export async function fileSnapshot(root: string, limit = 30_000) {
+export async function fileSnapshot(root: string, own?: string, limit = 30_000) {
   const snapshot = new Map<string, number>();
   let seen = 0;
   async function walk(folder: string, depth: number) {
@@ -88,6 +82,8 @@ export async function fileSnapshot(root: string, limit = 30_000) {
       if (++seen > limit) return;
       if (entry.name.startsWith(".") || skippedFolders.has(entry.name)) continue;
       const file = join(folder, entry.name);
+      // Of the conversations' folders only its own, without what was uploaded.
+      if (depth < 3 && !ownFile(relative(root, file), own) && !own?.startsWith(relative(root, file) + "/") && relative(root, file) !== own) continue;
       if (entry.isDirectory()) await walk(file, depth + 1);
       else if (entry.isFile() && (binaryDocuments.test(entry.name) || textDocuments.test(entry.name) || isCode(relative(root, file)))) {
         const info = await stat(file).catch(() => undefined);
@@ -98,10 +94,10 @@ export async function fileSnapshot(root: string, limit = 30_000) {
   await walk(root, 0);
   return snapshot;
 }
-export async function turnFiles(root: string, before: Map<string, number>, exclude: Iterable<string>, text: string) {
-  const after = await fileSnapshot(root);
+export async function turnFiles(root: string, before: Map<string, number>, exclude: Iterable<string>, text: string, own?: string) {
+  const after = await fileSnapshot(root, own);
   const skip = new Set([...exclude, ...referencedPaths(root, text)]);
-  const files = [...after].filter(([path, mtime]) => !skip.has(path) && !path.startsWith("figures/") && (before.has(path)
+  const files = [...after].filter(([path, mtime]) => !skip.has(path) && !path.startsWith((own ? own + "/" : "") + "figures/") && (before.has(path)
     ? before.get(path) !== mtime && (binaryDocuments.test(path) || isCode(path)) : true));
   // Documents, then text, then code, each newest first; a render that rewrote a whole site shows its first few.
   const rank = (path: string) => binaryDocuments.test(path) ? 0 : textDocuments.test(path) ? 1 : 2;
@@ -123,13 +119,13 @@ export async function writtenElsewhere(root: string, written: Iterable<string>, 
   return found.slice(0, 8);
 }
 
-export async function turnFigures(root: string, before: Map<string, number>, toolPaths: Iterable<string>, startedAt: number, text: string) {
+export async function turnFigures(root: string, before: Map<string, number>, toolPaths: Iterable<string>, startedAt: number, text: string, own?: string) {
   const changed = new Map<string, number>();
-  const after = await figureSnapshot(root);
+  const after = await figureSnapshot(root, own);
   for (const [path, mtime] of after) if (mtime !== before.get(path)) changed.set(path, mtime);
   for (const raw of toolPaths) {
     const path = workspacePath(root, raw);
-    if (!path || !isFigure(path) || after.has(path) || path.split("/").some((part) => part.startsWith("."))) continue;
+    if (!path || !isFigure(path) || !ownFile(path, own) || after.has(path) || path.split("/").some((part) => part.startsWith("."))) continue;
     try {
       const file = await resolveWithin(root, path);
       const info = await stat(file);
@@ -164,50 +160,30 @@ export function referencedPaths(root: string, text: string) {
   return paths;
 }
 
-export async function removeTranscript(meta: SessionMeta) {
-  const cwd = transcriptRoot(meta);
-  if (!cwd) return;
-  try {
-    const root = await realpath(cwd);
-    const file = join(root, ".rymoux", "conversations", meta.id + ".md");
-    if (await realpath(file) !== file) throw new FileError("对话记录不能指向其他文件");
-    await rm(file);
-  } catch (error) {
-    if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
-  }
+/** Files named in `code`, as agents cite them: "src/a.py", "src/a.py:12". */
+export function inlineCode(root: string, text: string) {
+  const paths = new Set<string>();
+  const read = (node: RootContent) => {
+    if (node.type === "inlineCode" && /\.\w+(?::\d+(?:-\d+)?)?$/.test(node.value)) {
+      const path = workspacePath(root, node.value.replace(/:\d+(?:-\d+)?$/, ""));
+      if (path) paths.add(path);
+    }
+    if ("children" in node) for (const child of node.children) read(child);
+  };
+  for (const node of fromMarkdown(text).children) read(node);
+  return paths;
 }
 
-export async function writeTranscript(meta: SessionMeta, messages: Message[], names: Record<string, string>, modelNames: Record<string, Record<string, string>>, mode: boolean | "existing" = false) {
-  const cwd = transcriptRoot(meta);
-  if (!cwd) return;
-  if (mode === "existing") {
-    try { await lstat(join(cwd, ".rymoux", "conversations", meta.id + ".md")); }
-    catch (error) { if ((error as NodeJS.ErrnoException).code === "ENOENT") return; throw error; }
-  }
-  const root = await realpath(cwd);
-  async function directory(parent: string, name: string) {
-    const path = join(parent, name);
-    try { await mkdir(path, { mode: 0o700 }); }
-    catch (reason) { if ((reason as NodeJS.ErrnoException).code !== "EEXIST") throw reason; }
-    if (!(await lstat(path)).isDirectory() || await realpath(path) !== path) throw new Error("对话记录目录不能指向工作目录外");
-    return path;
-  }
-  const local = await directory(root, ".rymoux");
-  try { await writeFile(join(local, ".gitignore"), "*\n", { flag: "wx", mode: 0o600 }); }
-  catch (reason) { if ((reason as NodeJS.ErrnoException).code !== "EEXIST") throw reason; }
-  const out = await directory(local, "conversations");
-  const file = join(out, meta.id + ".md");
-  const scratch = file + "." + randomUUID() + ".tmp";
-  const lines = messages.filter(({ superseded }) => !superseded).map((message) => {
-    const runtime = message.runtimeId ?? "";
-    const model = message.model ? modelNames[runtime]?.[message.model] ?? message.model : "";
-    const name = message.origin === "delegation" ? "后台任务报告" : message.role === "user" ? "用户" : ["助手", names[runtime] ?? runtime, model].filter(Boolean).join(" · ");
-    return ["## [" + name + "]", message.content, ...(message.attachments ?? []).map(({ path }) => "附件：" + path)].join("\n\n");
-  });
-  try {
-    await writeFile(scratch, lines.join("\n\n") + "\n", { flag: "wx", mode: 0o600 });
-    if (mode === true) await link(scratch, file);
-    else await rename(scratch, file);
-  } catch (reason) { if (mode !== true || (reason as NodeJS.ErrnoException).code !== "EEXIST") throw reason; }
-  finally { await rm(scratch, { force: true }); }
+/** Until 0.5.37 every conversation was kept a second time, as a file in its working folder. Agents read the originals
+ * with read_history now; these copies, which would go along when the folder is shared, are taken away. Only those of the
+ * conversations kept here: another Rymoux may work in the same folder. */
+export async function clearCopies(root: string, ids: ReadonlySet<string>) {
+  const own = join(root, ".rymoux"), copies = join(own, "conversations");
+  if (await realpath(copies).catch(() => undefined) !== join(await realpath(root).catch(() => root), ".rymoux", "conversations")) return;
+  for (const name of await readdir(copies)) if (ids.has(name.slice(0, name.indexOf(".")))) await rm(join(copies, name));
+  if ((await readdir(copies)).length) return;
+  await rmdir(copies);
+  if ((await readdir(own)).some((name) => name !== ".gitignore")) return;
+  await rm(join(own, ".gitignore"), { force: true });
+  await rmdir(own);
 }

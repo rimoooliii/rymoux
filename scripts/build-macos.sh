@@ -18,7 +18,7 @@ mkdir -p "$bin" "$app/Contents/MacOS"
 
 cp desktop/macos/Info.plist "$app/Contents/Info.plist"
 if [[ "$variant" == demo ]]; then
-    # Rymoux Demo: its own identity, data, port and Keychain entry (desktop/macos/Variant.swift reads the Rymoux* keys).
+    # Rymoux Demo: its own identity, data and port (desktop/macos/Variant.swift reads the Rymoux* keys).
     plist() { /usr/libexec/PlistBuddy -c "$1" "$app/Contents/Info.plist"; }
     plist 'Set :CFBundleDisplayName Rymoux Demo'
     plist 'Set :CFBundleName Rymoux Demo'
@@ -30,7 +30,6 @@ if [[ "$variant" == demo ]]; then
     plist 'Add :RymouxURLScheme string rymoux-demo'
     plist 'Add :RymouxPort string 4327'
     plist 'Add :RymouxDataFolder string .rymoux-demo'
-    plist 'Add :RymouxKeychainService string local.rymoux.demo.deepseek'
     plist 'Add :RymouxLoginPath string true'
     plist "Add :RymouxContact string ${RYMOUX_CONTACT_MAIL:-}"
     plist "Add :RymouxBase string ${RYMOUX_BASE:-未记录}"
@@ -106,59 +105,16 @@ cp node_modules/node-pty/{package.json,LICENSE} "$resources/node-pty/"
 cp -R "node_modules/node-pty/$pty" "$resources/node-pty/prebuilds/"
 chmod 755 "$resources/node-pty/$pty/spawn-helper"
 
-if [[ "$variant" == demo ]]; then
-    # Demo ships no agent CLI: agy is Google's, and claude-agent-acp needs Anthropic's Agent SDK (all rights reserved).
-    # Users install them; the runtime check shows the commands.
-    "$node" scripts/third-party-notices.mjs > "$resources/THIRD-PARTY-NOTICES.txt"
-else
-# Agent CLIs. Codex and the user's terminal may have different PATHs, so look in the usual install places and,
-# failing that, reuse the copies bundled in the currently installed (or just replaced) Rymoux.
-claude_acp_version=0.116.0
-find_tool() {
-    local name=$1 dir
-    if command -v "$name" >/dev/null 2>&1; then command -v "$name"; return 0; fi
-    for dir in "$HOME/.local/bin" /opt/homebrew/bin /usr/local/bin "$HOME/.antigravity/antigravity/bin" "$HOME/.antigravity/bin" \
-        "$HOME/.npm-global/bin" "$HOME"/.nvm/versions/node/*/bin "$HOME"/.local/node-*/bin \
-        /Applications/rymoux.app/Contents/Resources/bin /Applications/Rymoux.app/Contents/Resources/bin \
-        "${TMPDIR:-/tmp}"/rymoux-install.*/previous.app/Contents/Resources/bin /tmp/rymoux-install.*/previous.app/Contents/Resources/bin \
-        /private/var/folders/*/*/T/rymoux-install.*/previous.app/Contents/Resources/bin; do
-        if [[ -x "$dir/$name" ]]; then printf '%s\n' "$dir/$name"; return 0; fi
-    done
-    return 1
-}
-
-if agy=$(find_tool agy); then
-    cp -pL "$agy" "$bin/agy"
-    printf 'Antigravity：使用 %s\n' "$agy" >&2
-else
-    printf '警告：未找到 agy，Antigravity 将不可用。安装：curl -fsSL https://antigravity.google/cli/install.sh | bash\n' >&2
-fi
-
-suffix=/@agentclientprotocol/claude-agent-acp/dist/index.js
-adapter=""
-if found=$(find_tool claude-agent-acp); then adapter=$("$node" -p 'require("node:fs").realpathSync(process.argv[1])' "$found"); fi
-mkdir -p "$resources/claude-acp/node_modules"
-if [[ "$adapter" == */node_modules"$suffix" ]]; then
-    /usr/bin/rsync -a --exclude='/@zed-industries' --exclude='/.bin' "${adapter%"$suffix"}/" "$resources/claude-acp/node_modules/"
-    printf 'Claude Code ACP：使用 %s\n' "$adapter" >&2
-elif npm install --prefix "$resources/claude-acp" --no-audit --no-fund --no-save --omit=dev \
-        "@agentclientprotocol/claude-agent-acp@$claude_acp_version" >&2; then
-    printf 'Claude Code ACP：已安装 %s 到应用内\n' "$claude_acp_version" >&2
-else
-    printf '警告：未找到 claude-agent-acp，也无法从 npm 安装，Claude Code 将不可用。\n' >&2
-fi
-if [[ -f "$resources/claude-acp/node_modules$suffix" ]]; then
-    ln -sf "../claude-acp/node_modules$suffix" "$bin/claude-agent-acp"
-    chmod +x "$resources/claude-acp/node_modules$suffix"
-fi
-fi
+# No agent program comes with the app (they are several hundred MB, and agy and Anthropic's Agent SDK may not be passed
+# on): the user's own copies are found on the PATH that Rymoux.swift sets; the runtime check shows how to install one.
+[[ "$variant" == demo ]] && "$node" scripts/third-party-notices.mjs > "$resources/THIRD-PARTY-NOTICES.txt"
 
 /usr/bin/xcrun swiftc -target "$arch-apple-macos13.0" -parse-as-library -enable-bare-slash-regex -O \
-    -framework AppKit -framework WebKit -framework Security \
-    desktop/macos/Rymoux.swift desktop/macos/Variant.swift desktop/macos/Language.swift desktop/macos/Companion.swift desktop/macos/DeepSeekKeychain.swift desktop/macos/SVGPrint.swift -o "$app/Contents/MacOS/rymoux"
+    -framework AppKit -framework WebKit \
+    desktop/macos/Rymoux.swift desktop/macos/Variant.swift desktop/macos/Language.swift desktop/macos/Companion.swift desktop/macos/SVGPrint.swift desktop/macos/PDFPages.swift -o "$app/Contents/MacOS/rymoux"
 if [[ "$variant" == demo ]]; then
     # Ad-hoc, and every executable: Rymoux's own certificate stays out of it.
-    /usr/bin/codesign --force --sign - "$bin/node"
+    /usr/bin/codesign --force --sign - "$bin/node" "$resources/node-pty/$pty/spawn-helper" "$resources/node-pty/$pty/pty.node"
     /usr/bin/codesign --force --sign - "$app"
     /usr/bin/codesign --verify --deep --strict "$app"
     printf '%s\n' "$app"

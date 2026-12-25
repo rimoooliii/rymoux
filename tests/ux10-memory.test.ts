@@ -4,8 +4,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, expect, test } from "vitest";
 import { createApp } from "../src/server/index.js";
-import { inspectMemory, type MemoryView } from "../src/server/memory.js";
-import { loadProject, projectMemory } from "../src/server/project.js";
+import type { MemoryView } from "../src/server/memory.js";
+import { loadProject } from "../src/server/project.js";
 import { Store } from "../src/server/store.js";
 
 let root: string, source: string, target: string, store: Store, server: Awaited<ReturnType<typeof createApp>>;
@@ -32,7 +32,7 @@ beforeEach(async () => {
 });
 afterEach(async () => { server.runner.close(); await rm(root, { recursive: true }); });
 
-test("memory editor uses real project files, preserves project settings and checks injection against actual model context", async () => {
+test("memory editor uses real project files, preserves project settings and notices what is wrong with them", async () => {
   const name = "memory/notes/约定.md";
   await mkdir(join(source, ".aiclient"));
   const settings = join(source, ".aiclient/project.json");
@@ -43,14 +43,8 @@ test("memory editor uses real project files, preserves project settings and chec
   const added = await view();
   expect(added.issues.join()).toContain("内容重复");
   const hash = added.files.find(f => f.name === name)!.hash;
-  expect((await write("inject", { name, hash, configHash: added.configHash, enabled: true })).status).toBe(200);
-  const config = await loadProject(source);
-  expect(config).toMatchObject({ attachmentsDir: "素材", katexMacros: "memory/macros.tex", injectForNoFileAccess: ["AGENTS.md", name] });
-  const memory = await view();
-  expect((await projectMemory(source, config, memory.budget)).text).toContain(name);
-  expect((await inspectMemory(source, 8)).issues.join()).toContain("超出注入预算");
-  expect((await write("inject", { name, hash, configHash: added.configHash, enabled: false })).status).toBe(400);
-  expect((await write("inject", { name, hash, configHash: memory.configHash, enabled: false })).status).toBe(200);
+  expect((await write("inject", { name, hash, configHash: added.configHash, enabled: true })).status).toBe(400);
+  expect(await loadProject(source)).toMatchObject({ attachmentsDir: "素材", katexMacros: "memory/macros.tex" });
   expect((await write("save", { name, hash, text: "<<<<<<< 本地\n符号" })).status).toBe(200);
   expect((await write("delete", { name, hash })).status).toBe(400);
   const changed = await view();

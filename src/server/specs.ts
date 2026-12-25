@@ -4,6 +4,8 @@
 import { randomUUID } from "node:crypto";
 import { join } from "node:path";
 import { realpath } from "node:fs/promises";
+import { existsSync } from "node:fs";
+import { folderOf } from "./sessionFolder.js";
 import { atomicJson, readJson, type Store } from "./store.js";
 import type { SessionMeta } from "./types.js";
 
@@ -76,6 +78,11 @@ export async function saveSpecTool(store: Store, input: unknown) {
 }
 
 // ---- the agents' list of the project's conversations
+/** Where a conversation's files are, when it has any: from the caller's working folder, or in full when it works elsewhere. */
+async function filesFolder(store: Store, meta: SessionMeta, me: SessionMeta) {
+  const folder = await folderOf(store, meta), path = folder && join(meta.cwd ?? store.sessionDir(meta.id), folder);
+  return path && existsSync(path) ? { files: (meta.cwd && meta.cwd === me.cwd ? folder : path) + "/" } : {};
+}
 export async function listSessionsTool(store: Store, caller: string, input: unknown) {
   const me = await store.get(caller);
   if (!me) throw new SpecError("找不到调用的会话");
@@ -85,7 +92,8 @@ export async function listSessionsTool(store: Store, caller: string, input: unkn
   for (const meta of await store.list()) {
     if (meta.worker || (scope === "project" && await projectOf(meta) !== project)) continue;
     sessions.push({ session_id: meta.id, title: meta.title, kind: meta.kind === "side" ? "侧栏" : "主会话", ...(meta.parentId && { parent_id: meta.parentId }),
-      updated: (meta.updatedAt ?? "").slice(0, 10), current: meta.id === caller || meta.id === me.parentId });
+      updated: (meta.updatedAt ?? "").slice(0, 10), current: meta.id === caller || meta.id === me.parentId,
+      ...await filesFolder(store, meta, me) });
   }
   sessions.sort((a, b) => b.updated.localeCompare(a.updated));
   return { scope, sessions: sessions.slice(0, 80), note: "用 read_history（session_id）读某个会话的原文；不必先问用户，用户已允许你查看。" };

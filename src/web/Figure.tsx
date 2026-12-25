@@ -3,6 +3,7 @@ import { createPortal } from "react-dom";
 import type { CustomRendererProps } from "streamdown";
 import type { OpenFile } from "./codeLink.js";
 import { Icon } from "./Icon.js";
+import { onPinch } from "./pinch.js";
 import { say } from "../i18n/index.js";
 
 export const FigureContext = createContext<{
@@ -30,7 +31,7 @@ export function workspaceImagePath(value: string, cwd: string | undefined, origi
  * buttons, or a double click; drag to move the figure at any size; ← and → (or the arrows) step through the figures of the same
  * conversation, in reading order.
  */
-function ImageDialog({ src, label, open, close, from }: { src: string; label: string; open?: () => void; close: () => void; from?: HTMLElement | null }) {
+export function ImageDialog({ src, label, open, close, from }: { src: string; label: string; open?: () => void; close: () => void; from?: HTMLElement | null }) {
   const dialog = useRef<HTMLDialogElement>(null);
   const stage = useRef<HTMLDivElement>(null);
   const [figures] = useState(() => {
@@ -55,6 +56,7 @@ function ImageDialog({ src, label, open, close, from }: { src: string; label: st
     const box = stage.current!.getBoundingClientRect();
     return [event.clientX - box.left - box.width / 2, event.clientY - box.top - box.height / 2] as const;
   }
+  useEffect(() => onPinch(stage.current!, (factor, clientX, clientY) => zoom(factor, ...point({ clientX, clientY }))), []);
   return createPortal(<dialog className="figure-dialog" ref={dialog} aria-label={current.label} onClose={close}
     onKeyDown={(event) => {
       if (event.key === "ArrowRight" && figures.length > 1) { event.preventDefault(); step(1); }
@@ -77,7 +79,7 @@ function ImageDialog({ src, label, open, close, from }: { src: string; label: st
       <button type="button" aria-label={say("关闭图形")} onClick={() => dialog.current?.close()}><Icon name="close" /></button>
     </div>
     <div ref={stage} className="figure-stage"
-      onWheel={(event) => { const [x, y] = point(event); zoom(Math.exp(-event.deltaY * (event.ctrlKey ? 0.01 : 0.002)), x, y); }}
+      onWheel={(event) => { if (event.ctrlKey) return; const [x, y] = point(event); zoom(Math.exp(-event.deltaY * 0.002), x, y); }}
       onDoubleClick={(event) => { const [x, y] = point(event); if (view.scale !== 1 || view.x || view.y) setView({ scale: 1, x: 0, y: 0 }); else zoom(2.5, x, y); }}
       onPointerDown={(event) => {
         if (event.button !== 0) return;
@@ -127,8 +129,8 @@ export function WorkspaceFigure({ src, alt = "" }: { src?: string | Blob; alt?: 
   if (!path) return null;
   return <FittedImage src={src} alt={alt} label={path} open={open ? () => open(path, { system: true }) : undefined} />;
 }
-/** A workspace image; an SVG file is shown with its viewBox fitted to what it draws (see fitSvg). */
-function FittedImage({ src, alt, label, open }: { src: string; alt: string; label: string; open?: () => void }) {
+/** Where to load a workspace image from: for an SVG file, a copy with its viewBox fitted to what it draws (see fitSvg). */
+export function useFitted(src: string, label: string) {
   const [fitted, setFitted] = useState<string>();
   useEffect(() => {
     if (!/\.svg$/i.test(label)) return;
@@ -141,7 +143,10 @@ function FittedImage({ src, alt, label, open }: { src: string; alt: string; labe
     }).catch(() => undefined);
     return () => { live = false; if (url) URL.revokeObjectURL(url); };
   }, [src, label]);
-  return <ImageFigure src={fitted ?? src} alt={alt} label={label} open={open} />;
+  return fitted ?? src;
+}
+function FittedImage({ src, alt, label, open }: { src: string; alt: string; label: string; open?: () => void }) {
+  return <ImageFigure src={useFitted(src, label)} alt={alt} label={label} open={open} />;
 }
 
 /**
@@ -179,6 +184,8 @@ function fitSvgNow(text: string) {
   const box = (root.getAttribute("viewBox") ?? "").trim().split(/[\s,]+/).map(Number);
   if (box.length !== 4 || box.some((n) => !Number.isFinite(n)) || box[2] <= 0 || box[3] <= 0) return text;
   const probe = root.cloneNode(true) as Element;
+  probe.setAttribute("width", String(box[2]));
+  probe.setAttribute("height", String(box[3]));
   for (const node of [probe, ...probe.querySelectorAll("*")]) {
     if (["script", "foreignObject", "iframe", "object", "embed"].includes(node.localName)) { node.remove(); continue; }
     for (const { name, value } of [...node.attributes]) {
@@ -189,12 +196,16 @@ function fitSvgNow(text: string) {
   host.style.cssText = "position:fixed;left:-10000px;top:0;width:1px;height:1px;overflow:hidden;visibility:hidden;pointer-events:none";
   host.append(document.importNode(probe, true));
   document.body.append(host);
-  let drawn: DOMRect | undefined;
-  try { drawn = (host.firstElementChild as SVGGraphicsElement).getBBox(); } catch { drawn = undefined; } finally { host.remove(); }
-  if (!drawn || !drawn.width || !drawn.height) return text;
   const [x, y, width, height] = box;
   const slack = Math.max(width, height) * 0.01;
-  if (drawn.x >= x - slack && drawn.y >= y - slack && drawn.x + drawn.width <= x + width + slack && drawn.y + drawn.height <= y + height + slack) return text;
+  const fits = (drawn: DOMRect) => drawn.x >= x - slack && drawn.y >= y - slack && drawn.x + drawn.width <= x + width + slack && drawn.y + drawn.height <= y + height + slack;
+  let drawn: DOMRect | undefined;
+  try {
+    const svg = host.firstElementChild as SVGSVGElement;
+    drawn = svg.getBBox();
+    if (!fits(drawn)) drawn = shownBox(svg);
+  } catch { drawn = undefined; } finally { host.remove(); }
+  if (!drawn || !drawn.width || !drawn.height || fits(drawn)) return text;
   const pad = Math.max(drawn.width, drawn.height) * 0.02;
   const fitted = [drawn.x - pad, drawn.y - pad, drawn.width + 2 * pad, drawn.height + 2 * pad];
   root.setAttribute("viewBox", fitted.map((n) => +n.toFixed(3)).join(" "));
@@ -204,6 +215,43 @@ function fitSvgNow(text: string) {
     if (match && match[2] !== "%") root.setAttribute(name, +(Number(match[1]) * size / was).toFixed(3) + match[2]);
   }
   return new XMLSerializer().serializeToString(doc);
+}
+
+/**
+ * What can be seen of a drawing, in the units of its viewBox: every shape cut to the clip paths over it. getBBox leaves
+ * them out, and the curves of a zoomed plot run on far beyond its frame.
+ */
+function shownBox(root: SVGSVGElement) {
+  const home = root.getScreenCTM()!.inverse();
+  const boxIn = (shapes: SVGGraphicsElement[], user: SVGGraphicsElement) => {
+    const matrix = home.multiply(user.getScreenCTM()!);
+    const corners = shapes.map((shape) => shape.getBBox()).filter(({ width, height }) => width || height)
+      .flatMap(({ x, y, width, height }) => [[x, y], [x + width, y], [x, y + height], [x + width, y + height]].map(([x, y]) => new DOMPoint(x, y).matrixTransform(matrix)));
+    const xs = corners.map(({ x }) => x), ys = corners.map(({ y }) => y);
+    return { left: Math.min(...xs), top: Math.min(...ys), right: Math.max(...xs), bottom: Math.max(...ys) };
+  };
+  const cuts = new Map<Element, ReturnType<typeof boxIn> | undefined>();
+  const cutOf = (node: SVGGraphicsElement) => {
+    if (!cuts.has(node)) {
+      const id = /^url\(["']?#(.+?)["']?\)/.exec(node.getAttribute("clip-path") ?? node.style.clipPath)?.[1];
+      // Only clip paths given in the units of what they cut.
+      const clip = id && root.querySelector(`clipPath#${CSS.escape(id)}:not([clipPathUnits="objectBoundingBox"], [transform], :has([transform]))`);
+      cuts.set(node, clip ? boxIn([...clip.children] as SVGGraphicsElement[], node) : undefined);
+    }
+    return cuts.get(node);
+  };
+  const all = { left: Infinity, top: Infinity, right: -Infinity, bottom: -Infinity };
+  for (const shape of root.querySelectorAll<SVGGraphicsElement>("path, rect, circle, ellipse, line, polyline, polygon, text, image, use")) {
+    if (shape.closest("defs, clipPath, mask, pattern, marker, symbol")) continue;
+    const box = boxIn([shape], shape);
+    for (let node: Element = shape; node !== root; node = node.parentElement!) {
+      const cut = cutOf(node as SVGGraphicsElement);
+      if (cut) { box.left = Math.max(box.left, cut.left); box.top = Math.max(box.top, cut.top); box.right = Math.min(box.right, cut.right); box.bottom = Math.min(box.bottom, cut.bottom); }
+    }
+    if (box.left > box.right || box.top > box.bottom) continue;
+    all.left = Math.min(all.left, box.left); all.top = Math.min(all.top, box.top); all.right = Math.max(all.right, box.right); all.bottom = Math.max(all.bottom, box.bottom);
+  }
+  return all.left <= all.right ? new DOMRect(all.left, all.top, all.right - all.left, all.bottom - all.top) : undefined;
 }
 
 /** A figure's own name: its <title>, else its first few words of text. */

@@ -1,8 +1,8 @@
 export interface Role { id: string; name: string; instructions: string }
 
 export interface RuntimeConfig {
-  id: string; label: string; kind: "acp" | "app-server" | "openai-chat";
-  command?: string; args?: string[]; baseUrl?: string; apiKeyEnv?: string;
+  id: string; label: string; kind: "acp" | "app-server";
+  command?: string; args?: string[];
   readOnlyMode?: string;
 }
 
@@ -17,7 +17,8 @@ export interface Binding {
   agentsMdMtime?: number; inFlight: boolean;
 }
 /** lastSyncedSeq: this session's own messages the agent has seen; parentSyncedSeq (side sessions): main-session messages it has seen. */
-export type RuntimeBinding = Binding & { lastSyncedSeq: number; parentSyncedSeq?: number };
+/** relocated: files its session names were put elsewhere, and it has not been told yet (SessionMeta.relocated). */
+export type RuntimeBinding = Binding & { lastSyncedSeq: number; parentSyncedSeq?: number; relocated?: true };
 export type SessionKind = "main" | "side";
 export interface SessionMeta {
   id: string; title: string; cwd?: string; roleId: string; runtimeId: string;
@@ -34,8 +35,15 @@ export interface SessionMeta {
   /** Fixed on a session's first turn, so that later changes to the project switch do not break its prompt cache:
    * whether its reply rules include the academic writing requirements, and Rymoux's own figure guidance. */
   replyRules?: { academic: boolean; figures: boolean; language?: boolean };
+  /** Where a main conversation keeps its own files, relative to its working folder (see sessionFolder.ts). Absent for one from before. */
+  folder?: string;
   /** The last of the folder's hand edits this conversation has been told about (see folders.ts). */
   editsSeen?: number;
+  /** Set by a move until this session's next message tells its agent. */
+  moved?: Moved;
+  /** Earlier files were put into the conversations' folders once (scripts/tidy-files.ts): what each agent still to be told hears.
+   * `files`: the first ones, from and to; `table`: the file with all `count` of them. */
+  relocated?: Relocated;
   /** The ids of the specs used for this conversation (besides its project's). */
   specs?: string[];
   pinned?: boolean;
@@ -48,16 +56,24 @@ export interface ProjectDisplay { name: string; order: number; collapsed: boolea
 export interface Attachment {
   path: string; kind: "image" | "file"; mimeType: string; name: string; size: number;
 }
-/** A hand edit an agent is told about: the hunks of its diff (empty when too long to send). `undo`: an agent's change taken back. */
-export interface UserEdit { path: string; patch: string; undo?: boolean }
+/** A hand edit an agent is told about: the hunks of its diff (empty when too long to send). `undo`: an agent's change taken back.
+ * `created`: a file the user made. */
+export interface UserEdit { path: string; patch: string; undo?: boolean; created?: boolean }
 export type TurnStatus = "complete" | "cancelled" | "failed" | "interrupted";
 /** `command`: what a shell call ran, for the run button to suggest. */
 export interface ToolActivity { id: string; title: string; status: string; command?: string }
+/** `from`: the folder a conversation came from; `left`: files it mentions that did not come along. */
+export interface Moved { from: string; left: string[] }
+export interface Relocated { table: string; count: number; files: [from: string, to: string][] }
+/** `at`: how many tools had been used by then. */
+export interface Remark { text: string; at: number }
 export interface Message {
   id: string; role: "user" | "assistant"; content: string; createdAt: string;
   seq?: number;
   attachments?: Attachment[]; runtimeId?: string; roleName?: string; model?: string;
   status?: TurnStatus; error?: string; sentContext?: string; tools?: ToolActivity[]; superseded?: boolean;
+  /** What the agent said while it worked, apart from the answer (Codex marks it). */
+  remarks?: Remark[];
   figures?: string[];
   /** Documents and code the turn created or changed in the working folder. */
   files?: string[];
@@ -67,6 +83,8 @@ export interface Message {
   changes?: { before: string; after: string; outside?: true };
   /** A user message: what the user had changed by hand in the working folder since this conversation's last turn. */
   edits?: UserEdit[];
+  /** A user message: the conversation had been moved here from another folder, and what it names that stayed there. */
+  moved?: Moved;
   /** A side conversation's message: the code column that was shared with it, as it was told (the page gets only the file's name). */
   view?: { active?: string; text?: string };
   /** Whether this turn continued the agent's own CLI session or started a new one from a handoff. */
@@ -94,8 +112,8 @@ export interface DelegationSettings {
   maxTasks: number; concurrency: number; timeLimitMinutes: number; toolLimit: number;
   autoContinue: boolean; autoContinueRounds: number;
 }
-/** A third-party MCP tool the user allowed for good: answered "allow once" automatically. */
-export interface McpApproval { project: string; runtimeId: string; server: string; tool: string; at: string }
+/** What the user allowed in a project, always or for a day (see approvals.ts): an MCP tool for one agent, or a command for all. */
+export type Approval = { project: string; at: string; always?: true } & ({ runtimeId: string; server: string; tool: string } | { command: string });
 export interface TurnUsage { input: number; cached: number; output: number; cacheWrite?: number }
 
 export interface Settings {
@@ -106,10 +124,10 @@ export interface Settings {
   /** Ask for long replies as core sentences with folded details (:::detail[…] … :::). */
   layeredReplies?: boolean;
   autoApproveFigures?: boolean;
-  handoff: { recentTurns: number; maxChars: number; memoryMaxChars: number };
+  handoff: { recentTurns: number; maxChars: number };
   /** Who does delegated work: "economy" by default; "primary" is kept for the reverse direction. */
   delegation?: DelegationSettings;
-  mcpApprovals?: McpApproval[];
+  approvals: Approval[];
   configCache: Record<string, ConfigOption[]>;
   /** The CLI version each runtime's cached options were read from: a new version refreshes them (new models). */
   cliVersions?: Record<string, string>;
@@ -119,13 +137,17 @@ export interface Permission {
   requestId: string; title: string; input?: unknown;
   /** ACP tool kind (edit, execute, ...), files it touches and the shell command, when the agent reports them. */
   kind?: string; paths?: string[]; command?: string;
-  /** An MCP tool call: which server and tool, so the user can allow it for good. */
+  /** An MCP tool call: which server and tool, so the user can allow it for a day. */
   mcp?: { server: string; tool: string };
   options: { optionId: string; name: string; kind: string }[];
+  /** What "总是允许" (`always`) or "允许 24 小时" would cover: the commands, by what they run. */
+  remember?: string[]; always?: true;
 }
 export type RunEvent =
   | { type: "title"; title: string }
   | { type: "text"; text: string }
+  /** What the agent said about its work while it worked, whole: not part of the answer. */
+  | { type: "remark"; text: string }
   | { type: "thought"; text: string }
   | { type: "phase" }
   | { type: "tool"; id: string; title?: string; status?: string; paths?: string[]; kind?: string; partial?: boolean; command?: string }
@@ -147,7 +169,7 @@ export type RunEvent =
 
 export interface TurnInput {
   text: string; cwd: string; attachments: Attachment[];
-  memory?: string; history?: { role: "user" | "assistant"; content: string }[]; model?: string; thoughtLevel?: string; mode?: string;
+  model?: string; thoughtLevel?: string; mode?: string;
 }
 export interface Runtime {
   start(cwd: string): Promise<string>;

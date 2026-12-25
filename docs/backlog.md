@@ -22,12 +22,23 @@
 - ~~DLG1：Antigravity（每次）和 Claude Code（手动模式）调用 delegate 都会弹权限卡片；可考虑对 Rymoux 自己的只读 delegate 免确认（需 PM 决定，类似 §20 作图免确认）。~~ 已在 0.5.9（DLG2）实现。
 - DLG1：Codex 的 mcpToolCall 条目不进活动列表（CodexRuntime 只映射命令和文件改动），目前只看得到 Rymoux 自己加的“下派 N 项”行。
 - ~~DLG1：设置面板加“主力 / 经济”运行时和模型的选择；目前只能改 settings.json 的 delegation。~~ 已在 0.5.9（DLG2）实现。
-- DLG2：Codex 的第三方 MCP 审批（mcpServer/elicitation/request）还没有显示成权限卡片，也就没有“以后都允许”。
+- DLG2：Codex 的第三方 MCP 审批（mcpServer/elicitation/request）还没有显示成权限卡片，也就不能记住选择。
 - DLG2：Codex 的网页搜索不进活动列表（只映射命令、文件改动和 MCP 调用），worker 的工具数对 Codex 偏少。
 - FIX1：DeepSeek Harness 0.3.0-rc.2 没有“每条命令都先问”的选项，worker 改用它的只读沙盒；只读沙盒里写 rx 日志可能失败，dsh worker 的 done_when 可能标为未检查。
 - FIX1：非 Git 目录没有恢复点，活动面板不显示“恢复到开工前”。
-- DEMO1：`npm run build` 会清空 dist/，连同 dist/demo/ 里打好的 dmg；可以把 Demo 的输出目录移到 dist/ 之外。
-- UX19：docs/demo/使用说明.md 里的“知识库”下次打包 Demo 时改成“收藏”。
 - CODE1：文件列表里新建、重命名文件；在整个项目里搜索文字。
 - CODE1：预览本机开发服务器的网页（如 localhost:3000），现在只能预览工作目录里的网页文件。
-- CODE2：重启后立刻发送带附件的草稿，电脑很忙时偶尔报“Load failed”（fix1-webkit 在 0.5.25 和 0.5.26 上各 12 次出现 1 次，更早的版本没有比较），草稿不丢，再发一次即可。原因未查明。
+- UX20：PDF 里查找文字、点击目录和链接；在 Markdown 的渲染视图里用 ⌘F 查找（现在 ⌘F 找的是对话）。
+- UX20：并入 Windows 版时，PDF 需要那一边也能画页（或两边改用 PDF.js，那是新依赖）；⌘1–4、⌥⌘ 方向键要定 Windows 的按键。
+- FILES1：会话文件夹里有文件时，会挡住工作树的移除（和以前的附件一样），要先把文件移走或移到废纸篓。
+- FILES1：回复正文里已经用链接给出的文件（如 PDF），不会再列在“交付的文件”和工作空间面板的“文件”里，一直如此；可以考虑在面板里也列出来。
+- **下派**（用户要求：下次做下派功能时主动提醒）：下派的 worker 没有收到会话文件夹的规则（`runner.ts` 里 `folderGuide` 排除了 `active.worker`），它生成的文件放哪里只看主 agent 怎么交代。要把规则也发给 worker，并让 `writes` 允许主会话的文件夹。
+- DEMO：0.5.38 起没有 DeepSeek 直连聊天，没装命令行 agent 的 Demo 用户将无法聊天；下次打 Demo 前决定：要求装一个 agent，或在 Demo 里另给办法。
+- 项目记忆：服务端的“删除记忆文件”“迁移到其他项目”没有界面入口，可以删掉。
+- PROMO1：深色浅色、中文英文现在是瞬间切换，可以加一个很轻的淡入淡出（影片里先用两次拍摄叠化）。
+- TRY1（试用时遇到）：发送后对话有时没滚到底，看不到新消息和进度；当时窗口在后台，原因未查。
+- TRY1：工具记录里的多行命令没有换行，挤成一段；`completed`、`failed`、`inProgress` 是英文，已停止的命令仍显示 `inProgress`。
+- TRY1：进行中的说明文字不渲染公式，直接显示 `$x\approx130$`。
+- TRY1：放大看图时，工具条盖住图的标题；刚打开代码栏时，文件列表盖住“新建文件”的提示。
+- TRY1：“交给 AI”点了就发出，没有机会补一句话。
+- TRY1：旧回复里的图看起来会跟着文件变，之后重画会换掉当时的图。

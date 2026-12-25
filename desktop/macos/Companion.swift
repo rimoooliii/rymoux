@@ -11,7 +11,7 @@ private final class MyaPanel: NSPanel {
 final class Companion: NSObject, WKNavigationDelegate {
     private let defaults = UserDefaults.standard
     private let frameName = "MyaPanel"
-    private let menu = NSMenu(title: "Mya")
+    private var menu = NSMenu(title: "Mya")
     private var sizes: [(String, Double)] { [(say("小", "Small"), 286.0), (say("中", "Medium"), 396.0), (say("大", "Large"), 528.0)] }
     private var panel: NSPanel?
     private var page: WKWebView?
@@ -30,9 +30,11 @@ final class Companion: NSObject, WKNavigationDelegate {
         }
     }
 
+    /// Adds Mya's part of the View menu: at launch, and to the new menus when the language changes.
     func install(in view: NSMenu) {
         defaults.register(defaults: ["MyaVisible":true, "MyaFloating":true, "MyaPassThrough":false])
-        menu.removeAllItems()
+        // A new one each time: a menu can hang under one item only, and the menu bar being replaced still holds the last.
+        menu = NSMenu(title: "Mya")
         view.addItem(.separator())
         let show = view.addItem(withTitle: say("显示 Mya", "Show Mya"), action: #selector(toggleVisible), keyEquivalent: "m")
         show.keyEquivalentModifierMask = [.command, .shift]
@@ -46,7 +48,8 @@ final class Companion: NSObject, WKNavigationDelegate {
         }
         menu.addItem(.separator())
         addSizes(to: menu)
-        apply()
+        // Mya herself stays as she is while only the words change.
+        if panel == nil { apply() } else { markMenu() }
     }
 
     private func addSizes(to target: NSMenu) {
@@ -115,6 +118,10 @@ final class Companion: NSObject, WKNavigationDelegate {
         } else {
             close()
         }
+        markMenu()
+    }
+
+    private func markMenu() {
         showItem?.state = visible ? .on : .off
         for item in menu.items {
             if let key = item.representedObject as? String { item.state = defaults.bool(forKey: key) ? .on : .off }

@@ -77,10 +77,10 @@ test("publishes a concise first-turn title before completion without leaking a s
   } finally { runner.close(); await rm(root, { recursive: true, force: true }); }
 });
 
-test("DeepSeek names a new chat from system instructions, caps the title and skips manually named chats", async () => {
+test("a new chat is asked for its name once, the title is capped, and a manually named one keeps its own", async () => {
   const root = await mkdtemp(join(tmpdir(), "rymoux-names-"));
   const store = new Store(root);
-  const prompts: { memory?: string; text: string }[] = [];
+  const prompts: { text: string }[] = [];
   const { runner } = await createApp({ store, port: 4317, token: "fixture", factory: (_, emit) => ({
     alive: true, start: async () => "native", cancel: async () => {}, kill() {}, respond() {},
     async prompt(_, input) {
@@ -90,16 +90,15 @@ test("DeepSeek names a new chat from system instructions, caps the title and ski
     },
   }) });
   try {
-    const config = (await store.settings()).runtimes.find(r => r.id === "deepseek")!;
+    const config = (await store.settings()).runtimes.find(r => r.id === "codex")!;
     const a = await store.create({}, config.id);
     const b = await store.create({ title: "我的标题" }, config.id);
     for (const session of [a, b]) {
       await runner.start(session, "第一问", config);
       await runner.settle();
     }
-    expect(prompts[0].memory).toContain("RYMOUX_TITLE:");
-    expect(prompts[0].text).toBe("第一问");
-    expect(prompts[1].memory).not.toContain("RYMOUX_TITLE:");
+    expect(prompts[0].text).toContain("RYMOUX_TITLE:");
+    expect(prompts[1].text).not.toContain("RYMOUX_TITLE:");
     expect([...(await store.get(a.id))!.title]).toHaveLength(16);
     expect((await store.get(b.id))!.title).toBe("我的标题");
   } finally { runner.close(); await rm(root, { recursive: true, force: true }); }

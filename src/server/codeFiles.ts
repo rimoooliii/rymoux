@@ -7,3 +7,6 @@ export const resultFile = /\.(?:csv|tsv|dat|npy|npz|h5|hdf5|mat|parquet|fits|jso
 export const opaqueFile = /\.(?:docx?|xlsx?|pptx?|key|pages|numbers|od[tsp]|rtf|epub|zip|gz|tar|7z|dmg|mp4|mov|m4v|mp3|wav|m4a|tiff|heic|npy|npz|h5|hdf5|mat|parquet|fits|pkl|bin)$/i;
 /** Built or downloaded code is not something an agent wrote for the user. */
 export const builtCode = /(?:^|\/)(?:dist|build|out|coverage|vendor|site-packages)\/|\.min\.(?:js|css)$/i;
+
+/** Where conversations keep their own files in a working folder, and what all of them share there (see sessionFolder.ts). */
+export const filesRoot = "rymoux-files", sharedFolder = filesRoot + "/shared";

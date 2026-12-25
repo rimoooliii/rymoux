@@ -10,7 +10,7 @@ $$ {#eq-gaussian}
 
 as its probability density. In @eq-gaussian, $p_\sigma(x)\dd x$ is the probability in an infinitesimal interval around $x$.
 
-![Gaussian densities with a common mean and two different widths.](/figures/out/gaussian){#fig-gaussian width="65%"}
+![Gaussian densities with a common mean and two different widths.](/chapters/01-gaussian/gaussian){#fig-gaussian width="65%"}
 
 The smaller value of $\sigma$ in @fig-gaussian concentrates probability near the origin.
 

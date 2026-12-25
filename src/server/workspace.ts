@@ -47,6 +47,8 @@ export async function walk(root: string, visit: (path: string, size: number, mod
     for (const entry of await readdir(join(root, folder), { withFileTypes: true }).catch(() => [])) {
       if (skipped.has(entry.name)) continue;
       const path = folder ? folder + "/" + entry.name : entry.name;
+      // Conversations' intermediate files, and the rules that keep their folders out of searches (see sessionFolder.ts).
+      if (/^rymoux-files\/(?:[^/]+\/tmp|\.(?:git)?ignore)$/.test(path)) continue;
       if (entry.isDirectory()) pending.push(path);
       else if (entry.isFile()) {
         const info = await stat(join(root, path)).catch(() => undefined);

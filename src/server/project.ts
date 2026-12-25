@@ -6,7 +6,7 @@ import { resolveWithin } from "./files.js";
 import type { Role } from "./types.js";
 
 export interface Project {
-  katexMacros?: string; injectForNoFileAccess: string[]; attachmentsDir: string; roles: Role[];
+  katexMacros?: string; attachmentsDir: string; roles: Role[];
   /** Set by the physics-book template. */
   academicWriting?: boolean;
 }
@@ -33,7 +33,7 @@ async function optional<T>(run: () => Promise<T>) {
 }
 
 export async function loadProject(cwd?: string): Promise<Project> {
-  const defaults: Project = { injectForNoFileAccess: ["AGENTS.md"], attachmentsDir: "attachments", roles: [] };
+  const defaults: Project = { attachmentsDir: "attachments", roles: [] };
   if (!cwd) return defaults;
   const config = await optional(async () => readJson<Partial<Project>>(await resolveWithin(cwd, ".aiclient/project.json")));
   const roles = await optional(async () => readJson<Role[]>(await resolveWithin(cwd, ".aiclient/roles.json")));
@@ -48,23 +48,4 @@ export async function projectMacros(cwd?: string) {
 
 export async function rulesMtime(cwd: string) {
   return optional(async () => (await stat(await resolveWithin(cwd, "AGENTS.md"))).mtimeMs);
-}
-
-export const memorySection = (name: string, text: string) => "## " + name + "\n" + text + "\n";
-
-export async function projectMemory(cwd: string, project: Project, limit: number) {
-  const sections: string[] = [];
-  let remaining = limit;
-  for (const name of project.injectForNoFileAccess) {
-    const text = await optional(async () => readFile(await resolveWithin(cwd, name), "utf8"));
-    if (text === undefined) continue;
-    const section = memorySection(name, text);
-    if (section.length > remaining) {
-      sections.push(section.slice(0, remaining) + "\n[项目记忆已截断]");
-      return { text: sections.join("\n"), truncated: true };
-    }
-    sections.push(section);
-    remaining -= section.length;
-  }
-  return { text: sections.join("\n"), truncated: false };
 }

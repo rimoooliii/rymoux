@@ -151,11 +151,11 @@ try {
   await code.locator(".code-notice button", { hasText: "留我的" }).click();
   await code.locator(".code-status.saved").waitFor();
   assert.match(await readFile(file, "utf8"), /omega = 5\.03\n/);
-  // A figure opens in the same place, with the existing viewer.
+  // A figure opens in the same place; from there in the large viewer.
   await code.locator('button[aria-label="文件列表"][aria-pressed="false"]').click();
   await code.locator(".tree-row", { hasText: "results" }).click();
   await code.locator(".tree-row", { hasText: "levels.svg" }).click();
-  await code.locator("img.figure-preview").click();
+  await code.locator('.pdf-bar button[aria-label="铺满窗口看"]').click();
   await page.locator(".figure-dialog[open]").waitFor();
   await page.keyboard.press("Escape");
   await code.locator(".side-tab", { hasText: "levels.py" }).click();

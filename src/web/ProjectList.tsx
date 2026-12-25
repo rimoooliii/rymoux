@@ -26,6 +26,8 @@ export interface SidebarActions {
   pin: (session: SessionSummary) => void;
   rename: (session: SessionSummary) => void;
   move: (session: SessionSummary, path: string) => void;
+  /** Shows the conversation's own folder in the Finder. */
+  showFiles: (session: SessionSummary) => void;
   remove: (session: SessionSummary) => void;
 }
 
@@ -140,6 +142,7 @@ export function ProjectList({ projects, sessions, selected, searching, actions, 
       {"session" in menu ? <>
         <MenuItem icon={menu.session.pinned ? "unpin" : "pin"} label={menu.session.pinned ? say("取消置顶") : say("置顶")} onSelect={() => actions.pin(menu.session)} />
         <MenuItem icon="edit" label={say("重命名")} onSelect={() => actions.rename(menu.session)} />
+        {menu.session.folder && <MenuItem icon="folderOpen" label={say("在访达中显示会话文件")} onSelect={() => actions.showFiles(menu.session)} />}
         {folderMenu(menu.session)}
         {projects.length > 0 && <>
           <MenuSeparator /><MenuLabel>{say("移到项目")}</MenuLabel>

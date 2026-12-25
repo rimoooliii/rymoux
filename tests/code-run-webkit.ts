@@ -100,7 +100,7 @@ try {
   assert.deepEqual((await readdir(join(project, "results"))).sort(), ["omega25.csv", "omega25.svg"]);
   // A figure among the results opens in the column.
   await code.locator(".result-files button", { hasText: "omega25.svg" }).click();
-  await code.locator("img.figure-preview").waitFor();
+  await code.locator(".picture img").waitFor();
   await shot(page, "result-figure");
   await code.locator(".side-tab", { hasText: "levels.py" }).click();
   // A run that does not end by itself.

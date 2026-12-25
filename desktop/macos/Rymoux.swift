@@ -43,29 +43,30 @@ final class Rymoux: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavigat
     private let trafficLightLeading: CGFloat = 18
     private let origin = URL(string: "http://127.0.0.1:\(Variant.port)/")!
     private let workspaceMessage = "chooseWorkspace"
-    private let credentialMessage = "deepseekKey"
     private let companionMessage = "companion"
     private let backend = Process()
     private let companion = Companion()
+    private let pdfPages = PDFPages()
     private let lifetime = Pipe()
     private var window: ChatWindow!
     private var webView: PageView?
     private var quitting = false
     private var requestedNotifications = false
-    private var deepSeekUnlocked = false
-    private var credentialAcknowledgement: (() -> Void)?
 
     static func main() {
         if CommandLine.arguments.dropFirst().first == "--svg-to-pdf" {
             SVGPrint.run(Array(CommandLine.arguments.dropFirst(2)))
         }
         if CommandLine.arguments.dropFirst().first == "--trash-project-folder" {
-            guard CommandLine.arguments.count == 3 else { exit(64) }
-            let url = URL(fileURLWithPath: CommandLine.arguments[2], isDirectory: true)
+            let urls = CommandLine.arguments.dropFirst(2).map { URL(fileURLWithPath: $0, isDirectory: true) }
+            guard !urls.isEmpty else { exit(64) }
             do {
-                let info = try url.resourceValues(forKeys: [.isDirectoryKey, .isSymbolicLinkKey, .isVolumeKey])
-                guard info.isDirectory == true, info.isSymbolicLink != true, info.isVolume != true else { exit(64) }
-                try FileManager.default.trashItem(at: url, resultingItemURL: nil)
+                // All are looked at before the first one goes.
+                for url in urls {
+                    let info = try url.resourceValues(forKeys: [.isDirectoryKey, .isSymbolicLinkKey, .isVolumeKey])
+                    guard info.isDirectory == true, info.isSymbolicLink != true, info.isVolume != true else { exit(64) }
+                }
+                for url in urls { try FileManager.default.trashItem(at: url, resultingItemURL: nil) }
                 exit(0)
             } catch {
                 FileHandle.standardError.write(Data(error.localizedDescription.utf8))
@@ -144,7 +145,9 @@ final class Rymoux: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavigat
         menu.addItem(application)
         let fileMenu = NSMenu(title: say("文件", "File"))
         fileMenu.addItem(withTitle: say("新会话", "New conversation"), action: #selector(newConversation), keyEquivalent: "n")
-        fileMenu.addItem(withTitle: say("关闭窗口", "Close window"), action: #selector(NSWindow.performClose(_:)), keyEquivalent: "w")
+        fileMenu.addItem(withTitle: say("关闭标签", "Close tab"), action: #selector(closeTab), keyEquivalent: "w")
+        // Closing the window quits the app and stops the agents: not on the key that closes tabs.
+        fileMenu.addItem(withTitle: say("关闭窗口", "Close window"), action: #selector(NSWindow.performClose(_:)), keyEquivalent: "w").keyEquivalentModifierMask = [.command, .shift]
         let file = NSMenuItem(); file.submenu = fileMenu; menu.addItem(file)
         let edit = NSMenuItem()
         edit.submenu = NSMenu(title: say("编辑", "Edit"))
@@ -224,6 +227,7 @@ final class Rymoux: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavigat
         webView?.evaluateJavaScript("window.dispatchEvent(new Event('rymoux:\(action)'))")
     }
     @objc private func newConversation() { sendMenuAction("new-conversation") }
+    @objc private func closeTab() { sendMenuAction("close") }
     @objc private func showSettings() { sendMenuAction("settings") }
     @objc private func showContact() { sendMenuAction("contact") }
     @objc private func toggleSidebar() { sendMenuAction("sidebar") }
@@ -237,28 +241,7 @@ final class Rymoux: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavigat
         webView?.pageZoom = value
         UserDefaults.standard.set(value, forKey: "pageZoom")
     }
-    @objc private func showHelp() {
-        let alert = NSAlert()
-        alert.messageText = say("\(Variant.name) 快捷键", "\(Variant.name) shortcuts")
-        alert.informativeText = say("""
-        ⌘N 新会话 · ⌘K 搜索 · ⌘, 设置 · ⌘/ 快捷键
-        ⌘B 左侧会话列表 · ⌘. 右侧协作侧栏 · ⌘; 新的侧栏对话
-        ⌘⇧] 下一个会话 · ⌘⇧[ 上一个会话（也可用 ⌃Tab、⌃⇧Tab）
-        Esc 停止回复 · ⌘⇧I 模型与推理强度 · ⌘⇧D 文件改动
-        ⌘J 代码栏 · ⌘⇧J 收起或展开主会话（代码栏打开时）· ⌃` 终端
-        ⌘F 在对话中查找 · ⌘G 下一个 · ⌘⇧G 上一个
-        ⌘+ 放大 · ⌘− 缩小 · ⌘0 实际大小
-        """, """
-        ⌘N New conversation · ⌘K Search · ⌘, Settings · ⌘/ Shortcuts
-        ⌘B Conversations on the left · ⌘. Asides on the right · ⌘; New aside
-        ⌘⇧] Next conversation · ⌘⇧[ Previous conversation (also ⌃Tab, ⌃⇧Tab)
-        Esc Stop the reply · ⌘⇧I Model and reasoning effort · ⌘⇧D Changed files
-        ⌘J Code column · ⌘⇧J Hide or show the conversation (while the code column is open) · ⌃` Terminal
-        ⌘F Find in conversation · ⌘G Next · ⌘⇧G Previous
-        ⌘+ Zoom in · ⌘− Zoom out · ⌘0 Actual size
-        """)
-        alert.beginSheetModal(for: window)
-    }
+    @objc private func showHelp() { sendMenuAction("shortcuts") }
 
     private func startBackend(loginPath: String?) throws {
         let resources = Bundle.main.resourceURL!
@@ -324,12 +307,6 @@ final class Rymoux: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavigat
         }
     }
 
-    private func sendBackendKey(_ key: String?) throws {
-        var data = try JSONEncoder().encode(key)
-        data.append(10)
-        try lifetime.fileHandleForWriting.write(contentsOf: data)
-    }
-
     private func receiveBackendMessage(_ message: String) {
         if message.hasPrefix("companion ") {
             companion.receive(String(message.dropFirst("companion ".count)))
@@ -337,9 +314,6 @@ final class Rymoux: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavigat
             guard let notice = try? JSONDecoder().decode([String: String].self, from: Data(message.dropFirst(7).utf8)),
                   let id = notice["id"], UUID(uuidString: id) != nil, let state = notice["state"] else { return }
             handleNotice(id: id, state: state, title: notice["title"] ?? "")
-        } else if message == "deepseek-key-updated" {
-            credentialAcknowledgement?()
-            credentialAcknowledgement = nil
         } else if webView == nil {
             loadInterface(message)
         }
@@ -420,10 +394,12 @@ final class Rymoux: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavigat
         configuration.userContentController.addUserScript(WKUserScript(source: "document.documentElement.dataset.desktop = 'macos'",
             injectionTime: .atDocumentEnd, forMainFrameOnly: true))
         configuration.userContentController.addScriptMessageHandler(self, contentWorld: .page, name: workspaceMessage)
-        configuration.userContentController.addScriptMessageHandler(self, contentWorld: .page, name: credentialMessage)
         configuration.userContentController.addScriptMessageHandler(self, contentWorld: .page, name: companionMessage)
         configuration.userContentController.addScriptMessageHandler(self, contentWorld: .page, name: "dragHeader")
         configuration.userContentController.addScriptMessageHandler(self, contentWorld: .page, name: "droppedFiles")
+        configuration.userContentController.addScriptMessageHandler(self, contentWorld: .page, name: "pdf")
+        // Tab reaches buttons and links too, not only text fields.
+        configuration.preferences.tabFocusesLinks = true
         configuration.userContentController.addScriptMessageHandler(self, contentWorld: .page, name: "language")
         configuration.userContentController.addUserScript(WKUserScript(source: """
             document.addEventListener("mousedown", event => {
@@ -528,10 +504,8 @@ final class Rymoux: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavigat
             if let language = message.body as? String, Language.set(language) { buildMenus() }
             return replyHandler(nil, nil)
         }
+        if message.name == "pdf" { return pdfPages.answer(message.body, reply: replyHandler) }
         if message.name == "droppedFiles" { return replyHandler(webView?.dropped ?? [], nil) }
-        if message.name == credentialMessage {
-            return handleDeepSeekKey(message.body, reply: replyHandler)
-        }
         if message.name == companionMessage {
             if let visible = message.body as? Bool { companion.visible = visible }
             return replyHandler(companion.visible, nil)
@@ -551,30 +525,6 @@ final class Rymoux: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavigat
             if result == .OK, let url = panel.url { replyHandler(url.path, nil) }
             else { replyHandler(NSNull(), nil) }
         }
-    }
-
-    private func handleDeepSeekKey(_ message: Any, reply: @escaping (Any?, String?) -> Void) {
-        do {
-            if message as? String == "status" { return reply(try DeepSeekKeychain.hasEntry(), nil) }
-            guard backend.isRunning, credentialAcknowledgement == nil else {
-                return reply(nil, "本地服务无法接收密钥更新。")
-            }
-            if message as? String == "unlock" {
-                if deepSeekUnlocked { return reply(true, nil) }
-                do { try sendBackendKey(try DeepSeekKeychain.load()) }
-                catch { return reply(nil, "无法读取钥匙串。请授权后重试 DeepSeek。") }
-                credentialAcknowledgement = { [weak self] in self?.deepSeekUnlocked = true; reply(true, nil) }
-                return
-            }
-            let value = (message as? [String: Any])?["key"]
-            let key = value as? String
-            guard value is NSNull || (key.map { !$0.isEmpty && $0.utf8.count <= 4096 && $0.utf8.allSatisfy { (33...126).contains($0) } } ?? false) else {
-                return reply(nil, "密钥不能包含空格或换行。")
-            }
-            try DeepSeekKeychain.save(key)
-            try sendBackendKey(key)
-            credentialAcknowledgement = { [weak self] in self?.deepSeekUnlocked = true; reply(key != nil, nil) }
-        } catch { reply(nil, error.localizedDescription) }
     }
 
     func webView(_ webView: WKWebView, runJavaScriptConfirmPanelWithMessage message: String,

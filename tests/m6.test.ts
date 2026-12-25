@@ -1,4 +1,4 @@
-import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, test, vi } from "vitest";
@@ -49,14 +49,13 @@ test("preserves runtime bindings and sends only the unseen turns on return", asy
     await send("start anew", claude, true);
     expect(runs[3].native).not.toBe(runs[0].native);
     expect(runs[3].prompt).toContain("<handoff>");
-    const file = await readFile(join(root, ".rymoux", "conversations", session.id + ".md"), "utf8");
-    expect(file).toContain("## [助手 · Claude Code]");
-    expect(file).toContain("codex-only question");
-    expect(await readFile(join(root, ".rymoux", ".gitignore"), "utf8")).toBe("*\n");
+    // The rest of the conversation is read with Rymoux's tools; no copy of it lies in the working folder.
+    expect(runs[3].prompt).toContain(`read_history（session_id: ${session.id}`);
+    expect((await readdir(root)).filter((name) => name.includes("rymoux"))).toEqual([]);
     const all = await store.messages(session.id);
     expect(all.map(({ seq }) => seq)).toEqual([1, 2, 3, 4, 5, 6, 7, 8]);
-    expect(sinceLast(all, 0, 4, {}, ".rymoux/conversations/main.md")).not.toContain("first question");
-    expect(sinceLast(all, 0, 4, {}, ".rymoux/conversations/main.md")).toContain("更早的内容见完整对话记录文件");
+    expect(sinceLast(all, 0, 4, {}, session.id)).not.toContain("first question");
+    expect(sinceLast(all, 0, 4, {}, session.id)).toContain(`read_history（session_id: ${session.id}`);
   } finally { runner.close(); await rm(root, { force: true, recursive: true }); }
 });
 

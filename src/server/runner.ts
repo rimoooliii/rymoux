@@ -5,17 +5,21 @@ import { codeFile, resultFile } from "./codeFiles.js";
 import { EventEmitter } from "node:events";
 import { realpath } from "node:fs/promises";
 import { createHash, randomUUID } from "node:crypto";
-import { fileSnapshot, writtenElsewhere, figureSnapshot, gitOverview, involvedPaths, transcriptPath, turnFigures, turnFiles, writeTranscript } from "./conversation.js";
-import { buildHandoff, editsNote, nativeHistory, reportLabel, requestBlock, sinceLast } from "./handoff.js";
-import { academicWriting, loadProject, projectMemory, rulesCarryFigures, rulesMtime } from "./project.js";
+import { folderGuide, folderOf, guardFolders, settleFolder, unguardFolders } from "./sessionFolder.js";
+import { fileSnapshot, writtenElsewhere, figureSnapshot, gitOverview, involvedPaths, turnFigures, turnFiles } from "./conversation.js";
+import { buildHandoff, editsNote, movedNote, relocatedNote, reportLabel, requestBlock, sinceLast } from "./handoff.js";
+import { academicWriting, loadProject, rulesCarryFigures, rulesMtime } from "./project.js";
 import { allowOnce, isFigureWork } from "./figureWork.js";
-import { dshMode, effectiveMode, modeOption, unsafeMode, writesFiles } from "./modes.js";
+import { effectiveMode, modeOption, unsafeMode, writesFiles } from "./modes.js";
+import { agents } from "./agents/index.js";
+import { Approvals, commandFolder, commandRules, lasting, onlyLooks } from "./approvals.js";
+import { secretFile } from "./secrets.js";
 import { record, type Store } from "./store.js";
-import { delegateGuidance, historyGuidance, plainHistoryGuidance, rxGuidance } from "./delegateText.js";
+import { delegateGuidance, historyGuidance, rxGuidance } from "./delegateText.js";
 import { overlayTree, normalizePath, within } from "./workspace.js";
 import { review } from "./commands.js";
 import { activeSpecs, listSpecs, specBlock } from "./specs.js";
-import type { AgentHost, Attachment, DelegationNote, Message, Permission, RunEvent, Runtime, RuntimeBinding, RuntimeConfig, RuntimeFactory, SessionKind, SessionMeta, ToolActivity, TurnInput, TurnStatus, TurnUsage, UserEdit } from "./types.js";
+import type { AgentHost, Attachment, DelegationNote, Message, Moved, Permission, Remark, RunEvent, Runtime, RuntimeBinding, RuntimeConfig, RuntimeFactory, SessionKind, SessionMeta, ToolActivity, TurnInput, TurnStatus, TurnUsage, UserEdit } from "./types.js";
 
 // The academic writing requirements: a project switch, fixed per session (see SessionMeta.replyRules).
 const academicLayout = [
@@ -37,9 +41,11 @@ const layerGuidance = [
 // Agents' own find/ls/rg over the home folder made macOS ask Rymoux for Desktop, Downloads, Photos and more (TCC log, 2026-12-13/14).
 const fileScope = "文件范围：查找、列出或搜索文件只在当前工作目录内进行。不要遍历主目录（~、/Users/…），也不要进入工作目录以外的桌面、文稿、下载、图片、影片、音乐、~/Library、iCloud 云盘和 /Volumes：这些位置会让 macOS 弹出隐私授权。提到代码的位置时写成 `相对路径:行号`（如 `src/a.py:12`），用户点它就能打开。重新计算时覆盖同名的结果文件，不另存 _v2、_final 之类的副本，除非用户要求保留。缺少库或依赖时先说明要装什么，装进项目自己的环境（如 .venv），不改系统的 Python。找程序或库的位置用 which、command -v 或语言自身的查询（如 python -c 'import x; print(x.__file__)'）。用户明确给出的工作目录以外的路径，只访问那个路径本身。";
 const figureFormats = "画法：简单示意图直接输出 ```svg 代码块，不画外框和背景卡片，背景透明或纯白，文字不压线，μ、ν、′ 等符号用正确的 Unicode 字符。流程图用 ```mermaid。需要精确的物理图（函数图、能带、相图、费曼图等）时，用 matplotlib 或 TikZ 生成 SVG，放到 figures/out/，再在回复中用 ![说明](figures/out/文件名.svg) 引用。";
+/** The same for a conversation with a folder of its own; which one it is comes last in the instructions (folderGuide). */
+const figureFormatsInFolder = figureFormats.replace("放到 figures/out/，再在回复中用 ![说明](figures/out/文件名.svg) 引用。", "放到本会话文件夹的 figures/，再在回复中引用。");
 
 interface InFlight {
-  sessionId: string; text: string; tools: ToolActivity[]; permissions: Permission[];
+  sessionId: string; text: string; tools: ToolActivity[]; remarks: Remark[]; permissions: Permission[];
   phase: "starting" | "thinking"; startedAt: number; thought: string;
   /** Number of events emitted for the session so far; a client applies deltas only on top of the matching state. */
   seq?: number;
@@ -53,21 +59,16 @@ export interface WorkerPolicy { item: string; writes: string[]; web: boolean; la
 export interface Hosts {
   /** What to attach to a new agent process. `key` routes that process's delegate calls back to the turn it runs. */
   prepare(key: string, config: RuntimeConfig, role: AgentRole, session: { id: string; policy?: WorkerPolicy }): { config: RuntimeConfig; host?: AgentHost };
-  /** Whether main agents on this runtime get the delegation tools (and their guidance). */
-  delegates(config: RuntimeConfig): boolean;
 }
-/** Delegation's part in every turn: locks other sessions must respect, remembered MCP approvals, and what a main turn
+/** Delegation's part in every turn: locks other sessions must respect, and what a main turn
  * received from its workers (for its reply and its change record). */
 export interface TurnHooks {
   lockedBy(folder: string, paths: string[], sessionId: string): string | undefined;
   touched(folder: string, paths: string[], sessionId: string): void;
-  remembered(folder: string, runtimeId: string, mcp: { server: string; tool: string }): boolean;
-  remember(folder: string, runtimeId: string, mcp: { server: string; tool: string }): Promise<void>;
   guide(meta: SessionMeta): Promise<string>;
   delivered(sessionId: string): { notes: DelegationNote[]; overlay: { tree: string; paths: string[] }[] };
 }
 const editKinds = new Set(["edit", "delete", "move"]);
-const secretFile = /(^|\/)(\.env(\.[^/]*)?|[^/]*\.pem|[^/]*\.key|[^/]*\.p12|id_[a-z0-9]+(\.pub)?|\.npmrc|\.netrc|credentials(\.json)?)$/i;
 const webTool = /web.?search|web.?fetch|read.?url|search.?web|fetch.?url|browse|google.?search/i;
 /** Rymoux's answer to a worker's permission request, by its policy. */
 export function judge(policy: WorkerPolicy, folder: string | string[], permission: Permission): { allow: boolean; reason: string } {
@@ -93,10 +94,15 @@ export function judge(policy: WorkerPolicy, folder: string | string[], permissio
   return { allow: false, reason: "worker 不能做这类操作" };
 }
 const optionOf = (permission: Permission, kind: "allow_once" | "reject_once") => permission.options.find((option) => option.kind === kind);
-/** The extra choice on an MCP permission card: answered "allow once" now and from then on. */
-export const rememberOption = { optionId: "rymoux-remember", name: "以后都允许", kind: "allow_always" };
+/** The extra choice on a permission card (see approvals.ts): answered "allow once" now and from then on, or for a day. */
+export const alwaysOption = { optionId: "rymoux-always", name: "总是允许", kind: "allow_always" };
+export const rememberOption = { optionId: "rymoux-remember", name: "允许 24 小时", kind: "allow_always" };
 interface Running extends InFlight {
   titleLine?: string;
+  /** The conversation's own folder (see sessionFolder.ts). */
+  folder?: string;
+  /** What other conversations working in the same folder changed during this turn. */
+  others: Set<string>;
   title?: string;
   /** This turn names the conversation again. */
   retitle?: boolean;
@@ -104,7 +110,9 @@ interface Running extends InFlight {
   usage?: TurnUsage;
   runtime?: Runtime; nativeId?: string;
   kind: SessionKind;
-  cwd?: string; cwds: string[]; writes: boolean; autoFigures: boolean; dshReadOnly?: boolean;
+  cwd?: string; cwds: string[]; writes: boolean; autoFigures: boolean; mayOnlyRead?: boolean;
+  /** The folder that what is allowed belongs to: the project's, also from one of its worktrees. */
+  project?: string;
   runtimeId?: string; worker: boolean; delegatedBy?: string; policy?: WorkerPolicy;
   delegations: DelegationNote[];
   toolPaths: Set<string>;
@@ -129,6 +137,8 @@ interface TurnUpdate {
   specs?: string[];
   /** Hand edits that went with the message this one replaces. */
   edits?: UserEdit[];
+  /** What the replaced message told of a move. */
+  moved?: Moved;
   /** The code column shared with this message. */
   view?: { active?: string; text: string };
 }
@@ -178,7 +188,8 @@ export class Runner {
   closing?: () => void;
   /** The hand edits of a folder that a conversation has not been told about. */
   news?: (folder: string, since: number | undefined) => Promise<{ seq: number; edits: UserEdit[] }>;
-  constructor(private store: Store, private factory: RuntimeFactory, private cancelDeadline = 10_000, private hosts?: Hosts) {}
+  readonly approvals: Approvals;
+  constructor(private store: Store, private factory: RuntimeFactory, private cancelDeadline = 10_000, private hosts?: Hosts) { this.approvals = new Approvals(store); }
   get busy() { return this.active.size !== 0; }
   isBusy(kind: SessionKind = "main") { return [...this.active.values()].some(entry => entry.kind === kind); }
   isRunning(id: string) { return this.active.has(id); }
@@ -268,7 +279,7 @@ export class Runner {
     return {
       sessionId: active.sessionId, text: active.text, seq: this.seqs.get(id) ?? 0,
       phase: active.phase, startedAt: active.startedAt, thought: active.thought,
-      tools: active.tools.map((tool) => ({ ...tool })),
+      tools: active.tools.map((tool) => ({ ...tool })), remarks: [...active.remarks],
       permissions: [...active.permissions],
     };
   }
@@ -323,6 +334,21 @@ export class Runner {
       }
       active.text += event.text;
     }
+    if (event.type === "remark") {
+      // The title may be in a remark as well.
+      let { text } = event;
+      if (active.titleLine !== undefined) {
+        const { before, title, rest } = splitTitle(text + "\n");
+        if (title !== undefined) {
+          active.titleLine = undefined;
+          if (title) { active.title = title; this.emit(active.sessionId, { type: "title", title }); }
+          text = (before + rest).trim();
+        }
+      }
+      if (!text) return;
+      active.remarks.push({ text, at: active.tools.length });
+      event = { type: "remark", text };
+    }
     if (event.type === "thought") active.thought += event.text;
     if (event.type === "usage") { active.usage = event.usage; return; }
     // Only for server-side listeners (delegation records); the page has no use for it.
@@ -336,6 +362,8 @@ export class Runner {
         for (const path of event.paths ?? []) active.written.add(path);
         const other = event.status !== "failed" && relativePaths.find((path) => !active.edited.has(path)) !== undefined ? this.editedBy(active, relativePaths) : undefined;
         for (const path of relativePaths) active.edited.add(path);
+        // (A worker's files are its main conversation's too.)
+        for (const other of this.active.values()) if (other !== active && other.cwd === active.cwd && !other.worker && !active.worker) for (const path of relativePaths) other.others.add(path);
         if (other) this.emit(active.sessionId, { type: "warning", message: "这一轮和「" + other.label + "」改了同一个文件：" + relativePaths.filter((path) => other.edited.has(path)).join("、") + "，请核对" });
       }
       // An edit that did not ask first cannot be refused; a locked file it touched becomes a conflict.
@@ -365,7 +393,7 @@ export class Runner {
         if (!verdict.allow) this.emit(active.sessionId, { type: "warning", message: "已按下派规则拒绝：" + permission.title + "（" + verdict.reason + "）" });
         return answer(verdict.allow, (verdict.allow ? "已自动允许：" : "已拒绝：") + permission.title);
       }
-      if (active.dshReadOnly && !["read", "search"].includes(permission.kind ?? "")) {
+      if (active.mayOnlyRead && !["read", "search"].includes(permission.kind ?? "")) {
         runtime.respond(permission.requestId, optionOf(permission, "reject_once")?.optionId ?? null);
         this.emit(active.sessionId, { type: "warning", message: "只读模式已拒绝：" + permission.title });
         return;
@@ -385,15 +413,24 @@ export class Runner {
         this.emit(active.sessionId, { type: "warning", message: "已拒绝：" + permission.title + "。文件被 " + locked + " 锁定" });
         return;
       }
-      if (permission.mcp && active.cwd && active.runtimeId && this.hooks?.remembered(active.cwd, active.runtimeId, permission.mcp) && optionOf(permission, "allow_once")) {
+      if (permission.mcp && active.cwd && active.runtimeId && this.approvals.allowsTool(active.cwd, active.runtimeId, permission.mcp) && optionOf(permission, "allow_once")) {
         return answer(true, "已按记住的选择允许：" + permission.mcp.server + " · " + permission.mcp.tool);
       }
-      // The agent's own "always allow" would write rules into the project or the user's home: Rymoux offers its own instead.
-      if (permission.mcp && optionOf(permission, "allow_once")) {
-        event = { ...event, permission: { ...permission, options: [...permission.options.filter(({ kind }) => kind !== "allow_always"), rememberOption] } };
+      const at = commandFolder(permission.input);
+      const line = active.cwd && (at === undefined || normalizePath(active.cwds, at) !== undefined) ? permission.command : undefined, once = optionOf(permission, "allow_once");
+      // Looking at the project's files: the call itself is in the activity list, and there is nothing to add to it.
+      if (line && once && onlyLooks(line, active.cwd!)) return runtime.respond(permission.requestId, once.optionId);
+      const rules = line && active.project && active.writes ? commandRules(line, active.cwd!) : undefined;
+      const remember = rules && this.approvals.unanswered(active.project!, rules);
+      if (remember && !remember.length && once) return answer(true, "已按记住的选择允许：" + rules.join("、"));
+      // The agent's own "always" may be written into the project or the user's home: Rymoux offers its own instead.
+      if ((permission.mcp || permission.command) && once) {
+        const always = remember?.every(lasting);
+        event = { ...event, permission: { ...permission, options: [...permission.options.filter(({ kind }) => kind !== "allow_always"), ...always ? [alwaysOption] : permission.mcp || remember ? [rememberOption] : []],
+          ...(remember && { remember }), ...(always && { always }) } };
       }
       if (event.type !== "permission") return;
-      const allow = active.autoFigures && isFigureWork(active.cwd, event.permission) ? allowOnce(event.permission) : undefined;
+      const allow = active.autoFigures && isFigureWork(active.cwd, event.permission, active.folder) ? allowOnce(event.permission) : undefined;
       if (allow) {
         runtime.respond(event.permission.requestId, allow.optionId);
         const tool = { id: "auto-" + event.permission.requestId, title: "已自动允许作图：" + (event.permission.command ?? event.permission.paths?.join("、") ?? event.permission.title), status: "completed" };
@@ -409,27 +446,31 @@ export class Runner {
   async start(meta: SessionMeta, userText: string, config: RuntimeConfig, attachments: Attachment[] = [], revision?: TurnUpdate) {
     const kind = meta.kind ?? "main";
     if (this.active.has(meta.id)) throw new Conflict("已有一轮对话正在运行");
-    const active: Running = { sessionId: meta.id, kind, parentId: meta.parentId, text: "", thought: "", phase: "starting", startedAt: Date.now(), tools: [], toolPaths: new Set(), written: new Set(), edited: new Set(), editCalls: new Set(), label: meta.title, permissions: [],
+    const active: Running = { sessionId: meta.id, kind, parentId: meta.parentId, text: "", thought: "", phase: "starting", startedAt: Date.now(), tools: [], remarks: [], others: new Set(), toolPaths: new Set(), written: new Set(), edited: new Set(), editCalls: new Set(), label: meta.title, permissions: [],
       stopped: false, forced: false, writes: false, autoFigures: false, runtimeId: config.id, worker: Boolean(meta.worker), cwds: [],
       delegatedBy: revision?.worker?.delegatedBy, policy: revision?.worker?.policy, delegations: [] };
     this.active.set(meta.id, active);
-    const userMessage = revision?.reuse ?? record("user", userText, { ...(attachments.length && { attachments }), ...(revision?.origin && { origin: revision.origin }), ...(revision?.specs?.length && { specs: revision.specs }), ...(revision?.edits && { edits: revision.edits }), ...(revision?.view && { view: revision.view }) });
+    const userMessage = revision?.reuse ?? record("user", userText, { ...(attachments.length && { attachments }), ...(revision?.origin && { origin: revision.origin }), ...(revision?.specs?.length && { specs: revision.specs }), ...(revision?.edits && { edits: revision.edits }), ...(revision?.moved && { moved: revision.moved }), ...(revision?.view && { view: revision.view }) });
     try {
       meta = await this.store.get(meta.id) ?? meta;
+      if (!meta.worker) await settleFolder(this.store, meta);
+      if (meta.moved) { userMessage.moved = meta.moved; delete meta.moved; }
       if (meta.kind === "side" && meta.parentId && !meta.cwd) {
         const parent = await this.store.get(meta.parentId);
         if (parent) meta.cwd = parent.cwd;
       }
       const settings = await this.store.settings();
       const liveOptions = this.options(config.id, kind);
-      const known = config.id === "dsh" ? [dshMode] : liveOptions.length ? liveOptions : settings.configCache[config.id];
+      const modes = agents[config.id]?.modes, known = modes ? [modes.option] : liveOptions.length ? liveOptions : settings.configCache[config.id];
       const mode = effectiveMode(known, meta.configChoices[config.id], kind, config.readOnlyMode);
       active.cwd = await realpath(meta.cwd || this.store.sessionDir(meta.id));
+      active.project = meta.cwd ? await realpath(meta.worktree && !meta.worktree.removed ? meta.worktree.repoRoot : meta.cwd) : undefined;
+      await this.approvals.load();
       active.cwds = [...new Set([active.cwd, meta.cwd || this.store.sessionDir(meta.id)])];
       // A worker writes only what its task allows, under a lock.
-      active.writes = config.kind !== "openai-chat" && (active.worker ? Boolean(active.policy?.writes.length) : writesFiles(mode, Boolean(modeOption(known))));
-      active.dshReadOnly = config.id === "dsh" && !active.writes;
-      active.autoFigures = config.id !== "dsh" && !active.worker && settings.autoApproveFigures !== false;
+      active.writes = active.worker ? Boolean(active.policy?.writes.length) : writesFiles(mode, Boolean(modeOption(known)));
+      active.mayOnlyRead = Boolean(modes) && !active.writes;
+      active.autoFigures = !modes && !active.worker && settings.autoApproveFigures !== false;
       this.checkWriter(active);
       if (revision?.supersede) {
         // Only the CLI sessions that already saw the replaced messages are out of date; the others continue.
@@ -489,10 +530,11 @@ export class Runner {
     let filesBefore: Map<string, number> | undefined;
     let figureStart = active.startedAt;
     let snapshot: { store: VersionStore; before: string } | undefined;
-    let transcriptMeta = meta;
-    const bindingKey = meta.id + ":" + config.id;
+    const bindingKey = meta.id + ":" + config.id, agent = agents[config.id];
     try {
       const cwd = meta.cwd || this.store.sessionDir(meta.id);
+      const folder = active.folder = await folderOf(this.store, meta);
+      if (folder && meta.cwd && active.writes) await guardFolders(meta.cwd).catch((reason) => this.emit(meta.id, { type: "warning", message: "未能写入会话文件夹的忽略规则：" + errorMessage(reason) }));
       try {
         // A worker only reads; parallel workers need not each snapshot the repository.
         const versions = active.worker || !meta.cwd ? undefined : await versionStore(meta.cwd, this.store.root);
@@ -501,7 +543,6 @@ export class Runner {
       } catch (reason) {
         this.emit(meta.id, { type: "warning", message: "未能记录轮次开始时的文件：" + errorMessage(reason) });
       }
-      transcriptMeta = await this.store.transcriptMeta(meta);
       const settings = await this.store.settings();
       names = Object.fromEntries(settings.runtimes.map(({ id, label }) => [id, label]));
       modelNames = Object.fromEntries(Object.entries(settings.configCache).map(([id, options]) => [id, Object.fromEntries(
@@ -512,7 +553,6 @@ export class Runner {
       const selectedRole = [...project.roles, ...global].find((value) => value.id === meta.roleId) ?? global.find((value) => value.id === "general")!;
       const math = "数学公式请用 $...$（行内）和 $$...$$（独立）书写。";
       roleName = selectedRole.name;
-      const commands = config.kind !== "openai-chat";
       // A session that already ran keeps the rules it started with (all of them, before this switch existed).
       if (!meta.replyRules) {
         const earlier = (await this.store.messages(meta.id)).some(({ id }) => id !== user.id);
@@ -521,14 +561,15 @@ export class Runner {
           : { academic: await academicWriting(meta.cwd, projectPath ? (await this.store.projects())[projectPath]?.academicWriting : undefined), figures: !await rulesCarryFigures(meta.cwd), language: true };
       }
       const rules = meta.replyRules;
-      const guidance = [rules.academic && rules.figures && settings.proactiveFigures !== false && proactiveFigures, rules.figures && figureFormats, settings.inkColors !== false && inkGuidance,
-        settings.layeredReplies !== false && layerGuidance, commands && rxGuidance,
-        commands && this.hosts?.delegates(config) ? historyGuidance : plainHistoryGuidance,
-        commands && active.kind === "main" && this.hosts?.delegates(config) && this.hooks && await this.hooks.guide(meta), rules.language && languageRule].filter(Boolean).join("\n");
+      const guidance = [rules.academic && rules.figures && settings.proactiveFigures !== false && proactiveFigures, rules.figures && (folder ? figureFormatsInFolder : figureFormats), settings.inkColors !== false && inkGuidance,
+        settings.layeredReplies !== false && layerGuidance, rxGuidance, historyGuidance,
+        active.kind === "main" && this.hosts && this.hooks && await this.hooks.guide(meta), rules.language && languageRule,
+        agent?.manner?.(meta.configChoices[config.id]?.model ?? settings.configCache[config.id]?.find(({ category }) => category === "model")?.currentValue)].filter(Boolean).join("\n");
       // Specs in use for the project and for this conversation go with the role (sent again only when they change).
       const inUse = active.worker ? [] : await activeSpecs(this.store, meta);
       const replyRole = { ...selectedRole, instructions: [math, rules.academic && academicLayout, tableMath, fileScope, guidance, selectedRole.instructions,
-        inUse.length > 0 && "以下规范对这个会话有效，回答时遵守：\n" + inUse.map(specBlock).join("\n")].filter((part) => part !== false).join("\n") };
+        inUse.length > 0 && "以下规范对这个会话有效，回答时遵守：\n" + inUse.map(specBlock).join("\n"),
+        folder && !active.worker && folderGuide(folder, Boolean(meta.cwd))].filter((part) => part !== false).join("\n") };
       const roleHash = createHash("sha256").update(JSON.stringify(replyRole)).digest("hex");
       if (active.stopped) { status = "cancelled"; return; }
       const runtime = this.acquire(active, config);
@@ -538,7 +579,6 @@ export class Runner {
       // A changed role (or updated reply guidance) no longer forces a new CLI session: the new role is sent in the same session.
       const reusable = !freshNative && binding && !binding.inFlight && binding.cwd === cwd;
       const live = this.bindings.get(bindingKey);
-      const noFiles = config.kind === "openai-chat";
       let nativeId: string | undefined;
       if (reusable && binding) {
         if (live?.runtime === runtime && live.id === binding.nativeSessionId) nativeId = live.id;
@@ -550,11 +590,9 @@ export class Runner {
       const viewed = user.view?.text && nativeId && binding && history.findLast(({ view }) => view)?.view?.text === user.view.text ? "[代码界面和上一条消息时一样。]" : user.view?.text;
       // Specs picked for this message only travel with it.
       const once = user.specs?.length ? (await listSpecs(this.store)).filter(({ id }) => user.specs!.includes(id)) : [];
-      const request = [user.origin === "delegation" && "[" + reportLabel + "，不是用户发言]", user.content, ...paths, editsNote(user.edits), viewed,
+      const request = [user.origin === "delegation" && "[" + reportLabel + "，不是用户发言]", user.content, ...paths, movedNote(user.moved), editsNote(user.edits), viewed,
         once.length > 0 && "这条消息按以下规范处理：\n" + once.map(specBlock).join("\n")].filter(Boolean).join("\n");
       let promptText = requestBlock(request);
-      let memory: string | undefined;
-      let historyInput: TurnInput["history"];
       const agentsMdMtime = await rulesMtime(cwd);
       if (worker) {
         // The delegation wrote the task; a fixed opening goes first so that workers share a cacheable prefix.
@@ -564,31 +602,21 @@ export class Runner {
         promptText = session === "resumed" ? worker.followUp + user.content
           : history.length ? worker.opening + worker.task + "\n" + worker.followUp + user.content : worker.opening + user.content;
         sentContext = promptText;
-      } else if (noFiles) {
-        nativeId = await runtime.start(cwd);
-        const parts = nativeHistory(history, meta.pinnedMessageIds, settings.handoff);
-        const files = await projectMemory(cwd, project, settings.handoff.memoryMaxChars);
-        if (files.truncated) this.emit(meta.id, { type: "warning", message: "注入的项目记忆超过字符预算，已截断" });
-        memory = [replyRole.instructions, "你无法访问本地文件，只能使用本次请求提供的文本和图片。用户明确指定的例外优先于长期记忆。",
-          files.text && "项目长期记忆\n" + files.text, parts.pins && "本会话固定要点\n" + parts.pins].filter(Boolean).join("\n\n");
-        historyInput = parts.history;
-        promptText = [user.content, editsNote(user.edits), viewed].filter(Boolean).join("\n");
-        sentContext = JSON.stringify({ system: memory, history: historyInput }, null, 2);
       } else if (nativeId && binding) {
         session = "resumed";
         promptText = [binding.roleHash !== roleHash && "<role>\n角色设定已更新，从这一轮起按以下要求回复：\n" + replyRole.instructions + "\n</role>",
           binding.agentsMdMtime !== agentsMdMtime && "AGENTS.md 已更新，请重新读取后再继续。",
-          sinceLast(history, binding.lastSyncedSeq, settings.handoff.maxChars, names, transcriptPath(transcriptMeta)), requestBlock(request)].filter(Boolean).join("\n");
+          binding.relocated && meta.relocated && relocatedNote(meta.relocated),
+          sinceLast(history, binding.lastSyncedSeq, settings.handoff.maxChars, names, meta.id), requestBlock(request)].filter(Boolean).join("\n");
         sentContext = promptText;
       } else if (!nativeId) {
         nativeId = await runtime.start(cwd);
         if (history.length || freshNative) {
           session = "new";
-          const transcript = await this.publishTranscript(transcriptMeta, history, names, modelNames);
           const handoff = buildHandoff({
             role: replyRole, cwd, messages: history, pinned: meta.pinnedMessageIds, request,
             budget: settings.handoff, names,
-            details: { title: meta.title, git: await gitOverview(meta.cwd), paths: involvedPaths(history), transcript },
+            details: { title: meta.title, git: await gitOverview(meta.cwd), paths: involvedPaths(history), session: meta.id },
           });
           sentContext = handoff.text;
           promptText = handoff.text;
@@ -604,12 +632,11 @@ export class Runner {
         const seen = reusable ? binding?.parentSyncedSeq ?? parentSyncedSeq : 0;
         if (parent) {
           const mainHistory = await this.store.messages(parent.id);
-          const file = await this.publishTranscript(parent, mainHistory, names, modelNames, true);
           const shared = !seen || !reusable ? buildHandoff({
             role: replyRole, cwd: parent.cwd ?? this.store.sessionDir(parent.id), messages: mainHistory,
             pinned: parent.pinnedMessageIds, request: "请把主会话当作旁听背景。", budget: settings.handoff, names,
-            details: { title: parent.title, git: await gitOverview(parent.cwd), paths: involvedPaths(mainHistory), transcript: file },
-          }).text : sinceLast(mainHistory, seen, settings.handoff.maxChars, names, file);
+            details: { title: parent.title, git: await gitOverview(parent.cwd), paths: involvedPaths(mainHistory), session: parent.id },
+          }).text : sinceLast(mainHistory, seen, settings.handoff.maxChars, names, parent.id);
           if (shared) {
             promptText = "<main-context>\n" + shared + "\n</main-context>\n" + promptText;
             sentContext = promptText;
@@ -619,24 +646,16 @@ export class Runner {
         }
       }
       if (active.titleLine !== undefined) {
-        // Later turns leave DeepSeek's system prompt alone: changing it would lose the cache of the whole conversation.
-        if (active.retitle) promptText = retitleGuidance(meta.title) + "\n\n" + promptText;
-        else if (noFiles) memory += "\n\n" + titleGuidance;
-        else promptText = titleGuidance + "\n\n" + promptText;
+        promptText = (active.retitle ? retitleGuidance(meta.title) : titleGuidance) + "\n\n" + promptText;
       }
       active.nativeId = nativeId;
-      if (noFiles) this.bindings.delete(bindingKey);
-      else {
-        nextBinding = { runtimeId: config.id, nativeSessionId: nativeId, cwd, roleHash, agentsMdMtime, inFlight: false, lastSyncedSeq: 0 };
-        this.bindings.set(bindingKey, { id: nativeId, runtime });
-      }
+      nextBinding = { runtimeId: config.id, nativeSessionId: nativeId, cwd, roleHash, agentsMdMtime, inFlight: false, lastSyncedSeq: 0 };
+      this.bindings.set(bindingKey, { id: nativeId, runtime });
       const choices = { ...meta.configChoices[config.id] };
-      if (config.id === "dsh") delete choices[dshMode.id];
-      if (config.id === "dsh" && !worker) {
-        const policy = active.dshReadOnly
-          ? "本轮只读。只可读取和搜索文件，不得新建、编辑、删除、移动文件或执行命令。需要修改时只说明建议。"
-          : "本轮按需确认。需要修改文件或执行命令时通过 ACP 请求用户许可。";
-        promptText = policy + "\n\n" + promptText;
+      // Rymoux's own mode never reaches the agent as an option; it is told in words which one holds.
+      if (agent?.modes) delete choices[agent.modes.option.id];
+      if (agent?.modes && !worker) {
+        promptText = (active.mayOnlyRead ? agent.modes.readOnly : agent.modes.ask) + "\n\n" + promptText;
         if (sentContext) sentContext = promptText;
       }
       const modeSetting = modeOption(runtime.options);
@@ -651,7 +670,7 @@ export class Runner {
         await runtime.setOption?.(nativeId, key, value);
       }
       if (modeSetting && mode && runtime.options?.find(({ id }) => id === modeSetting.id)?.currentValue !== mode) throw new Error("未能切换到所选的权限模式");
-      if (config.id !== "dsh" && !active.worker) active.writes = !noFiles && writesFiles(mode, Boolean(modeSetting));
+      if (!agent?.modes && !active.worker) active.writes = writesFiles(mode, Boolean(modeSetting));
       this.checkWriter(active);
       const options = runtime.options ?? [];
       const modelOption = options.find((option) => option.category === "model" || option.category === "model_config");
@@ -670,15 +689,15 @@ export class Runner {
       if (active.stopped) {
         status = "cancelled";
       } else {
-        if (meta.cwd && active.kind === "main" && !noFiles) {
-          figuresBefore = await figureSnapshot(meta.cwd);
+        if ((meta.cwd || folder) && active.kind === "main") {
+          figuresBefore = await figureSnapshot(cwd, folder);
           figureStart = Date.now();
         }
         // The folder the agent works in: the session's own, or Rymoux's folder for a session without one (side tabs too).
-        if (!active.worker && !noFiles) filesBefore = await fileSnapshot(cwd).catch(() => undefined);
+        if (!active.worker) filesBefore = await fileSnapshot(cwd, folder).catch(() => undefined);
         active.phase = "thinking";
         this.emit(meta.id, { type: "phase" });
-        const result = await runtime.prompt(nativeId, { text: promptText, cwd, attachments: user.attachments ?? [], model, memory, history: historyInput });
+        const result = await runtime.prompt(nativeId, { text: promptText, cwd, attachments: user.attachments ?? [], model });
         // Recents otherwise displays the injected role or title prompt. Preserve native renames on resume.
         if (runtime instanceof CodexRuntime && session !== "resumed") {
           const name = active.title || meta.title;
@@ -692,7 +711,7 @@ export class Runner {
       }
     } catch (cause) {
       error = errorMessage(cause);
-      if (/authentication required|not logged in|ENOENT|DeepSeek HTTP 401/i.test(error)) this.failures.set(config.id, error);
+      if (/authentication required|not logged in|ENOENT/i.test(error)) this.failures.set(config.id, error);
       this.emit(meta.id, { type: "error", message: error });
     } finally {
       clearTimeout(active.timer);
@@ -705,7 +724,6 @@ export class Runner {
       if (active.title) {
         meta.title = active.title;
         if (active.retitle) meta.retitled = true;
-        transcriptMeta.title = active.title;
       }
       if (active.forced) {
         status = "cancelled";
@@ -733,37 +751,34 @@ export class Runner {
             this.emit(meta.id, { type: "warning", message: "未能记录轮次结束时的文件：" + errorMessage(reason) });
           }
         }
-        const figures = meta.cwd && figuresBefore ? await turnFigures(meta.cwd, figuresBefore,
-          [...active.toolPaths, ...involvedPaths([{ tools: active.tools }])], figureStart, active.text) : [];
         const workdir = meta.cwd || this.store.sessionDir(meta.id);
-        const files = filesBefore ? [...await turnFiles(workdir, filesBefore, figures, active.text).catch(() => []),
+        const mine = (path: string) => active.edited.has(path) || !active.others.has(path);
+        const figures = figuresBefore ? (await turnFigures(workdir, figuresBefore,
+          [...active.toolPaths, ...involvedPaths([{ tools: active.tools }])], figureStart, active.text, active.folder)).filter(mine) : [];
+        const files = filesBefore ? [...(await turnFiles(workdir, filesBefore, figures, active.text, active.folder).catch(() => [])).filter(mine),
           ...await writtenElsewhere(workdir, active.written, active.startedAt).catch(() => [])].slice(0, 30) : [];
         if (meta.cwd && active.cwd) await this.made?.(active.cwd, [...files, ...figures].filter((path) => !path.startsWith("/") && resultFile.test(path)),
           (path) => !filesBefore?.has(path) && !figuresBefore?.has(path), files.some((path) => codeFile.test(path)));
         const reply = record("assistant", active.text, {
-          runtimeId: config.id, roleName, model, status, error, sentContext, session, usage: active.usage, tools: active.tools.length ? active.tools : undefined,
+          runtimeId: config.id, roleName, model, status, error, sentContext, session, usage: active.usage, tools: active.tools.length ? active.tools : undefined, remarks: active.remarks.length ? active.remarks : undefined,
           ...(figures.length ? { figures } : {}), ...(files.length ? { files } : {}), ...(changes && { changes }),
           ...((active.delegations.length || delivered?.notes.length) && { delegations: [...active.delegations, ...delivered?.notes ?? []] }),
         });
         await this.store.append(meta.id, reply);
         const bindings = { ...meta.bindings };
-        if (nextBinding) bindings[config.id] = { ...nextBinding, lastSyncedSeq: reply.seq ?? 0, ...(parentSeenNow !== undefined && { parentSyncedSeq: parentSeenNow }) };
+        // Told, and the turn went well: the agent knows where its files are now. A new session of its own never knew other places.
+        const unheard = session === "resumed" && status !== "complete" && bindings[config.id]?.relocated;
+        if (nextBinding) bindings[config.id] = { ...nextBinding, ...(unheard && { relocated: true as const }), lastSyncedSeq: reply.seq ?? 0, ...(parentSeenNow !== undefined && { parentSyncedSeq: parentSeenNow }) };
         else delete bindings[config.id];
-        const updated = { ...meta, runtimeId: config.id, bindings, inFlight: false, updatedAt: new Date().toISOString(),
+        const updated = { ...meta, ...(meta.relocated && !Object.values(bindings).some(({ relocated }) => relocated) && { relocated: undefined }), runtimeId: config.id, bindings, inFlight: false, updatedAt: new Date().toISOString(),
           parentSyncedSeq: status === "complete" ? parentSyncedSeq : meta.parentSyncedSeq };
         await this.store.save(updated);
-        if (meta.cwd) await this.publishTranscript(transcriptMeta, await this.store.messages(meta.id), names, modelNames);
       } finally {
         this.active.delete(meta.id);
+        if (active.folder && meta.cwd && active.writes && ![...this.active.values()].some((other) => other.cwd === active.cwd)) await unguardFolders(meta.cwd).catch(() => {});
         this.emit(meta.id, { type: "turn_ended" });
       }
     }
-  }
-
-  private async publishTranscript(meta: SessionMeta, messages: Message[], names: Record<string, string>, modelNames: Record<string, Record<string, string>>, onlyIfMissing = false) {
-    if (!meta.cwd) return undefined;
-    try { await writeTranscript(meta, messages, names, modelNames, onlyIfMissing); return transcriptPath(meta); }
-    catch (reason) { this.emit(meta.id, { type: "warning", message: "未能写入完整对话记录：" + errorMessage(reason) }); return undefined; }
   }
 
   async stopAndWait(id: string) {
@@ -792,10 +807,12 @@ export class Runner {
     const permission = active.permissions[index];
     if (!permission || (optionId !== null && !permission.options.some((option) => option.optionId === optionId))) return false;
     active.permissions.splice(index, 1);
-    // "以后都允许" is Rymoux's own choice: remembered for this project, runtime, server and tool; the agent hears
+    // "总是允许" and "允许 24 小时" are Rymoux's own choices: remembered for this project, runtime, server and tool; the agent hears
     // only "allow once", so it never writes allow-always rules into the project or the user's home.
-    if (optionId === rememberOption.optionId && permission.mcp && active.cwd && active.runtimeId) {
-      void this.hooks?.remember(active.cwd, active.runtimeId, permission.mcp);
+    if (optionId === rememberOption.optionId || optionId === alwaysOption.optionId) {
+      const { runtimeId, cwd, project } = active;
+      if (permission.mcp && cwd && runtimeId) void this.approvals.remember([{ project: cwd, runtimeId, ...permission.mcp }]);
+      else if (permission.remember && project) void this.approvals.remember(permission.remember.map((command) => ({ project, command, ...(permission.always && { always: true as const }) })));
       optionId = optionOf(permission, "allow_once")?.optionId ?? null;
     }
     active.runtime?.respond(requestId, optionId);

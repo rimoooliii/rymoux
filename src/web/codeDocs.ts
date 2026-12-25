@@ -13,6 +13,7 @@ import type { CodeFile } from "../server/code.js";
 import { api } from "./api.js";
 import { codeColumn, fileName } from "./codeLink.js";
 import { runOf } from "./codeRuns.js";
+import { filePlace, forgetFile, keepFilePlace } from "./places.js";
 import { language, onLanguage, say } from "../i18n/index.js";
 
 export interface Doc {
@@ -23,7 +24,7 @@ export interface Doc {
   state?: EditorState; view?: EditorView; hash: string; saved: string;
   status: "saved" | "dirty" | "saving" | "conflict" | "error";
   theirs?: Extract<CodeFile, { kind: "text" }>;
-  scroll?: number; timer?: ReturnType<typeof setTimeout>; saving?: Promise<void>;
+  timer?: ReturnType<typeof setTimeout>; saving?: Promise<void>;
   lock: Compartment; clash: Compartment; language: Compartment;
 }
 
@@ -113,7 +114,7 @@ function editorState(doc: Doc, text: string) {
     syntaxHighlighting(colours), guides, touched, keymap.of([...defaultKeymap, ...historyKeymap, ...searchKeymap, indentWithTab]),
     doc.lock.of(EditorState.readOnly.of(locked.has(doc.session))), doc.clash.of([]), doc.language.of([]),
     EditorView.contentAttributes.of({ "aria-label": doc.path, spellcheck: "false", autocorrect: "off", autocapitalize: "off" }),
-    EditorView.updateListener.of((update) => { doc.state = update.state; if (update.docChanged && !update.transactions.some((item) => item.annotation(fromDisk))) typed(doc); }),
+    EditorView.updateListener.of((update) => { doc.state = update.state; if (update.selectionSet) keepFilePlace(doc.session, doc.path, { cursor: update.state.selection.main.head }); if (update.docChanged && !update.transactions.some((item) => item.annotation(fromDisk))) typed(doc); }),
   ] });
   void LanguageDescription.matchFilename(languages, fileName(doc.path))?.load().then((support) => dispatch(doc, { effects: doc.language.reconfigure(support) }));
   return state;
@@ -133,7 +134,10 @@ export function openDoc(session: string, path: string) {
   docs.set(key(session, path), doc);
   void read(doc).then((file) => {
     doc.kind = file.kind;
-    if (file.kind === "text") { doc.hash = file.hash; doc.saved = file.text; doc.state = editorState(doc, file.text); }
+    if (file.kind === "text") {
+      const state = editorState(doc, file.text);
+      doc.hash = file.hash; doc.saved = file.text; doc.state = state.update({ selection: { anchor: Math.min(filePlace(session, path).cursor ?? 0, state.doc.length) } }).state;
+    }
   }).catch((error: Error) => { doc.kind = "missing"; doc.message = error.message; }).finally(publish);
   return doc;
 }
@@ -143,6 +147,7 @@ export async function closeDoc(session: string, path: string) {
   await save(doc);
   if (doc.status === "conflict" || doc.status === "error") return false;
   docs.delete(key(session, path));
+  forgetFile(session, path);
   return true;
 }
 

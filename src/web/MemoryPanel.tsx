@@ -1,8 +1,9 @@
 // Project memory (MEM1): the originals are kept and searched when needed, nothing is summarised in advance. The panel
 // shows and edits AGENTS.md and opens the files under memory/ with the system's apps.
-import { useEffect, useState } from "react";
+import { useEffect, useState, useRef } from "react";
 import type { MemoryView } from "../server/memory.js";
-import { api, type Status } from "./api.js";
+import { api } from "./api.js";
+import { useFocusInside } from "./keyboard.js";
 import { Icon } from "./Icon.js";
 import type { SidebarProject } from "./ProjectList.js";
 import { askConfirm } from "./ui.js";
@@ -11,8 +12,7 @@ import { inLanguage, say } from "../i18n/index.js";
 const load = (path: string) => api<MemoryView>("/projects/memory?path=" + encodeURIComponent(path));
 
 export function MemoryPanel({ project, close }: {
-  status?: Status; refresh?: (probe?: "dsh") => Promise<void>;
-  project: SidebarProject; projects?: SidebarProject[]; close: () => void;
+  project: SidebarProject; close: () => void;
 }) {
   const { path } = project;
   const [view, setView] = useState<MemoryView>();
@@ -48,9 +48,11 @@ export function MemoryPanel({ project, close }: {
       setNotice(say("已保存"));
     });
   }
+  const box = useRef<HTMLElement>(null);
+  useFocusInside(true, box, true);
   return <div className="modal" onMouseDown={e => { if (e.target === e.currentTarget) void dismiss(); }}
     onKeyDown={e => { if (e.key === "Escape") { e.stopPropagation(); void dismiss(); } }}>
-    <section className="settings-panel memory-panel" role="dialog" aria-modal="true" aria-label={say("项目记忆")}>
+    <section ref={box} className="settings-panel memory-panel" role="dialog" aria-modal="true" aria-label={say("项目记忆")}>
       <header><h2>{say("项目记忆 · {name}", { name: project.name })}</h2><button className="icon-button" aria-label={say("关闭项目记忆")} onClick={() => void dismiss()}><Icon name="close" /></button></header>
       <small>{path}</small>
       <small>{say("原文全部保留，不预先总结。你提到以前讨论过的内容时，模型会搜索会话原文并注明出处；需要长期遵守的约定，从回复里的“记下”追加到 AGENTS.md 的“## 约定”。")}</small>

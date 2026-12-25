@@ -11,3 +11,13 @@
 % Chinese quotation marks take the Chinese font, not the Latin one.
 \xeCJKDeclareCharClass{FullLeft}{"2018, "201C}
 \xeCJKDeclareCharClass{FullRight}{"2019, "201D}
+% Key symbols, which neither text font has.
+\newfontfamily\keyfont{Lucida Grande}[Scale=0.9]
+\catcode`⌘=\active \protected\def⌘{{\keyfont\char"2318}}
+\catcode`⌥=\active \protected\def⌥{{\keyfont\char"2325}}
+\catcode`⌃=\active \protected\def⌃{{\keyfont\char"2303}}
+\catcode`⇧=\active \protected\def⇧{{\keyfont\char"21E7}}
+\catcode`←=\active \protected\def←{{\keyfont\char"2190}}
+\catcode`↑=\active \protected\def↑{{\keyfont\char"2191}}
+\catcode`↓=\active \protected\def↓{{\keyfont\char"2193}}
+\catcode`→=\active \protected\def→{{\keyfont\char"2192}}

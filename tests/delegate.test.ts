@@ -263,18 +263,18 @@ test("after a restart, running items are interrupted, their work kept, and the m
   void delegations;
 }, 60_000);
 
-test("permissions: Rymoux's own tools never ask; a third-party MCP tool can be allowed for good, as Rymoux's own choice", async () => {
+test("permissions: Rymoux's own tools never ask; a third-party MCP tool can be allowed for a day, as Rymoux's own choice", async () => {
   context = await setup();
   const { runner, google, main } = context;
   await runner.start(main, "permissions", google);
   await vi.waitFor(() => expect(runner.snapshot(main.id)?.permissions[0]?.mcp).toEqual({ server: "ext", tool: "search" }), { timeout: 15_000 });
   const card = runner.snapshot(main.id)!.permissions[0];
-  expect(card.options.map(({ optionId, name }) => [optionId, name])).toEqual([["allow", "Allow"], ["deny", "Deny"], ["rymoux-remember", "以后都允许"]]);
+  expect(card.options.map(({ optionId, name }) => [optionId, name])).toEqual([["allow", "Allow"], ["deny", "Deny"], ["rymoux-remember", "允许 24 小时"]]);
   expect(runner.respond(main.id, card.requestId, "rymoux-remember")).toBe(true);
   await vi.waitFor(() => expect(runner.isRunning(main.id)).toBe(false), { timeout: 15_000 });
   expect(JSON.parse((await store.messages(main.id)).at(-1)!.content)).toEqual(["allow", "allow", "allow"]);
   const folder = await realpath(cwd);
-  expect((await store.settings()).mcpApprovals).toEqual([expect.objectContaining({ project: folder, runtimeId: "google", server: "ext", tool: "search" })]);
+  expect((await store.settings()).approvals).toEqual([expect.objectContaining({ project: folder, runtimeId: "google", server: "ext", tool: "search" })]);
 }, 30_000);
 
 test("the delegation tools are attached to main sessions only; side sessions get the history tools", async () => {

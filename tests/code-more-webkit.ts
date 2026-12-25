@@ -69,7 +69,8 @@ try {
   assert.equal(await readFile(outside, "utf8"), "def swap(a, i, j):\n    a[i], a[j] = a[j], a[i]\n");
   // A delivered file, whatever its kind, opens here; the menu offers the Finder and other programs.
   await main.locator(".file-row", { hasText: "notes.md" }).click();
-  await editor.locator(".cm-line", { hasText: "# 冒泡排序" }).waitFor();
+  // Markdown opens as it reads (UX20).
+  await code.locator(".markdown-preview h1", { hasText: "冒泡排序" }).waitFor();
   await main.locator(".file-row", { hasText: "bubble_sort.py" }).click({ button: "right" });
   await page.locator(".menu .menu-item", { hasText: "Xcode（默认）" }).waitFor();
   await page.locator(".menu .menu-item", { hasText: "在访达中显示" }).waitFor();

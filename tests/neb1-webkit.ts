@@ -41,8 +41,8 @@ const count = () => {
   Object.assign(window, { held: () => made.filter((context) => !context.isContextLost()).length, made: () => made.length });
 };
 const held = (page: Page) => page.evaluate(() => (window as unknown as { held: () => number }).held());
-async function open(how: { reducedMotion?: "reduce"; plain?: boolean } = {}) {
-  const page = await browser.newPage({ viewport: { width: 1160, height: 820 }, reducedMotion: how.reducedMotion });
+async function open(how: { reducedMotion?: "reduce"; plain?: boolean; fine?: boolean } = {}) {
+  const page = await browser.newPage({ viewport: { width: 1160, height: 820 }, reducedMotion: how.reducedMotion, deviceScaleFactor: how.fine ? 2 : 1 });
   page.setDefaultTimeout(10000);
   await page.addInitScript("globalThis.__name = (value) => value");
   await page.addInitScript(count);
@@ -54,6 +54,15 @@ async function open(how: { reducedMotion?: "reduce"; plain?: boolean } = {}) {
 const moving = '.nebula canvas[data-state="moving"]', resting = '.nebula canvas[data-state="still"]';
 try {
   await Promise.all([
+    (async () => {
+      // As fine as the screen: on a Retina one with all its points.
+      const page = await open({ fine: true });
+      await page.locator(".new-chat").click();
+      await page.locator(moving).waitFor();
+      const [drawn, shown] = await page.evaluate(() => { const canvas = document.querySelector<HTMLCanvasElement>(".nebula canvas")!, box = canvas.getBoundingClientRect(); return [[canvas.width, canvas.height], [Math.round(box.width * 2), Math.round(box.height * 2)]]; });
+      assert.deepEqual(drawn, shown);
+      await page.close();
+    })(),
     (async () => {
       const page = await open();
       await page.locator("article.assistant").first().waitFor();
@@ -67,7 +76,7 @@ try {
       assert.equal(await page.evaluate(() => { const box = document.querySelector(".nebula")!.getBoundingClientRect(); return document.elementFromPoint(box.x + 60, box.y + 200)?.closest(".nebula") === null; }), true);
       assert.equal(await page.locator(".welcome img").count(), 0);
       // The credit, word for word, always in sight and leading to the official page.
-      const now = await page.evaluate(() => localStorage.getItem("rymoux.nebula")), nebula = nebulae.find((item) => item.id === now)!;
+      const now = await page.evaluate(() => localStorage.getItem("rymoux.nebula")!.split(" ").at(-1)), nebula = nebulae.find((item) => item.id === now)!;
       const credit = page.locator(".nebula-credit");
       for (const part of [nebula.name.zh, nebula.credit, nebula.licence, "由 Rymoux 做粒子化处理"]) assert.ok((await credit.innerText()).includes(part), part);
       assert.equal(await credit.locator("a").first().getAttribute("href"), nebula.source);
@@ -78,7 +87,7 @@ try {
       await page.locator(moving).waitFor();
       // Another one each time.
       await page.locator(".new-chat").click();
-      await page.waitForFunction((last) => localStorage.getItem("rymoux.nebula") !== last, now);
+      await page.waitForFunction((last) => localStorage.getItem("rymoux.nebula")!.split(" ").at(-1) !== last, now);
       await page.locator(moving).waitFor();
       assert.equal(await held(page), 1);
       // To another conversation: gone at once, and the graphics memory with it.
@@ -114,6 +123,39 @@ try {
       const page = await open({ reducedMotion: "reduce" });
       await page.locator(".new-chat").click();
       await page.locator(resting).waitFor();
+      // Looked at alone (UX22): the middle, kept calm for the composer until then, is as bright as the picture; and in a
+      // window wider than the picture its sky goes on to the border.
+      await page.emulateMedia({ colorScheme: "dark" });
+      await page.setViewportSize({ width: 1720, height: 720 });
+      await page.evaluate((others) => localStorage.setItem("rymoux.nebula", others), nebulae.map(({ id }) => id).filter((id) => id !== "butterfly").join(" "));
+      await page.locator('.nav-main[title="群论复习"]').click();
+      await page.locator(".new-chat").click();
+      await page.locator(".nebula-credit", { hasText: "蝴蝶星云" }).waitFor();
+      await page.locator(resting).waitFor();
+      await page.addStyleTag({ content: ".app > :is(.main, .sidebar), .nebula-credit, .nebula-hint { opacity: 0 !important; animation: none !important; transition: none !important } .nebula { grid-column: 1 / -1 !important } .nebula canvas { animation: none !important }" });
+      await page.waitForTimeout(400);
+      const light = async (x: number, y: number, width: number, height: number) => {
+        const picture = (await page.screenshot({ clip: { x, y, width, height } })).toString("base64");
+        return page.evaluate(async (source) => {
+          const image = new Image();
+          image.src = "data:image/png;base64," + source;
+          await image.decode();
+          const context = new OffscreenCanvas(image.width, image.height).getContext("2d")!;
+          context.drawImage(image, 0, 0);
+          const { data } = context.getImageData(0, 0, image.width, image.height);
+          let sum = 0, bright = 0;
+          for (let i = 0; i < data.length; i += 4) { const top = Math.max(data[i], data[i + 1], data[i + 2]); sum += top; if (top > 90) bright++; }
+          return { mean: sum / (data.length / 4), bright };
+        }, picture);
+      };
+      const before = await light(660, 260, 400, 200);
+      await page.evaluate(() => (document.activeElement as HTMLElement).blur());
+      await page.keyboard.press("Meta+Shift+b");
+      await page.locator(".gazing").waitFor();
+      await page.waitForTimeout(300);
+      const after = await light(660, 260, 400, 200);
+      assert.ok(after.mean > before.mean * 1.4, `the middle lights up: ${before.mean} ${after.mean}`);
+      for (const x of [0, 1620]) { const { bright } = await light(x, 0, 100, 720); assert.ok(bright > 20, `stars at the border ${x}: ${bright}`); }
       await page.close();
     })(),
     (async () => {

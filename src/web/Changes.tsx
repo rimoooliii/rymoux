@@ -4,6 +4,7 @@ import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { api } from "./api.js";
 import { Icon } from "./Icon.js";
 import { askConfirm } from "./ui.js";
+import { resultFile } from "../server/codeFiles.js";
 import type { UserEdit } from "../server/types.js";
 import { type Label, inLanguage, say } from "../i18n/index.js";
 import { sayWith } from "./language.js";
@@ -40,7 +41,7 @@ export function EditNote({ edits }: { edits: UserEdit[] }) {
   const names = [...new Set(edits.map(({ path }) => path.slice(path.lastIndexOf("/") + 1)))];
   return <details className="spec-note edit-note">
     <summary title={say("AI 会知道这些是你改的")}><Icon name="edit" size={13} /><span>{say("附上你的改动：{value}{count}", { value: names.slice(0, 3).join(say("、")), count: names.length > 3 ? say(" 等 {count} 个文件", { count: names.length }) : "" })}</span><Icon name="chevron" size={12} /></summary>
-    <div className="edit-note-body">{edits.map((edit, index) => <div key={index}><p>{edit.undo ? say("撤回了 {path}", { path: edit.path }) : edit.path}</p>{edit.patch ? <DiffLines lines={parsePatch(edit.patch)} /> : <p>{say("改动较多，AI 会重新读取这个文件。")}</p>}</div>)}</div>
+    <div className="edit-note-body">{edits.map((edit, index) => <div key={index}><p>{edit.undo ? say("撤回了 {path}", { path: edit.path }) : edit.created ? say("新建了 {path}", { path: edit.path }) : edit.path}</p>{edit.patch ? <DiffLines lines={parsePatch(edit.patch)} /> : !edit.created && <p>{say("改动较多，AI 会重新读取这个文件。")}</p>}</div>)}</div>
   </details>;
 }
 const DiffLines = ({ lines }: { lines: Line[] }) => <>{lines.map((line, index) => line.kind === "hunk"
@@ -94,7 +95,13 @@ export function ChangesPanel({ sessionId, message, repoRoot, header, hide, onRem
   useEffect(() => {
     let live = true;
     api<ChangeSummary>(base + "/changes" + (message ? "?message=" + encodeURIComponent(message) : ""))
-      .then((next) => { if (!live) return; setSummary(next); if (next.files.length <= 3) setOpen(new Set(next.files.map(({ path }) => path))); })
+      .then((next) => {
+        if (!live) return;
+        setSummary(next);
+        // What a program made (a picture's source can run to thousands of lines) stays folded and does not count.
+        const written = next.files.filter(({ path }) => !resultFile.test(path) || /\.json$/i.test(path));
+        if (written.length <= 3) setOpen(new Set(written.map(({ path }) => path)));
+      })
       .catch((reason: Error) => { if (live) setSummary(reason.message); });
     return () => { live = false; };
   }, [base, message, version]);

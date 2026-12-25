@@ -1,0 +1,201 @@
+<!doctype html>
+<html lang="zh-CN" data-ground="rose" data-title-zh="Rymoux · 从容，抵达深处。" data-title-en="Rymoux · At ease in the depths.">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Rymoux · 从容，抵达深处。</title>
+<meta name="description" content="Rymoux 是 Mac 上的 agent 工作台。推导、写作、开发，都在同一个窗口里。">
+<link rel="icon" href="assets/mark.svg">
+<link rel="stylesheet" href="assets/katex/katex.min.css">
+<link rel="stylesheet" href="assets/style.css">
+<link rel="stylesheet" href="assets/home.css">
+</head>
+<body>
+<canvas id="sky" aria-hidden="true"></canvas>
+<canvas id="grains" aria-hidden="true"></canvas>
+<header class="top">
+  <a href="#top">Rymoux</a>
+  <nav><a href="#use"><span class="zh">怎么用</span><span class="en">How to use it</span></a>
+    <button type="button" data-turn><span class="zh" lang="en">English</span><span class="en" lang="zh-CN">中文</span></button></nav>
+</header>
+<main id="top">
+
+  <!-- The icon fills the window; its centre opens into the nebula. -->
+  <section class="pin opening" data-on="rose" data-pin="opening" style="--long: 2.2">
+    <div class="stage">
+      <div class="ink"></div>
+      <div class="rose"><img src="assets/mark.svg" alt="Rymoux"></div>
+      <div class="title">
+        <h1><span class="zh">从容，抵达深处。</span><span class="en">At ease in the depths.</span></h1>
+        <p><span class="zh">Rymoux 是 Mac 上的 agent 工作台。<br>推导、写作、开发，都在同一个窗口里。</span><span class="en">Rymoux is a workspace for agents on your Mac.<br>Derive, write and build, all in one window.</span></p>
+      </div>
+    </div>
+  </section>
+
+  <section class="part" data-on="dark">
+    <h2><span class="zh">打开它，<br>先遇见一片真实的星云。</span><span class="en">Open it, and a real nebula<br>is there to meet you.</span></h2>
+    <p class="under"><span class="zh">二十四幅，来自韦布、哈勃等望远镜。每开一个新会话，换一幅。</span><span class="en">Twenty-four of them, from Webb, Hubble and other telescopes. Each new conversation brings another.</span></p>
+    <figure class="tilt" data-shot="home-dark"></figure>
+  </section>
+
+  <!-- Science -->
+  <section class="pin science" data-on="dark" data-pin="science" style="--long: 6.4">
+    <div class="stage">
+      <canvas class="art" aria-hidden="true"></canvas>
+      <div class="step" data-in="0 0.13">
+        <p class="kind"><span class="zh">科学 · Codex</span><span class="en">Science · Codex</span></p>
+        <h2><span class="zh">从薛定谔方程，<br>到魔角石墨烯。</span><span class="en">From Schrödinger’s equation<br>to magic-angle graphene.</span></h2>
+      </div>
+      <div class="step" data-in="0.18 0.36"><div class="formula" data-tex="i\hbar\,\frac{\partial\psi}{\partial t}=\hat H\,\psi"></div>
+        <p><span class="zh">从谁都听过的地方问起。</span><span class="en">Begin where everyone has been.</span></p></div>
+      <div class="step" data-in="0.41 0.56"><div class="formula" data-tex="\psi_{n\mathbf k}(\mathbf r)=e^{i\mathbf k\cdot\mathbf r}\,u_{n\mathbf k}(\mathbf r)"></div>
+        <p><span class="zh">电子进入晶体，形成能带。</span><span class="en">Inside a crystal, the electrons form bands.</span></p></div>
+      <div class="step" data-in="0.61 0.77"><div class="angle"><output>0.0</output>°</div>
+        <p><span class="zh">两层石墨烯转过 1.1°，能带几乎变平。</span><span class="en">Turn two sheets of graphene by 1.1° and the bands go almost flat.</span></p></div>
+      <div class="step" data-in="0.82 1"><div class="formula long" data-tex="D_{ij}=\frac{4e^2\Delta\sqrt{\nu(1-\nu)}}{\hbar^2}\int\!\frac{d^2k}{(2\pi)^2}\;g_{ij}(\mathbf k)"></div>
+        <p><span class="zh">电子几乎不动，为什么还能超导？</span><span class="en">The electrons barely move. Why does it superconduct?</span></p></div>
+    </div>
+  </section>
+  <section class="part asked" data-on="dark">
+    <h3><span class="zh">这些，是一次输入。</span><span class="en">All of that is one question.</span></h3>
+    <blockquote>
+      <p class="zh" lang="zh-CN">薛定谔方程怎样让晶体里的电子形成能带？再进到魔角石墨烯：平带里的电子几乎不动，按常规理论超流刚度应趋近于零，它为什么还能超导？请推导量子度量的贡献，写出 BKT 转变温度的条件，画出超流刚度随温度的变化。</p>
+      <p class="en" lang="en">How does the Schrödinger equation turn the electrons of a crystal into bands? Then take magic-angle graphene: in a flat band the electrons barely move, and conventional theory lets the superfluid stiffness vanish, so why does it superconduct at all? Derive the contribution of the quantum metric, give the condition for the BKT transition temperature, and plot the stiffness against temperature.</p>
+    </blockquote>
+  </section>
+  <section class="pin shown" data-on="dark" data-pin="shown" style="--long: 2.4"><div class="stage"><figure data-shot="physics-formula physics-figure" data-as="turning"></figure></div></section>
+
+  <!-- Development -->
+  <section class="pin planets" data-on="dark" data-pin="planets" style="--long: 5">
+    <div class="stage">
+      <canvas class="art" aria-hidden="true"></canvas>
+      <div class="step" data-in="0 0.2">
+        <p class="kind"><span class="zh">开发 · Claude Code</span><span class="en">Development · Claude Code</span></p>
+        <h2><span class="zh">从八大行星，<br>到每世纪 43 角秒。</span><span class="en">From eight planets<br>to 43 arcseconds a century.</span></h2>
+      </div>
+      <div class="step low" data-in="0.27 0.5"><p><span class="zh">八大行星，按真实的周期转动。</span><span class="en">Eight planets, turning with their true periods.</span></p></div>
+      <div class="step low" data-in="0.62 1"><p><span class="zh">水星的椭圆，自己也在缓缓转动。<br>广义相对论的那一份，是每世纪 43 角秒。</span><span class="en">Mercury’s ellipse is itself slowly turning.<br>General relativity’s share is 43 arcseconds a century.</span></p>
+        <small><span class="zh">图中的转动放大了许多倍</span><span class="en">Greatly exaggerated here</span></small></div>
+    </div>
+  </section>
+  <section class="part asked" data-on="dark">
+    <h3><span class="zh">这些，也是一次输入。</span><span class="en">This, too, is one question.</span></h3>
+    <blockquote>
+      <p class="zh" lang="zh-CN">做一个太阳系网页，八大行星按真实周期转动。再把水星算准：加入广义相对论修正，用辛积分重现每世纪约 43 角秒的近日点进动，并证明它不是数值误差。写好测试，画出误差随时间的变化。</p>
+      <p class="en" lang="en">Make a web page of the solar system, its eight planets turning with their true periods. Then get Mercury right: add the correction from general relativity, reproduce the perihelion advance of about 43 arcseconds a century with a symplectic integrator, and show that it is not a numerical error. Write the tests, and plot the error over time.</p>
+    </blockquote>
+  </section>
+  <section class="pin shown" data-on="dark" data-pin="shown" style="--long: 2.4"><div class="stage"><figure data-shot="solar-code solar-page" data-as="turning"></figure></div></section>
+
+  <!-- Day breaks: the same nebula, half night and half day, then day. -->
+  <section class="pin dawn" data-on="dark" data-pin="dawn" style="--long: 3.4">
+    <div class="stage">
+      <div class="both night"><h2><span class="zh">天亮了。</span><span class="en">Day breaks.</span></h2><p><span class="zh">同一片星云，深色与浅色，各有各的光。</span><span class="en">One nebula, dark or light, each in its own glow.</span></p></div>
+      <div class="both day" aria-hidden="true"><h2><span class="zh">天亮了。</span><span class="en">Day breaks.</span></h2><p><span class="zh">同一片星云，深色与浅色，各有各的光。</span><span class="en">One nebula, dark or light, each in its own glow.</span></p></div>
+    </div>
+  </section>
+
+  <section class="part compare" data-on="light">
+    <figure class="tilt" data-shot="home-dark home-light" data-as="slide"><figcaption><span class="zh">同一页，两种光。左右拖动看看。</span><span class="en">One page in two lights. Drag to compare.</span></figcaption></figure>
+  </section>
+
+  <!-- Humanities -->
+  <section class="pin letters" data-on="light" data-pin="letters" style="--long: 4.6">
+    <div class="stage">
+      <div class="step" data-in="0 0.17">
+        <p class="kind"><span class="zh">人文 · Gemini</span><span class="en">Humanities · Gemini</span></p>
+        <h2><span class="zh">从一句黑格尔，<br>到今天的争论。</span><span class="en">From a line of Hegel<br>to the debate today.</span></h2>
+      </div>
+      <div class="step" data-in="0.22 0.44"><p class="quote kinetic"><span class="zh">凡是合乎理性的东西<br>都是现实的。</span><span class="en">What is rational<br>is actual.</span></p>
+        <p><span class="zh">人人都引用，却常常读错。</span><span class="en">Everyone quotes it. Few read it rightly.</span></p></div>
+      <ol class="path" data-in="0.49 1">
+        <li><b>1820</b><span class="zh">《法哲学原理》序言</span><span class="en">Preface to the Philosophy of Right</span></li>
+        <li><b>§ 257</b><span class="zh">国家，是伦理理念的现实</span><span class="en">The state is the actuality of the ethical Idea</span></li>
+        <li><b>1932</b><span class="zh">《政治的概念》：国家以政治为前提</span><span class="en">The Concept of the Political: the state presupposes it</span></li>
+        <li><b class="zh">今天</b><b class="en">Today</b><span class="zh">他们在哪里相接，又在哪里分道</span><span class="en">Where the two meet, and where they part</span></li>
+      </ol>
+    </div>
+  </section>
+  <section class="part asked" data-on="light">
+    <h3><span class="zh">仍然是一次输入。</span><span class="en">Still a single question.</span></h3>
+    <blockquote>
+      <p class="zh" lang="zh-CN">黑格尔说“凡是合乎理性的东西都是现实的”，为什么总被误读？请从《法哲学原理》序言讲到第 257、258 节的国家观，再看施密特《政治的概念》：他从黑格尔那里取用了什么，又在哪里分道？列出当代研究的主要分歧，画一张概念关系图。</p>
+      <p class="en" lang="en">“What is rational is actual,” Hegel wrote. Why is the line so often misread? Go from the preface of the Philosophy of Right to the state in §§ 257 and 258, then to Schmitt’s Concept of the Political: what did he take from Hegel, and where do they part? Set out the main disagreements in current research, and draw a map of the concepts.</p>
+    </blockquote>
+  </section>
+  <section class="pin shown" data-on="light" data-pin="shown" style="--long: 2.4"><div class="stage"><figure data-shot="hegel-text hegel-map" data-as="turning"></figure></div></section>
+
+  <!-- The interface: one large window, and what can be done in it -->
+  <section class="part tour" data-on="light">
+    <div class="lead"><h2><span class="zh">一个窗口，<br><em>容得下整段思考。</em></span><span class="en">One window<br><em>for the whole train of thought.</em></span></h2>
+      <p><span class="zh">对话在中间，代码在旁边，另一个 agent 在侧栏。要用时展开，用完就收起，画面始终清爽。</span><span class="en">The conversation in the middle, code beside it, another agent in the side panel. Each opens when you need it and folds away when you are done.</span></p></div>
+    <figure class="tilt" data-shot="model-menu aside changes search" data-as="deck"></figure>
+    <div class="tabs" role="group">
+      <button type="button"><b><span class="zh">换一个 agent</span><span class="en">Change agents</span></b><span class="zh">同一段对话里随时换，前面的内容自动交接。</span><span class="en">At any point in a conversation. What came before is handed over.</span></button>
+      <button type="button"><b><span class="zh">请另一个来核对</span><span class="en">Have it reviewed</span></b><span class="zh">在侧栏里问，不打断主对话，默认只读。</span><span class="en">Ask in the side panel. It interrupts nothing and is read-only by default.</span></button>
+      <button type="button"><b><span class="zh">看改动，能撤回</span><span class="en">See it, undo it</span></b><span class="zh">每一轮改了哪些文件，逐行看得清楚。</span><span class="en">Every file a turn has changed, line by line.</span></button>
+      <button type="button"><b><span class="zh">找回说过的话</span><span class="en">Find it again</span></b><span class="zh">全部对话都能搜，公式也能搜。</span><span class="en">Search every conversation, formulas included.</span></button>
+    </div>
+  </section>
+
+  <!-- Close-ups: a part of the window each, melting into its card -->
+  <section class="part close" data-on="light">
+    <article class="wide"><figure data-shot="delegate" data-crop="78% 22% 1.7"><figcaption></figcaption></figure>
+      <p><b><span class="zh">分头去做。</span><span class="en">Side by side.</span></b> <span class="zh">几件互不相干的事，交给几个 agent 同时进行，各自的进度和结果都看得到。</span><span class="en">Give several agents a task each. You see how every one is getting on, and what it brings back.</span></p></article>
+    <article><figure data-shot="permission" data-crop="42% 78% 2.1"><figcaption></figcaption></figure>
+      <p><b><span class="zh">决定在你。</span><span class="en">Yours to decide.</span></b> <span class="zh">有风险的操作先问你。允许过什么，随时可以收回。</span><span class="en">Anything risky is put to you first. What you have allowed, you can take back.</span></p></article>
+    <article><figure data-shot="appearance" data-crop="50% 40% 1.8"><figcaption></figcaption></figure>
+      <p><b><span class="zh">按你的眼睛来。</span><span class="en">Easy on your eyes.</span></b> <span class="zh">字体、字号、疏密、深浅，调到读着舒服为止。</span><span class="en">Typeface, size, spacing, light or dark: set them until reading is a pleasure.</span></p></article>
+    <article class="wide plain"><p><b><span class="zh">记录在本机。</span><span class="en">Kept on your Mac.</span></b> <span class="zh">对话、设置和收藏存在这台 Mac 上。你发出的内容，会交给你选的模型服务商处理。</span><span class="en">Conversations, settings and your collection are stored on this Mac. What you send goes to the model provider you choose.</span></p></article>
+  </section>
+
+  <!-- Two languages -->
+  <section class="part tongues" data-on="light">
+    <p class="greeting" aria-hidden="true"></p>
+    <h2><span class="zh">说中文，也说 English。</span><span class="en">It speaks English, and 中文.</span></h2>
+    <p class="under"><span class="zh">整个界面随时可换，手上的事不受影响。</span><span class="en">Change the whole interface at any time; your work stays as it is.</span></p>
+    <figure data-shot="home-light home-english" data-as="fade"></figure>
+  </section>
+
+  <!-- The keyboard -->
+  <section class="part keyboard" data-on="light">
+    <h2><span class="zh">手不必离开键盘。</span><span class="en">Your hands stay on the keyboard.</span></h2>
+    <p class="does" aria-live="off"></p>
+    <div class="desk" aria-hidden="true"><div class="board"></div></div>
+    <div class="chords" role="group"></div>
+  </section>
+
+  <!-- How to use it -->
+  <section class="part use" id="use" data-on="light">
+    <div class="aside"><h2><span class="zh">五步，<br>就能用起来。</span><span class="en">Five steps<br>to begin.</span></h2>
+      <p class="under"><a href="guide.html"><span class="zh">完整的使用指导</span><span class="en">The full guide</span></a></p></div>
+    <ol>
+      <li><h3><span class="zh">装好一个 agent</span><span class="en">Install an agent</span></h3><p><span class="zh">Codex、Claude Code 或 Antigravity，有一个就能开始。第一次打开，设置里会写明要运行的命令。</span><span class="en">Codex, Claude Code or Antigravity: one is enough. The first time you open Rymoux, Settings shows the commands to run.</span></p></li>
+      <li><h3><span class="zh">选一个文件夹</span><span class="en">Choose a folder</span></h3><p><span class="zh"><kbd>⌘</kbd><kbd>N</kbd> 开一个新会话，选好工作目录。agent 在里面读写，产生的文件也归在那里。</span><span class="en"><kbd>⌘</kbd><kbd>N</kbd> begins a conversation; then choose its working folder. The agent reads and writes there, and what it makes stays there.</span></p></li>
+      <li><h3><span class="zh">一次问到底</span><span class="en">Ask all the way down</span></h3><p><span class="zh">从熟悉的地方问起，问到真正想知道的细节，最后说清要什么：一张图，一组测试，一篇长文。</span><span class="en">Begin with what you know, go on to the detail you are after, and end with what you want: a figure, a set of tests, an essay.</span></p></li>
+      <li><h3><span class="zh">换一个 agent 接着做</span><span class="en">Go on with another agent</span></h3><p><span class="zh"><kbd>⌘</kbd><kbd>⇧</kbd><kbd>I</kbd> 随时换。前面的内容会自动交接，不用重讲。</span><span class="en"><kbd>⌘</kbd><kbd>⇧</kbd><kbd>I</kbd> changes it at any time. What came before is handed over, with nothing to explain again.</span></p></li>
+      <li><h3><span class="zh">看改动，不合意就撤回</span><span class="en">See the changes, or undo them</span></h3><p><span class="zh"><kbd>⌘</kbd><kbd>⇧</kbd><kbd>D</kbd> 逐个文件看。每一轮都能单独撤回，撤回之后还能放回来。</span><span class="en"><kbd>⌘</kbd><kbd>⇧</kbd><kbd>D</kbd> shows them file by file. Each turn can be undone on its own, and brought back afterwards.</span></p></li>
+    </ol>
+  </section>
+
+  <!-- Only the nebula, then the rose of the beginning. -->
+  <section class="pin closing" data-on="light" data-pin="closing" style="--long: 3">
+    <div class="stage">
+      <p class="alone"><kbd>⌘</kbd><kbd>⇧</kbd><kbd>B</kbd><span class="zh">只看星云</span><span class="en">Only the nebula</span></p>
+      <div class="rose"><img src="assets/mark.svg" alt=""><h2><span class="zh">从容，抵达深处。</span><span class="en">At ease in the depths.</span></h2></div>
+    </div>
+  </section>
+  <footer data-on="rose">
+    <p><span class="zh">星云：南环星云 NGC 3132 · NASA, ESA, CSA, STScI, and the Webb ERO Production Team · <a href="https://esawebb.org/images/weic2207b/">CC BY 4.0</a> · 由 Rymoux 做粒子化处理</span><span class="en">Nebula: Southern Ring Nebula, NGC 3132 · NASA, ESA, CSA, STScI, and the Webb ERO Production Team · <a href="https://esawebb.org/images/weic2207b/">CC BY 4.0</a> · rendered as particles by Rymoux</span></p>
+    <p><span class="zh">公式适用于孤立平带、均匀配对、零温的情形。Gemini 在 Rymoux 里由 Antigravity 提供。</span><span class="en">The formula holds for an isolated flat band with uniform pairing at zero temperature. Gemini comes to Rymoux through Antigravity.</span></p>
+    <p><span class="zh">Rymoux 是独立作品，与 OpenAI、Anthropic、Google 没有隶属关系。Codex、Claude Code、Antigravity 和 Gemini 需要另外安装和登录，名称归各自公司所有。</span><span class="en">Rymoux is an independent work, not affiliated with OpenAI, Anthropic or Google. Codex, Claude Code, Antigravity and Gemini are installed and signed in to separately; their names belong to their companies.</span></p>
+  </footer>
+</main>
+<script src="assets/katex/katex.min.js"></script>
+<script src="assets/nebula.js"></script>
+<script src="assets/grains.js"></script>
+<script src="assets/shots.js"></script>
+<script src="assets/page.js"></script>
+<script src="assets/home.js"></script>
+</body>
+</html>

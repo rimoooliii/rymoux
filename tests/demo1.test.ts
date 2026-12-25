@@ -34,7 +34,7 @@ test("work for a tier whose runtime is not installed is refused at once and noth
   await expect(delegations.delegate(main.id, { tasks: [{ goal: "读一遍", tier: "主力" }] })).rejects.toThrow("「主力」档的运行时 Claude Code 未安装");
   expect((await delegations.list({ parent: main.id })).groups).toEqual([]);
   const status = await (await get("/api/status")).json() as { runtimes: { id: string; installed: boolean }[] };
-  expect(status.runtimes.map(({ id, installed }) => [id, installed])).toEqual([["claude", false], ["codex", false], ["google", false], ["dsh", false], ["deepseek", true]]);
+  expect(status.runtimes.map(({ id, installed }) => [id, installed])).toEqual([["claude", false], ["codex", false], ["google", false], ["dsh", false]]);
 });
 
 test("a new data folder opens the runtime check once, with install and sign-in commands", async () => {

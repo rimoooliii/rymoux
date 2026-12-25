@@ -101,6 +101,10 @@ try {
   await page.waitForFunction((text) => document.querySelector<HTMLTextAreaElement>(".pane-slot:not([hidden]) textarea")?.value === text, long);
   assert.match(await main().locator(".attachments").innerText(), /notes\.txt/);
   assert.equal(await main().locator(".draft-quote").count(), 1);
+  // Written on, and saved again: the file that came back is still there to be sent.
+  await main().locator("textarea").press("Meta+ArrowDown");
+  await main().locator("textarea").pressSequentially("再加一句。");
+  await page.waitForTimeout(700);
   // Sending clears it, also for the next start.
   page.on("requestfailed", (request) => console.log("request failed:", request.method(), request.url().replace(/^.*\/api/, "/api"), request.failure()?.errorText));
   await main().locator("button.send:not([disabled])").click();
@@ -109,7 +113,7 @@ try {
     .catch(async (error) => { console.log("notice:", await page.locator("[role=alert], .notice, .error").allInnerTexts()); throw error; });
   const sent = (await running.store.messages(ids[0])).at(-2)!;
   assert.match(sent.content, /^> .*可以引用的文字/);
-  assert.ok(sent.content.endsWith(long));
+  assert.ok(sent.content.endsWith(long + "再加一句。"));
   assert.equal(sent.attachments?.[0]?.name, "notes.txt");
   assert.equal(await main().locator("textarea").inputValue(), "");
   await page.waitForTimeout(600);

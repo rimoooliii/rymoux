@@ -8,7 +8,6 @@ enum Variant {
     static let port = value("RymouxPort") ?? "4317"
     /// The data folder's name in the home folder.
     static let dataFolder = value("RymouxDataFolder") ?? ".local-ai-client"
-    static let keychainService = value("RymouxKeychainService") ?? "local.rymoux.desktop.deepseek"
     /// The tag and commit the build was made from; shown only in the exported diagnostics.
     static let base = value("RymouxBase") ?? ""
     static let readsLoginPath = value("RymouxLoginPath") == "true"

@@ -155,7 +155,7 @@ test("shortcuts: the Claude app's keys, and the sessions in the sidebar's order"
   const press = (key: string, held = "", code = "") => shortcutFor({ key, code, metaKey: held.includes("⌘"), ctrlKey: held.includes("⌃"), shiftKey: held.includes("⇧"), altKey: held.includes("⌥") });
   expect([press("b", "⌘"), press(".", "⌘"), press("A", "⌘⇧"), press("k", "⌘"), press(";", "⌘"), press("D", "⌘⇧")]).toEqual(["sidebar", "side", "side", "search", "sideChat", "changes"]);
   expect([press("}", "⌘⇧", "BracketRight"), press("{", "⌘⇧", "BracketLeft"), press("Tab", "⌃"), press("Tab", "⌃⇧")]).toEqual(["next", "previous", "next", "previous"]);
-  expect([press("b"), press("."), press("b", "⌃"), press("b", "⌘⌥"), press("b", "⌘⇧"), press("m", "⌘⇧")]).toEqual(Array(6).fill(undefined));
+  expect([press("b"), press("."), press("b", "⌃"), press("b", "⌘⌥"), press("b", "⌘⇧⌥"), press("m", "⌘⇧")]).toEqual(Array(6).fill(undefined));
   expect([press("j", "⌘"), press("J", "⌘⇧"), press("`", "⌃", "Backquote"), press("`", "⌘", "Backquote")]).toEqual(["code", "main", "terminal", undefined]);
   const session = (id: string, extra: Partial<SessionSummary> = {}) => ({ id, empty: false, ...extra }) as SessionSummary;
   const sessions = [session("loose"), session("book", { projectPath: "/book" }), session("new", { empty: true }), session("pin", { pinned: true })];

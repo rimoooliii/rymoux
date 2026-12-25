@@ -10,7 +10,8 @@ import { join, resolve, sep } from "node:path";
 import { report as compressReport, summarize } from "./compress.js";
 import { workerContinue, workerFollowUp, workerPreamble, delegateGuidance } from "./delegateText.js";
 import { Locks } from "./locks.js";
-import { dshMode, effectiveMode, modeChoices, modeOption, writesFiles } from "./modes.js";
+import { effectiveMode, modeChoices, modeOption, writesFiles } from "./modes.js";
+import { agents } from "./agents/index.js";
 import { pageText } from "./references.js";
 import { errorMessage, type Runner, type TurnHooks, type WorkerPolicy } from "./runner.js";
 import { titleFrom } from "./title.js";
@@ -152,7 +153,8 @@ function workerChoices(config: RuntimeConfig, options: ConfigOption[] | undefine
 /** A worker asks before edits and commands, and Rymoux answers by its rules: so its edits are checked by path and its
  * commands by what they do. A worker that may not write gets the runtime's read-only mode. */
 function workerMode(config: RuntimeConfig, options: ConfigOption[] | undefined, writes: boolean): Record<string, string> {
-  if (config.id === "dsh") return { [dshMode.id]: writes ? "ask" : "read-only" };
+  const own = agents[config.id]?.modes;
+  if (own) return { [own.option.id]: writes ? "ask" : "read-only" };
   const mode = modeOption(options);
   const values = modeChoices(mode);
   const chosen = writes ? values.find(({ level }) => level === 1)?.value
@@ -254,8 +256,8 @@ export class Delegations implements TurnHooks {
   private async parentWrites(parent: SessionMeta | undefined) {
     if (!parent) return false;
     const config = (await this.store.settings()).runtimes.find(({ id }) => id === parent.runtimeId);
-    if (!config || config.kind === "openai-chat") return false;
-    const options = config.id === "dsh" ? [dshMode] : this.o.options(config.id);
+    if (!config) return false;
+    const own = agents[config.id]?.modes, options = own ? [own.option] : this.o.options(config.id);
     const mode = effectiveMode(options, parent.configChoices[config.id], "main", config.readOnlyMode);
     return writesFiles(mode, Boolean(modeOption(options)));
   }
@@ -560,7 +562,7 @@ export class Delegations implements TurnHooks {
     const tier = this.tierOf(settings, item);
     const config = store.runtimes.find(({ id }) => id === tier.runtimeId);
     const parent = await this.store.get(item.parent);
-    if (!config || config.kind === "openai-chat" || !parent?.cwd) {
+    if (!config || !parent?.cwd) {
       this.runs.delete(itemKey(item));
       return !parent?.cwd ? this.finish(item, "failed", { failure: "crash", reason: "主会话已没有工作目录" })
         : this.finish(item, "failed", { failure: "rejected", reason: `「${tier.name}」档的运行时不能执行任务` });
@@ -767,8 +769,7 @@ export class Delegations implements TurnHooks {
     }
     const stale: string[] = [];
     for (const [path, hash] of Object.entries(item.reads)) {
-      // Rymoux's own files (conversation transcripts) change as the main session goes on; they are not material.
-      if (hash === null || changedFiles.includes(path) || path.startsWith(".rymoux/")) continue;
+      if (hash === null || changedFiles.includes(path)) continue;
       if (staleBefore[path] !== hash) stale.push(path);
     }
     const parsed = info.reply ? parseReport(info.reply.content) : undefined;
@@ -925,18 +926,6 @@ export class Delegations implements TurnHooks {
         this.changed(item);
       }
     }
-  }
-  remembered(folder: string, runtimeId: string, mcp: { server: string; tool: string }) {
-    return this.approvals.some((entry) => entry.project === folder && entry.runtimeId === runtimeId && entry.server === mcp.server && entry.tool === mcp.tool);
-  }
-  private approvals: { project: string; runtimeId: string; server: string; tool: string }[] = [];
-  async loadApprovals() { this.approvals = (await this.store.settings()).mcpApprovals ?? []; }
-  async remember(folder: string, runtimeId: string, mcp: { server: string; tool: string }) {
-    const entry = { project: folder, runtimeId, ...mcp, at: new Date().toISOString() };
-    const same = (item: typeof entry) => item.project === folder && item.runtimeId === runtimeId && item.server === mcp.server && item.tool === mcp.tool;
-    this.approvals = [...this.approvals.filter((item) => !same(item as typeof entry)), entry];
-    const settings = await this.store.settings();
-    await this.store.saveSettings({ ...settings, mcpApprovals: [...(settings.mcpApprovals ?? []).filter((item) => !same(item)), entry] });
   }
   async guide(meta: SessionMeta) {
     // Fixed on a session's first use: changing tiers later reaches only new sessions.

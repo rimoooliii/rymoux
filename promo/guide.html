@@ -1,0 +1,184 @@
+<!doctype html>
+<html lang="zh-CN" data-ground="light" data-title-zh="Rymoux · 使用指导" data-title-en="Rymoux · Guide">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Rymoux · 使用指导</title>
+<link rel="icon" href="assets/mark.svg">
+<link rel="stylesheet" href="assets/style.css">
+<style>
+  main { max-width: 1080px; margin: auto; padding: 150px clamp(20px, 5vw, 48px) 120px; }
+  h1 { font-size: clamp(38px, 5.4vw, 68px); }
+  .lead { margin-top: 20px; max-width: 38em; color: var(--muted); }
+  .contents { list-style: none; margin: 56px 0 0; padding: 22px 0 0; border-top: 1px solid var(--line); columns: 3 240px; column-gap: 48px; }
+  .contents li { break-inside: avoid; padding: 5px 0; }
+  .contents a { text-decoration: none; }
+  .contents a:hover { text-decoration: underline; text-decoration-color: var(--line); }
+  section { padding-top: 120px; }
+  h2 { font-size: clamp(27px, 3.2vw, 40px); }
+  section > p, section > ul { max-width: 40em; margin-top: 20px; }
+  section > ul { padding-left: 1.2em; }
+  li + li { margin-top: 8px; }
+  li::marker { color: var(--muted); }
+  section > figure { margin-top: 44px; }
+  .quiet { color: var(--muted); font-size: 15px; }
+  code { font: 0.9em var(--mono); }
+  p kbd, li kbd { font-size: 0.8em; vertical-align: 0.1em; }
+  .table { display: grid; grid-template-columns: repeat(auto-fit, minmax(400px, 1fr)); gap: 48px 64px; margin-top: 44px; }
+  .table h3 { font: 600 15px/1.5 var(--sans); margin-bottom: 8px; }
+  .table div > div { display: flex; justify-content: space-between; align-items: center; gap: 16px; padding: 9px 0; border-bottom: 1px solid var(--line); font-size: 15px; }
+  .chord { white-space: nowrap; }
+  .chord + .chord { margin-left: 12px; }
+  @media (max-width: 480px) { .table { grid-template-columns: 1fr; } }
+  @media print { .top { display: none; } main { padding-top: 0; } section { padding-top: 48px; } figure, .table > div { break-inside: avoid; } .frame { box-shadow: 0 0 0 1px var(--line); } }
+</style>
+</head>
+<body>
+<header class="top">
+  <a href="index.html">Rymoux</a>
+  <nav><button type="button" data-turn><span class="zh" lang="en">English</span><span class="en" lang="zh-CN">中文</span></button></nav>
+</header>
+<main>
+  <h1><span class="zh">使用指导</span><span class="en">Guide</span></h1>
+  <p class="lead"><span class="zh">按要做的事排，不必从头读完。只记一个键也够用：<kbd>⌘</kbd><kbd>/</kbd> 打开操作面板，全部操作都在里面。</span><span class="en">Arranged by what you want to do; there is no need to read it through. One shortcut is enough to begin with: <kbd>⌘</kbd><kbd>/</kbd> opens a panel with every command.</span></p>
+  <ul class="contents"></ul>
+
+  <section id="begin">
+    <h2><span class="zh">第一次打开</span><span class="en">Opening it for the first time</span></h2>
+    <p><span class="zh">Rymoux 自己不带模型，用的是你电脑上装好的 agent：Codex、Claude Code、Antigravity 或 DeepSeek Harness。装一个就能开始。账号在各家自己的程序里登录，Rymoux 不经手。</span><span class="en">Rymoux brings no models of its own. It works with the agents installed on your Mac: Codex, Claude Code, Antigravity or DeepSeek Harness. One is enough to begin. You sign in within each agent’s own program; Rymoux does not handle your accounts.</span></p>
+    <p><span class="zh">第一次启动会停在“设置 → 运行时”，写着每个 agent 是已连接、未安装还是未登录。照列出的命令在终端里运行，再点“重新检测”。</span><span class="en">The first launch opens Settings → Runtimes, which tells you whether each agent is connected, not installed or signed out. Run the commands it lists in Terminal, then choose “Check again”.</span></p>
+    <figure data-shot="runtimes"></figure>
+  </section>
+
+  <section id="ask">
+    <h2><span class="zh">问第一个问题</span><span class="en">Asking your first question</span></h2>
+    <ul>
+      <li><span class="zh"><kbd>⌘</kbd><kbd>N</kbd> 开一个新会话。在输入框下面选好工作目录，agent 就能读写里面的文件；只想聊聊，不选也可以。</span><span class="en"><kbd>⌘</kbd><kbd>N</kbd> begins a new conversation. Choose a working folder below the composer and the agent can read and write the files in it. To just talk, leave it unset.</span></li>
+      <li><span class="zh"><kbd>↩</kbd> 发送，<kbd>⇧</kbd><kbd>↩</kbd> 换行，<kbd>Esc</kbd> 停止回复。</span><span class="en"><kbd>↩</kbd> sends, <kbd>⇧</kbd><kbd>↩</kbd> starts a new line, <kbd>Esc</kbd> stops the reply.</span></li>
+      <li><span class="zh"><kbd>⌘</kbd><kbd>U</kbd> 添加附件，也可以把文件直接拖进窗口。</span><span class="en"><kbd>⌘</kbd><kbd>U</kbd> attaches a file. You can also drop files into the window.</span></li>
+    </ul>
+    <p><span class="zh">问题可以在一次输入里由浅入深：从你熟悉的地方说起，一直问到真正想知道的细节，最后说清要什么，比如一张图、一组测试、一张关系图。</span><span class="en">One question can go from the familiar to the deep. Begin where you are at home, go on to the detail you really want to know, and end with what you would like to receive: a figure, a set of tests, a map of the concepts.</span></p>
+    <figure data-shot="folder"></figure>
+  </section>
+
+  <section id="change">
+    <h2><span class="zh">换一个 agent 接着做</span><span class="en">Going on with another agent</span></h2>
+    <p><span class="zh"><kbd>⌘</kbd><kbd>⇧</kbd><kbd>I</kbd> 打开菜单，换 agent、模型或推理强度。同一段对话里随时可以换，前面的内容会自动交接，不用重讲。换回来时，它接着上次的地方继续。</span><span class="en"><kbd>⌘</kbd><kbd>⇧</kbd><kbd>I</kbd> opens the menu for the agent, the model and the reasoning effort. You can change at any point in a conversation. What came before is handed over, so there is nothing to explain again. Change back, and the first agent goes on from where it was.</span></p>
+    <p><span class="zh">有几句话一定要带上，就在那条消息下面点“固定”。</span><span class="en">If something must always be carried along, choose “Pin” below that message.</span></p>
+    <figure data-shot="model-menu"></figure>
+  </section>
+
+  <section id="allow">
+    <h2><span class="zh">决定它能做什么</span><span class="en">Deciding what it may do</span></h2>
+    <p><span class="zh">有风险的操作会先停下来，显示一张卡片，等你决定。<kbd>⌘</kbd><kbd>L</kbd> 把焦点移到卡片上，再按 <kbd>↩</kbd> 才算允许。</span><span class="en">Anything risky stops first and shows you a card. <kbd>⌘</kbd><kbd>L</kbd> moves to the card; only <kbd>↩</kbd> after that allows it.</span></p>
+    <ul>
+      <li><span class="zh">只是查看项目文件：不问。</span><span class="en">Looking at the project’s files: not asked.</span></li>
+      <li><span class="zh">项目自己的测试、构建和脚本：可以选“总是允许”。</span><span class="en">The project’s own tests, builds and scripts: you can choose “Always allow”.</span></li>
+      <li><span class="zh">其他认得出来的命令：可以选“允许 24 小时”。</span><span class="en">Other commands it recognises: you can choose “Allow for 24 hours”.</span></li>
+      <li><span class="zh">删除、安装、下载、推送，以及项目以外的操作：每次都问。</span><span class="en">Deleting, installing, downloading, pushing, and anything outside the project: asked every time.</span></li>
+    </ul>
+    <p class="quiet"><span class="zh">允许过的都列在“设置 → 回复”里，随时可以撤销。有的 agent 在自动模式下会自己判断一部分操作，想逐次确认，就在输入框旁把权限模式换掉。</span><span class="en">What you have allowed is listed in Settings → Replies, where you can take it back. In automatic mode some agents judge part of this themselves; to confirm each step, change the permission mode beside the composer.</span></p>
+    <figure data-shot="permission"></figure>
+  </section>
+
+  <section id="aside">
+    <h2><span class="zh">请另一个 agent 看一眼</span><span class="en">Asking another agent to take a look</span></h2>
+    <p><span class="zh">在一条回复下面点“问侧栏”，那段内容就带到右边的侧栏里，可以换一个 agent 来问。侧栏默认只读，不会动你的文件，也不打断左边的对话。</span><span class="en">Choose “Ask aside” below a reply and the passage goes to the side panel, where you can put it to another agent. An aside is read-only by default: it leaves your files alone and does not interrupt the conversation on the left.</span></p>
+    <ul>
+      <li><span class="zh">想要不受影响的意见，去掉输入框上方的“共享”标签，它就看不到主对话，只看你引用的内容。</span><span class="en">For an unbiased opinion, remove the “Shared” tag above the composer. The aside then sees only what you quote, not the main conversation.</span></li>
+      <li><span class="zh">只对某一步推导不放心，就点那个公式，选“核对”。</span><span class="en">If a single step of a derivation troubles you, click the formula and choose “Review”.</span></li>
+      <li><span class="zh"><kbd>⌘</kbd><kbd>.</kbd> 开合侧栏，<kbd>⌘</kbd><kbd>;</kbd> 新开一个，<kbd>⌘</kbd><kbd>Y</kbd> 看这个会话以前的侧栏。</span><span class="en"><kbd>⌘</kbd><kbd>.</kbd> shows or hides the side panel, <kbd>⌘</kbd><kbd>;</kbd> begins a new aside, <kbd>⌘</kbd><kbd>Y</kbd> lists this conversation’s earlier ones.</span></li>
+    </ul>
+    <figure data-shot="aside"></figure>
+  </section>
+
+  <section id="code">
+    <h2><span class="zh">在旁边看代码、跑代码</span><span class="en">Code beside the conversation</span></h2>
+    <p><span class="zh"><kbd>⌘</kbd><kbd>J</kbd> 打开代码栏。回复里提到的文件点一下就在这里打开；代码、图片、表格、PDF 和网页都能看。</span><span class="en"><kbd>⌘</kbd><kbd>J</kbd> opens the code column. Click a file mentioned in a reply and it opens there: code, images, tables, PDFs and web pages.</span></p>
+    <ul>
+      <li><span class="zh"><kbd>⌘</kbd><kbd>O</kbd> 展开文件列表。改了文件，停手片刻就自动保存。</span><span class="en"><kbd>⌘</kbd><kbd>O</kbd> shows the file list. Your edits are saved a moment after you stop typing.</span></li>
+      <li><span class="zh"><kbd>⌘</kbd><kbd>R</kbd> 运行当前文件。第一次会让你确认命令；失败了，可以一键交给 agent。</span><span class="en"><kbd>⌘</kbd><kbd>R</kbd> runs the current file. The first time, you confirm the command; if it fails, one click hands it to the agent.</span></li>
+      <li><span class="zh"><kbd>⌘</kbd><kbd>⇧</kbd><kbd>V</kbd> 在渲染后和源文件之间切换，<kbd>⌃</kbd><kbd>`</kbd> 打开终端。</span><span class="en"><kbd>⌘</kbd><kbd>⇧</kbd><kbd>V</kbd> switches between rendered and source, <kbd>⌃</kbd><kbd>`</kbd> opens the terminal.</span></li>
+    </ul>
+    <figure data-shot="solar-code"></figure>
+  </section>
+
+  <section id="undo">
+    <h2><span class="zh">看改了什么，不合意就撤回</span><span class="en">Seeing what changed, and undoing it</span></h2>
+    <p><span class="zh"><kbd>⌘</kbd><kbd>⇧</kbd><kbd>D</kbd> 逐个文件看改动。要退回某一轮，在那条回复下面点“撤回”：先列出会动的文件，你确认了才动；撤回之后还能放回来。</span><span class="en"><kbd>⌘</kbd><kbd>⇧</kbd><kbd>D</kbd> shows the changes file by file. To take a turn back, choose “Undo turn” below its reply. You see which files are affected before anything happens, and you can bring the changes back afterwards.</span></p>
+    <p class="quiet"><span class="zh">保留最近 20 轮。那之后你又改过的文件，默认不动。仓库忽略的文件，以及普通文件夹里超过 8 MB 的文件，不在撤回的范围内。</span><span class="en">The last 20 turns are kept. Files you have edited since are left alone unless you say otherwise. Files your repository ignores, and files over 8 MB in an ordinary folder, cannot be undone.</span></p>
+    <figure data-shot="changes"></figure>
+  </section>
+
+  <section id="delegate">
+    <h2><span class="zh">把活分出去</span><span class="en">Sharing out the work</span></h2>
+    <p><span class="zh">几件互不相干的事，可以直接说“把这几件分出去同时做”。主 agent 会交给别的 agent，各做各的，做完把结果带回来。在右上角的“工作空间”里看进度，也可以给某一项补充说明，或让它停下。</span><span class="en">For several things that do not depend on each other, just say “delegate these and do them side by side”. The main agent gives them to others and brings the results back. Follow them in the workspace panel at the top right, where you can also add a note to a task or stop it.</span></p>
+    <p class="quiet"><span class="zh">分给谁、能不能联网和改文件，在“设置 → 下派”里定。</span><span class="en">Who takes the work, and whether they may go online or change files, is set in Settings → Delegate.</span></p>
+    <figure data-shot="delegate"></figure>
+  </section>
+
+  <section id="keep">
+    <h2><span class="zh">找得到，留得住</span><span class="en">Finding and keeping</span></h2>
+    <ul>
+      <li><span class="zh"><b>搜索</b>　<kbd>⌘</kbd><kbd>K</kbd> 搜全部对话，<kbd>⌘</kbd><kbd>F</kbd> 只在当前对话里找。公式按 TeX 源码搜。</span><span class="en"><b>Search.</b> <kbd>⌘</kbd><kbd>K</kbd> searches every conversation, <kbd>⌘</kbd><kbd>F</kbd> only this one. Formulas are found by their TeX.</span></li>
+      <li><span class="zh"><b>收藏</b>　选中一段文字、点一个公式，或右键一张图，选“收藏”。卡片会记住出处。</span><span class="en"><b>Collection.</b> Select a passage, click a formula or right-click an image, and choose “Add to collection”. The card remembers where it came from.</span></li>
+      <li><span class="zh"><b>规范</b>　反复用到的要求存成规范，在输入框旁选用，管一条消息、一个会话或整个项目。</span><span class="en"><b>Guidelines.</b> Save what you ask for again and again as a guideline, and choose beside the composer whether it applies to a message, a conversation or the whole project.</span></li>
+      <li><span class="zh"><b>导出</b>　点对话的标题，可以导出 Markdown、HTML、PDF、LaTeX 或 JSONL。HTML、PDF 和 LaTeX 需要先装 Pandoc 或 Quarto。</span><span class="en"><b>Export.</b> Click the conversation’s title to export it as Markdown, HTML, PDF, LaTeX or JSONL. HTML, PDF and LaTeX need Pandoc or Quarto.</span></li>
+    </ul>
+    <figure data-shot="search"></figure>
+  </section>
+
+  <section id="look">
+    <h2><span class="zh">调成你看着舒服的样子</span><span class="en">Making it comfortable</span></h2>
+    <p><span class="zh"><kbd>⌘</kbd><kbd>,</kbd> 打开设置。“常规”里有语言、深色和浅色、正文字体、字号和疏密。<kbd>⌘</kbd><kbd>+</kbd> 和 <kbd>⌘</kbd><kbd>−</kbd> 放大、缩小整个界面。</span><span class="en"><kbd>⌘</kbd><kbd>,</kbd> opens Settings. Under General you will find the language, light and dark, the typeface, its size and the spacing. <kbd>⌘</kbd><kbd>+</kbd> and <kbd>⌘</kbd><kbd>−</kbd> make the whole interface larger or smaller.</span></p>
+    <figure data-shot="appearance"></figure>
+    <p><span class="zh">在新会话页按 <kbd>⌘</kbd><kbd>⇧</kbd><kbd>B</kbd>，界面退去，只看星云。这时按 <kbd>⌘</kbd><kbd>N</kbd> 换一片，按 <kbd>Esc</kbd> 回来。</span><span class="en">On a new conversation, press <kbd>⌘</kbd><kbd>⇧</kbd><kbd>B</kbd> and only the nebula remains. <kbd>⌘</kbd><kbd>N</kbd> brings another, <kbd>Esc</kbd> brings you back.</span></p>
+    <figure data-shot="nebula-light"></figure>
+  </section>
+
+  <section id="keys">
+    <h2><span class="zh">全部按键</span><span class="en">Every shortcut</span></h2>
+    <p><span class="zh">不用背。<kbd>⌘</kbd><kbd>/</kbd> 打开操作面板，输入几个字，<kbd>↩</kbd> 就执行，中文英文都能搜。</span><span class="en">No need to learn them. <kbd>⌘</kbd><kbd>/</kbd> opens the command panel; type a few letters and press <kbd>↩</kbd>.</span></p>
+    <figure data-shot="commands"></figure>
+    <div class="table"></div>
+  </section>
+
+  <section id="data">
+    <h2><span class="zh">你的数据在哪里</span><span class="en">Where your data is</span></h2>
+    <p><span class="zh">对话、设置和收藏存在这台 Mac 的 <code>~/.local-ai-client</code>。会话产生的文件在工作目录的 <code>rymoux-files</code> 里，每个会话一个文件夹。</span><span class="en">Conversations, settings and your collection are kept on this Mac in <code>~/.local-ai-client</code>. Files a conversation produces are in the working folder, under <code>rymoux-files</code>, one folder to a conversation.</span></p>
+    <p><span class="zh">你发出的内容，以及 agent 读到的文件，会交给你选的模型服务商，按它们的条款处理。各家 agent 也会按自己的方式另存一份会话记录。</span><span class="en">What you send, and the files an agent reads, go to the model provider you chose and are handled under its terms. Each agent also keeps a record of the session in its own way.</span></p>
+  </section>
+</main>
+<script src="assets/shots.js"></script>
+<script>
+// Every shortcut, as in the app's own panel (src/web/Commands.tsx); tests/promo1.test.ts keeps the two the same.
+const keyTable = [
+  [["去哪里", "Go to"], [["会话列表", "Conversations", "⌘1"], ["主会话的输入框", "Main conversation’s composer", "⌘2"], ["代码栏", "Code column", "⌘3"], ["协作侧栏", "Asides", "⌘4"], ["上一个会话", "Previous conversation", "⌥⌘↑"], ["下一个会话", "Next conversation", "⌥⌘↓"], ["搜索全部对话", "Search conversations", "⌘K"], ["设置", "Settings", "⌘,"]]],
+  [["会话", "Conversation"], [["新会话", "New conversation", "⌘N"], ["回到输入框；有权限请求时先到那里", "To the composer; first to a permission request, if there is one", "⌘L"], ["添加附件", "Attach", "⌘U"], ["模型与推理强度", "Model and reasoning effort", "⌘⇧I"], ["在对话中查找", "Find in conversation", "⌘F"], ["上一条消息", "Previous message", "⌘↑"], ["下一条消息", "Next message", "⌘↓"], ["只看星云", "Only the nebula", "⌘⇧B"]]],
+  [["收起和展开", "Hide and show"], [["会话列表", "Conversations", "⌘B"], ["代码栏", "Code column", "⌘J"], ["代码栏旁边的主会话", "Main conversation beside the code", "⌘⇧J"], ["协作侧栏", "Asides", "⌘."], ["新的侧栏对话", "New aside", "⌘;"], ["侧栏的历史会话", "Earlier asides", "⌘Y"], ["文件改动", "Changed files", "⌘⇧D"], ["终端", "Terminal", "⌃`"]]],
+  [["代码栏", "Code column"], [["展开或收起文件列表", "Show or hide the file list", "⌘O"], ["运行或停止", "Run or stop", "⌘R"], ["渲染后与源文件", "Rendered or source", "⌘⇧V"], ["上一个标签", "Previous tab", "⌥⌘←"], ["下一个标签", "Next tab", "⌥⌘→"], ["关闭当前标签（代码栏、侧栏）或面板", "Close the current tab (code, asides) or panel", "⌘W"]]],
+];
+</script>
+<script src="assets/page.js"></script>
+<script>
+const contents = document.querySelector(".contents"), table = document.querySelector(".table");
+for (const section of document.querySelectorAll("main > section")) {
+  const item = document.createElement("li"), link = document.createElement("a");
+  link.href = "#" + section.id;
+  link.append(...[...section.querySelector("h2").childNodes].map((node) => node.cloneNode(true)));
+  item.append(link); contents.append(item);
+}
+for (const [title, rows] of keyTable) {
+  const group = document.createElement("div"), head = document.createElement("h3");
+  head.append(...both(title)); group.append(head);
+  for (const [zh, en, chord] of rows) {
+    const row = document.createElement("div"), keys = document.createElement("span");
+    keys.className = "chord";
+    keys.append(...[...chord].map((key) => { const cap = document.createElement("kbd"); cap.textContent = key; return cap; }));
+    row.append(...both([zh, en]), keys); group.append(row);
+  }
+  table.append(group);
+}
+</script>
+</body>
+</html>

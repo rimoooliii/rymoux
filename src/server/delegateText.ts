@@ -131,7 +131,6 @@ export const specTools = [
 
 /** Fixed guidance on the original history and on conventions, for every session (MEM1). */
 export const historyGuidance = "会话历史：原文全部保留，不预先总结。用户提到以前讨论过的内容时，先用 search_history 查原文、再用 read_history 读命中位置前后的原文，然后回答，并注明出处（会话标题、日期、消息序号）；查不到就直说。用户让你看本会话、侧栏或本项目其他会话里的讨论时，直接用 list_sessions 和 read_history 读，不必再问。规范：用户保存的规范（写作规范等）用 list_specs、read_spec 查阅；附在指令里的规范要遵守；用户让你新建、保存或更新规范时，用 save_spec 直接存入规范库。约定：只有用户明确提出需要长期遵守的约定时，才在回复末尾单独一行写 :remember[约定内容]（一句话），由用户决定是否记下；不要自己判断添加，也不要直接改 AGENTS.md 来记约定。";
-export const plainHistoryGuidance = "约定：只有用户明确提出需要长期遵守的约定时，才在回复末尾单独一行写 :remember[约定内容]（一句话），由用户决定是否记下；不要自己判断添加。";
 
 /** Sent first in every worker's first turn. Nothing that varies (time, paths, ids) may appear in it. */
 export const workerPreamble = `<rymoux-worker>

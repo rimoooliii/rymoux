@@ -1,4 +1,3 @@
-attachments/
 _book/
 .quarto/
-figures/out/
+.DS_Store

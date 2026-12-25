@@ -1,10 +1,11 @@
 import { loadDraft, saveDraft } from "./drafts.js";
-import { useEffect, useMemo, useRef, useState, type DragEvent as ReactDragEvent, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, useState, useSyncExternalStore, type DragEvent as ReactDragEvent, type ReactNode } from "react";
 import katex from "katex";
 import type { Attachment, Role, SessionMeta, SessionSummary } from "../server/types.js";
 import { api, type Inflight, type RuntimeInfo, type SessionView, type Status } from "./api.js";
 import { useStable } from "./hooks.js";
 import { subscribe } from "./stream.js";
+import { isQueued, sendAfterTurn, unqueue, watchQueued } from "./queued.js";
 import { quotedText, splitQuoted, type Quoted } from "./quoted.js";
 import { Composer } from "./Composer.js";
 import { desktopHandlers } from "./desktop.js";
@@ -17,9 +18,11 @@ import { MessageList } from "./MessageList.js";
 import { FindBar } from "./FindBar.js";
 import { covered as overlaid } from "./shortcuts.js";
 import { ModelMenu, ModeMenu, RoleMenu, type ModelChoices } from "./ModelPicker.js";
-import { askConfirm, askText, Dropdown, MenuItem, MenuLabel, MenuSeparator } from "./ui.js";
+import { askConfirm, askText, ContextMenu, Dropdown, MenuItem, MenuLabel, MenuSeparator } from "./ui.js";
 import type { SidebarProject } from "./ProjectList.js";
 import { readPreference, writePreference } from "./preferences.js";
+import { agents } from "../server/agents/index.js";
+import { confirmMove } from "./moving.js";
 import { codeColumn, codeRefLabel, fileName, type CodeRef, type OpenFile } from "./codeLink.js";
 import { opaqueFile } from "../server/codeFiles.js";
 import { inLanguage, language, locale, say, titled } from "../i18n/index.js";
@@ -51,8 +54,19 @@ function QuoteBar({ quotes, drop }: { quotes: DraftQuote[]; drop: (items: DraftQ
 
 export interface Collaboration {
   parentId: string; parentTitle: string; parentRuntime?: string; history: SessionSummary[];
-  /** Open a side session (or a new draft when no id) in a tab. */
-  hide: () => void; open: (id?: string) => void; tabs: ReactNode;
+  /** Side conversations that belong to other conversations of the same project, or of none (`from`: that one's title). */
+  others: { aside: SessionSummary; from: string; open: () => void }[]; project: boolean;
+  /** `open`: a side session in a tab. */
+  hide: () => void; open: (id: string) => void; tabs: ReactNode;
+}
+
+/** Those of the project's other conversations: a single line that shows none of them until it is opened. */
+function OtherAsides({ others, project }: Pick<Collaboration, "others" | "project">) {
+  const [open, setOpen] = useState(false);
+  return <>
+    <MenuItem label={project ? say("同项目其他会话的侧栏") : say("其他未分组会话的侧栏")} expanded={open} keep trailing={<Icon name={open ? "chevron" : "chevronRight"} size={13} />} onSelect={() => setOpen(!open)} />
+    {open && others.map(({ aside, from, open }) => <MenuItem key={aside.id} label={titled(aside.title)} description={from} onSelect={open} />)}
+  </>;
 }
 
 function previousSelection() {
@@ -76,9 +90,11 @@ function greeting(hour = new Date().getHours()) {
 }
 
 export function SessionPane({ sessionId, status, roles, refreshStatus, refreshSessions, onSelect, onCreated = onSelect, onProjectRoles, leading, trailing, covered, initialDirectory, projects = [],
-  collaboration, quotes = [], dropQuotes, quoteHere, requote, deleted, transfer, newSide, showChanges, showWorkers, manageRoles, visible = true, draftKey, target, recent, openCode, codeShown }: {
+  collaboration, quotes = [], dropQuotes, quoteHere, requote, deleted, transfer, newSide, showChanges, showWorkers, manageRoles, visible = true, draftKey, target, recent, openCode, codeShown, away }: {
+  /** Out of sight while only the nebula is looked at. */
+  away?: boolean;
   target?: { messageId: string; query?: string };
-  sessionId?: string; status?: Status; roles: Role[]; refreshStatus: (probe?: "dsh") => Promise<void>; refreshSessions: () => Promise<void>;
+  sessionId?: string; status?: Status; roles: Role[]; refreshStatus: (probe?: string) => Promise<void>; refreshSessions: () => Promise<void>;
   /** onCreated: the first message was sent, and this is the conversation it began. */
   onSelect: (id?: string) => void; onCreated?: (id: string) => void; onProjectRoles?: (roles: Role[]) => void; leading?: ReactNode; trailing?: ReactNode; covered?: boolean;
   initialDirectory?: string; projects?: SidebarProject[];
@@ -111,8 +127,8 @@ export function SessionPane({ sessionId, status, roles, refreshStatus, refreshSe
   const dirty = useRef(false);
   const [previous] = useState(() => {
     const last = previousSelection();
-    // Never inherit a main chat's write permission in a new Harness side tab.
-    return collaboration && last?.runtimeId === "dsh" ? undefined : last;
+    // Rymoux's own modes: a side tab never inherits a main chat's right to write.
+    return collaboration && last && agents[last.runtimeId]?.modes ? undefined : last;
   });
   const [runtimeOverride, setRuntimeOverride] = useState<string>();
   const [draftChoices, setDraftChoices] = useState<Record<string, ModelChoices>>(() => previous ? { [previous.runtimeId]: previous.choices } : {});
@@ -132,6 +148,13 @@ export function SessionPane({ sessionId, status, roles, refreshStatus, refreshSe
   const [selecting, setSelecting] = useState(false);
   const [picked, setPicked] = useState<string[]>([]);
   const [showMemory, setShowMemory] = useState(false);
+  // An aside's own actions, from a right click on its tab.
+  const [tabMenu, setTabMenu] = useState<{ x: number; y: number }>();
+  useEffect(() => {
+    const show = (event: Event) => { const { id, x, y } = (event as CustomEvent<{ id: string; x: number; y: number }>).detail; if (id === sessionId) setTabMenu({ x, y }); };
+    window.addEventListener("rymoux:tab-menu", show);
+    return () => window.removeEventListener("rymoux:tab-menu", show);
+  }, [sessionId]);
   useEffect(() => { if (!visible) setShowMemory(false); }, [visible]);
   const [memoryRevision, setMemoryRevision] = useState(0);
   const [project, setProject] = useState<{ macros: Readonly<Record<string, string>>; roles: Role[]; specs?: string[] }>({ macros: emptyMacros, roles: emptyRoles });
@@ -162,6 +185,8 @@ export function SessionPane({ sessionId, status, roles, refreshStatus, refreshSe
       if (!live) return;
       if (saved) { setDraft((current) => current || saved.text); setFiles((current) => current.length ? current : saved.files); }
       restored.current = true;
+      // Back before it went out: this pane sends it now.
+      if (isQueued(sessionId)) queueUp();
     });
     const key = draftKey;
     return () => { live = false; if (restored.current) void saveDraft(key, latest.current); };
@@ -192,7 +217,7 @@ export function SessionPane({ sessionId, status, roles, refreshStatus, refreshSe
   const runtimes = useMemo(() => (status?.runtimes ?? emptyRuntimes)
     .map((runtime) => collaboration && runtime.sideOptions?.length ? { ...runtime, options: runtime.sideOptions } : runtime), [status?.runtimes, Boolean(collaboration)]);
   const sideDefault = runtimes.find(({ id, available }) => id !== collaboration?.parentRuntime && available) ?? runtimes[0];
-  const runtimeId = meta?.runtimeId ?? runtimeOverride ?? (collaboration ? sideDefault?.id : previous?.runtimeId ?? status?.runtime?.id) ?? "";
+  const runtimeId = meta?.runtimeId ?? runtimeOverride ?? (collaboration ? sideDefault?.id : (status?.runtimes.some(({ id }) => id === previous?.runtimeId) ? previous?.runtimeId : undefined) ?? status?.runtime?.id) ?? "";
   const runtime = runtimes.find(({ id }) => id === runtimeId);
   const choices = (meta?.configChoices ?? draftChoices)[runtimeId] ?? {};
   const messages = view?.messages ?? emptyMessages;
@@ -201,11 +226,10 @@ export function SessionPane({ sessionId, status, roles, refreshStatus, refreshSe
   const report = (reason: unknown) => setError(reason instanceof Error ? reason.message : String(reason));
   const sharing = sessionId ? meta?.parentSyncedSeq !== undefined : draftSharing;
 
-  const needsDshModels = visible && (!sessionId || !!meta) && runtime?.id === "dsh" && runtime.available &&
-    !runtime.options.some(option => option.category === "model");
+  const modelsUnknown = visible && (!sessionId || !!meta) && runtime?.available && agents[runtime.id]?.asksForModels && !runtime.options.some(option => option.category === "model") ? runtime.id : undefined;
   useEffect(() => {
-    if (needsDshModels) void refreshStatus("dsh").catch(report);
-  }, [needsDshModels]);
+    if (modelsUnknown) void refreshStatus(modelsUnknown).catch(report);
+  }, [modelsUnknown]);
 
   // ⌘F finds in whichever pane holds the focus (the main pane when nothing in the side panel is focused).
   useEffect(() => {
@@ -409,7 +433,7 @@ export function SessionPane({ sessionId, status, roles, refreshStatus, refreshSe
   async function saveDirectory(directory: string) {
     setEditCwd(undefined);
     if (directory === cwd) return;
-    if (sessionId) { await patch({ cwd: directory }); await refreshSessions(); }
+    if (sessionId) { if (!await confirmMove(sessionId, directory)) return; await patch({ cwd: directory }); await refreshSessions(); }
     else setDraftCwd(directory);
     uploaded.current.clear();
   }
@@ -426,13 +450,13 @@ export function SessionPane({ sessionId, status, roles, refreshStatus, refreshSe
     } catch (reason) { report(reason); }
     finally { setChoosing(false); }
   }
-  async function send() {
-    if (busy || !runtimeId || (!draft.trim() && !files.length && !quotes.length && !editing?.attachments.length)) return;
+  /** `queued`: written during the turn that has just ended, which this pane may not have heard of yet. */
+  async function send(queued = false) {
+    if (saving || choosing || (inflight && !queued) || !runtimeId || (!draft.trim() && !files.length && !quotes.length && !editing?.attachments.length)) return;
     setSaving(true);
     setError("");
     try {
       await codeColumn.flush();
-      if (runtimeId === "deepseek") await desktopHandlers()?.deepseekKey?.postMessage("unlock");
       if (!sessionId && !created.current) {
         created.current = await api<SessionMeta>("/sessions", "POST", { cwd, runtimeId, roleId: draftRole, choices, parentId: collaboration?.parentId });
         if (collaboration && !draftSharing) {
@@ -451,7 +475,7 @@ export function SessionPane({ sessionId, status, roles, refreshStatus, refreshSe
         created.current = await api<SessionMeta>(target + "/worktree", "POST", {});
       }
       // Sending an edit replaces the message, unless another turn has come after it meanwhile.
-      const replaces = editing && editing.id === messages.findLast(({ role }) => role === "user")?.id ? editing.id : undefined;
+      const replaces = !queued && editing && editing.id === messages.findLast(({ role }) => role === "user")?.id ? editing.id : undefined;
       const attachments: Attachment[] = [...editing?.attachments ?? []];
       for (const file of files) {
         let attachment = uploaded.current.get(file);
@@ -482,6 +506,9 @@ export function SessionPane({ sessionId, status, roles, refreshStatus, refreshSe
     } catch (reason) { report(reason); }
     finally { setSaving(false); }
   }
+  const sendQueued = useStable(() => send(true));
+  const queueUp = () => { if (sessionId) sendAfterTurn(sessionId, sendQueued); };
+  const queued = useSyncExternalStore(watchQueued, () => isQueued(sessionId));
   const startEdit = useStable((messageId: string) => {
     const item = messages.find(({ id }) => id === messageId);
     if (!item || busy || editing?.id === messageId) return;
@@ -502,8 +529,6 @@ export function SessionPane({ sessionId, status, roles, refreshStatus, refreshSe
     setError("");
     try {
       await codeColumn.flush();
-      const target = messages.at(-1)?.runtimeId ?? runtimeId;
-      if (target === "deepseek") await desktopHandlers()?.deepseekKey?.postMessage("unlock");
       await api(path + "/revise", "POST", { messageId }); return true;
     }
     catch (reason) { report(reason); return false; }
@@ -581,28 +606,26 @@ export function SessionPane({ sessionId, status, roles, refreshStatus, refreshSe
       <button type="button" key={format} data-close="" onClick={() => void exportChat(format).catch(report)}>{label}</button>)}</div>
     <MenuItem icon="select" label={say("选择消息导出…")} disabled={!messages.length} onSelect={startSelecting} /></>;
   const title = (meta && titled(meta.title)) ?? (collaboration ? say("侧栏会话") : "");
-  const titleMenu = (sessionId || collaboration) && <Dropdown label={say("{value} 的操作", { value: (title || say("会话")) })} className={collaboration ? "icon-button" : "title-button"} title={collaboration ? say("侧栏会话与历史") : title}
-    panelClass="title-menu" placement={collaboration ? "down-end" : "down-start"}
-    trigger={collaboration ? <Icon name="history" /> : <><span>{title}</span><Icon name="chevron" size={13} /></>}>
+  const titleMenu = sessionId && !collaboration && <Dropdown label={say("{value} 的操作", { value: (title || say("会话")) })} className="title-button" title={title}
+    panelClass="title-menu" trigger={<><span>{title}</span><Icon name="chevron" size={13} /></>}>
     {() => <>
       {meta && <MenuItem icon="history" label={say("会话记忆…")} onSelect={() => setShowMemory(true)} />}
-      {collaboration && <>
-        <MenuItem icon="compose" label={say("新标签")} onSelect={() => collaboration.open()} />
-        {collaboration.history.length > 0 && <><MenuLabel>{say("历史")}</MenuLabel>
-          {collaboration.history.map((item) => <MenuItem key={item.id} icon="history" label={titled(item.title)} checked={item.id === sessionId}
-            onSelect={() => collaboration.open(item.id)} />)}</>}
-        {sessionId && <MenuSeparator />}
-      </>}
-      {sessionId && <>
-        <MenuItem icon="edit" label={say("重命名")} disabled={busy} onSelect={rename} />
-        {!collaboration && <MenuItem icon={meta?.pinned ? "unpin" : "pin"} label={meta?.pinned ? say("取消置顶") : say("置顶")} onSelect={() => void patch({ pinned: !meta?.pinned }).then(refreshSessions).catch(report)} />}
-        {cwd && <MenuItem icon="folder" label={say("在访达中打开目录")} onSelect={() => open()} />}
-        {!collaboration && projects.length > 0 && <><MenuSeparator /><MenuLabel>{say("移到项目")}</MenuLabel>
-          {projects.map((item) => <MenuItem key={item.path} icon="move" label={item.name} checked={item.path === cwd} disabled={busy}
-            onSelect={() => void saveDirectory(item.path).catch(report)} />)}</>}
-        {exportItems}
-        {!collaboration && <><MenuSeparator /><MenuItem icon="trash" label={say("删除会话…")} danger disabled={busy} onSelect={remove} /></>}
-      </>}
+      <MenuItem icon="edit" label={say("重命名")} disabled={busy} onSelect={rename} />
+      <MenuItem icon={meta?.pinned ? "unpin" : "pin"} label={meta?.pinned ? say("取消置顶") : say("置顶")} onSelect={() => void patch({ pinned: !meta?.pinned }).then(refreshSessions).catch(report)} />
+      {cwd && <MenuItem icon="folder" label={say("在访达中打开目录")} onSelect={() => open()} />}
+      {projects.length > 0 && <><MenuSeparator /><MenuLabel>{say("移到项目")}</MenuLabel>
+        {projects.map((item) => <MenuItem key={item.path} icon="move" label={item.name} checked={item.path === cwd} disabled={busy}
+          onSelect={() => void saveDirectory(item.path).catch(report)} />)}</>}
+      {exportItems}
+      <MenuSeparator /><MenuItem icon="trash" label={say("删除会话…")} danger disabled={busy} onSelect={remove} />
+    </>}
+  </Dropdown>;
+  // Beside an aside there is only its conversation's record of them; what is done with one is in the menu of its tab.
+  const historyMenu = collaboration && <Dropdown label={say("侧栏的历史会话")} title={say("侧栏的历史会话") + "（⌘Y）"} keyName="sideHistory" className="icon-button" panelClass="history-menu" placement="down-end" trigger={<Icon name="history" />}>
+    {() => <>
+      {collaboration.history.map((item) => <MenuItem key={item.id} label={titled(item.title)} checked={item.id === sessionId} onSelect={() => collaboration.open(item.id)} />)}
+      {!collaboration.history.length && <p className="menu-hint">{say("这个会话还没有侧栏记录")}</p>}
+      {collaboration.others.length > 0 && <><MenuSeparator /><OtherAsides {...collaboration} /></>}
     </>}
   </Dropdown>;
   const directory = editCwd !== undefined ? <input className="cwd-input" autoFocus aria-label={say("工作目录")} placeholder={say("工作目录（绝对路径）")} value={editCwd}
@@ -614,7 +637,7 @@ export function SessionPane({ sessionId, status, roles, refreshStatus, refreshSe
   const setMode = (id: string, value: string) => chooseOption(id, value);
 
   const acceptsFiles = (event: ReactDragEvent) => event.dataTransfer.types.includes("Files") && !busy;
-  return <main ref={pane} className={"main" + (fresh ? " fresh" : "") + (collaboration ? " side-session" : "")} inert={covered}
+  return <main ref={pane} className={"main" + (fresh ? " fresh" : "") + (collaboration ? " side-session" : "")} inert={covered || away}
     onDragEnter={(event) => { if (!acceptsFiles(event)) return; event.preventDefault(); dragDepth.current++; setDropping(true); }}
     onDragOver={(event) => { if (acceptsFiles(event)) { event.preventDefault(); event.dataTransfer.dropEffect = "copy"; } }}
     onDragLeave={() => { dragDepth.current = Math.max(0, dragDepth.current - 1); if (!dragDepth.current) setDropping(false); }}
@@ -637,7 +660,7 @@ export function SessionPane({ sessionId, status, roles, refreshStatus, refreshSe
         {!sessionId && repository && !collaboration && <button type="button" className={"worktree-toggle" + (inWorktree ? " on" : "")} aria-pressed={inWorktree}
           title={inWorktree ? say("在新分支的独立目录中工作，原目录不受影响。点击改回当前检出") : say("直接在当前检出中工作。点击改为新建独立工作树")}
           onClick={() => setInWorktree((value) => !value)}><Icon name="branch" size={13} /><span>{inWorktree ? say("独立工作树") : say("当前检出")}</span></button>}
-        {collaboration ? titleMenu : directory}
+        {historyMenu ?? directory}
         {collaboration && <SideWorkspace session={sessionId} report={report} openCode={openCode} />}
         {collaboration && <button type="button" className="icon-button" aria-label={say("隐藏协作侧栏")} title={say("隐藏侧栏（⌘.）")} onClick={collaboration.hide}><Icon name="side" /></button>}
         {trailing}
@@ -664,7 +687,7 @@ export function SessionPane({ sessionId, status, roles, refreshStatus, refreshSe
           onSelect={() => void exportChat(format, messages.filter(({ id }) => picked.includes(id)).map(({ id }) => id)).then(stopSelecting).catch(report)} />)}</>}
       </Dropdown>
     </div>{error && <ErrorNotice text={error} close={() => setError("")} />}</footer> :
-    <Composer sessionId={sessionId} quoted={quotes.length > 0 || Boolean(editing?.attachments.length)} draft={draft} files={files} update={setDraft} attach={(next) => { if (!busy) setFiles((previous) => [...previous, ...next]); }}
+    <Composer sessionId={sessionId} quoted={quotes.length > 0 || Boolean(editing?.attachments.length)} draft={draft} files={files} update={(value) => { unqueue(sessionId); setDraft(value); }} attach={(next) => { if (!busy) setFiles((previous) => [...previous, ...next]); }}
       focusToken={focusToken} placeholder={fresh ? (collaboration ? say("问点什么…") : say("今天写点什么？")) : say("回复…")}
       leftControls={<>
         <ModeMenu runtime={runtime} choices={choices} kind={kind} disabled={busy} setOption={setMode} />
@@ -672,8 +695,8 @@ export function SessionPane({ sessionId, status, roles, refreshStatus, refreshSe
           select={(id) => { if (sessionId) void patch({ roleId: id }).catch(report); else setDraftRole(id); }} />
         <SpecMenu specs={specLibrary} scopeOf={scopeOf} choose={(id, scope) => void chooseSpec(id, scope)} project={Boolean(cwd)} disabled={busy} />
       </>}
-      removeFile={(index) => setFiles((previous) => previous.filter((_, i) => i !== index))} submit={() => void send()}
-      stop={stopRef.current} running={Boolean(inflight)} disabled={saving || choosing}
+      removeFile={(index) => setFiles((previous) => previous.filter((_, i) => i !== index))} submit={() => { if (inflight) queueUp(); else void send(); }}
+      stop={stopRef.current} running={Boolean(inflight)} queued={queued} disabled={saving || choosing}
       context={collaboration && (sharing || codeShown) && <div className="shared-row">
         {codeShown && (codeSharing ? <div className="shared-context"><Icon name="code" size={13} /><span title={codeShown.files.join("\n")}>{codeShown.active ? say("共享代码：{file}", { file: fileName(codeShown.active) }) : say("共享代码界面@@状态")}</span><button type="button" aria-label={say("取消共享代码界面")} onClick={() => setCodeSharing(false)}><Icon name="close" size={13} /></button></div>
           : <button type="button" className="shared-context off" title={say("把代码界面里正在看的内容一起发给它")} onClick={() => setCodeSharing(true)}><Icon name="code" size={13} /><span>{say("共享代码界面")}</span></button>)}
@@ -684,6 +707,7 @@ export function SessionPane({ sessionId, status, roles, refreshStatus, refreshSe
         {editing && <div className="shared-context editing-message" role="status"><Icon name="edit" size={13} /><span>{say("正在修改上一条消息，发送后替换原来的")}</span><button type="button" onClick={cancelEdit}>{say("取消")}</button></div>}
         {editing && editing.attachments.length > 0 && <div className="attachments">{editing.attachments.map((file) => <div className="file" key={file.path}><Icon name="paperclip" inline /><span>{file.name}</span>
           <button type="button" aria-label={say("移除 {name}", { name: file.name })} onClick={() => setEditing({ ...editing, attachments: editing.attachments.filter((item) => item !== file) })}><Icon name="close" size={13} /></button></div>)}</div>}
+        {queued && <div className="shared-context editing-message" role="status"><Icon name="arrowUp" size={13} /><span>{say("这一轮结束后发送")}</span><button type="button" onClick={() => unqueue(sessionId)}>{say("取消")}</button></div>}
         {quotes.length > 0 && dropQuotes && <QuoteBar quotes={quotes} drop={dropQuotes} />}
         {error && <ErrorNotice text={error} close={() => setError("")} />}
         {runtime && !runtime.available && <p role="status" className="notice">{say("{label} 暂不可用 · {reason}", { label: runtime.label, reason: inLanguage(runtime.reason ?? "") })}</p>}</>}>
@@ -701,6 +725,11 @@ export function SessionPane({ sessionId, status, roles, refreshStatus, refreshSe
           <Icon name="history" size={15} /><span><small>{say("继续 · {when}", { when: when(item.updatedAt) })}</small>{titled(item.title)}</span>
         </button>)}
     </nav>}
+    {tabMenu && <ContextMenu {...tabMenu} close={() => setTabMenu(undefined)}>
+      <MenuItem icon="edit" label={say("重命名")} disabled={busy} onSelect={rename} />
+      <MenuItem icon="history" label={say("会话记忆…")} onSelect={() => setShowMemory(true)} />
+      {exportItems}
+    </ContextMenu>}
     {visible && showMemory && meta && <SessionMemory macros={project.macros} meta={meta} messages={messages} pin={pin} busy={busy} close={() => setShowMemory(false)} />}
   </main>;
 }

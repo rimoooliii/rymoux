@@ -1,4 +1,4 @@
-import { insideFolder, listFolder, readCode, trashFiles, writeCode } from "./code.js";
+import { createCode, insideFolder, listFolder, readCode, trashFiles, trashFolders, writeCode } from "./code.js";
 import { describeView } from "./codeView.js";
 import { Runs, suggestCommand } from "./run.js";
 import { Terminals } from "./terminals.js";
@@ -24,12 +24,11 @@ import { serve } from "@hono/node-server";
 import { serveStatic } from "@hono/node-server/serve-static";
 import { changesIn, repositoryRoot } from "../git/changes.js";
 import { createWorktree, getWorktreeStatus, inspectRepository, removeWorktree } from "../git/worktree.js";
-import { dshMode } from "./modes.js";
+import { agents, withModes } from "./agents/index.js";
 import { pruneCopies } from "./workspace.js";
 import { AcpRuntime, agentEnv } from "./acp.js";
 import { watchCompanion } from "./companion.js";
 import { CodexRuntime, coldCodexOptions } from "./codex.js";
-import { DeepSeekRuntime, deepSeekKey, desktopDeepSeekKey, setDesktopDeepSeekKey } from "./deepseek.js";
 import { exportFormats, exportSession, type ExportFormat } from "./export.js";
 import { Conflict, errorMessage, Runner, type Hosts } from "./runner.js";
 import { DelegateError, Delegations } from "./delegate.js";
@@ -41,10 +40,11 @@ import { listSessionsTool, listSpecs, listSpecsTool, readSpecTool, removeSpec, s
 import { normalizeDelegation } from "./tiers.js";
 import { searchAll } from "./search.js";
 import { Store } from "./store.js";
-import { removeTranscript, writeTranscript, referencedPaths } from "./conversation.js";
-import { copySessionFiles } from "./sessionFiles.js";
+import { clearCopies, referencedPaths } from "./conversation.js";
+import { moveSessions, namedBy, previewMove } from "./moveSessions.js";
+import { folderOf, guardFolders, othersFile, settleFolder, sizeOf, unguardFolders } from "./sessionFolder.js";
 import { verifyReference } from "./references.js";
-import { accessibleFile, FileError, resolveWithin, maxSvgBytes, openWorkspaceItem, saveAttachment, saveSvgFigure } from "./files.js";
+import { accessibleFile, FileError, resolveWithin, maxSvgBytes, openWorkspaceItem, saveAttachment, saveSvgFigure, saveUpload, shareFile } from "./files.js";
 import { library, libraryRoot, picture, removeCard, writeCard, type CardInput } from "./knowledge.js";
 import { changeMemory, inspectMemory, type MemoryAction } from "./memory.js";
 import { academicWriting, loadProject, projectMacros } from "./project.js";
@@ -66,8 +66,6 @@ const dshWorkerPatch = (rxLogs: string, writes: boolean, web: boolean) => dshMai
   ["tool-workflow", "tool-subagent", "tool-subagent-fork", "tool-subagent-control", "tool-agent-team", ...(web ? [] : ["tool-web"])]
     .map((id) => `- id: ${id}\n  disabled: true\n`).join("") +
   (writes ? "" : "- id: tool-fs\n  config:\n    write: false\n    edit: false\n    applyPatch: false\n");
-// Claude Code rules for a worker: web tools as its task allows; a web worker may not read common secret files.
-const secretReads = ["Read(**/.env)", "Read(**/.env.*)", "Read(**/*.pem)", "Read(**/*.key)", "Read(**/id_*)", "Read(**/.npmrc)", "Read(**/.netrc)"];
 
 /** Where the agents find rx (installed beside the app's node; in development, the repository's bin/). */
 export const rxDirectory = fileURLToPath(new URL("../../bin/", import.meta.url));
@@ -103,18 +101,6 @@ export function hasCommand(command?: string) { return Boolean(command && findCom
 function signInWith([command, ...args]: string[]) {
   return [(findCommand(command) ?? join(homedir(), ".local/bin", command)).replace(homedir() + "/", "~/"), ...args].join(" ");
 }
-
-// What to run in the terminal for a runtime that is not ready. The Claude Code adapter goes into ~/.local, which needs
-// no administrator password and is always on Rymoux's PATH.
-const installGuide: Record<string, { install: { command: string; run: string }[]; login: string[]; note: string }> = {
-  claude: { install: [{ command: "claude", run: "curl -fsSL https://claude.ai/install.sh | bash" },
-    { command: "claude-agent-acp", run: "npm install -g --prefix ~/.local @agentclientprotocol/claude-agent-acp@0.116.0" }],
-    login: ["claude", "auth", "login"], note: "在终端依次运行下面的命令，再点“重新检测”。npm 随 Node.js 安装（nodejs.org）。" },
-  codex: { install: [{ command: "codex", run: "curl -fsSL https://chatgpt.com/codex/install.sh | sh" }],
-    login: ["codex", "login"], note: "在终端依次运行下面的命令，再点“重新检测”。" },
-  google: { install: [{ command: "agy", run: "curl -fsSL https://antigravity.google/cli/install.sh | bash" }],
-    login: ["agy", "login"], note: "在终端依次运行下面的命令，再点“重新检测”。" },
-};
 
 class InputError extends Error {}
 
@@ -158,7 +144,6 @@ export async function createApp(opts: { store: Store; port: number; token: strin
   const runtimeFactory: RuntimeFactory = opts.factory ?? ((config, emit, host) => {
     const recordPacket = (packet: unknown) => log(config.id, packet);
     if (config.kind === "app-server") return new CodexRuntime(config, emit, recordPacket, host);
-    if (config.kind === "openai-chat") return new DeepSeekRuntime(config, emit);
     return new AcpRuntime(config, emit, recordPacket, host);
   });
   // dsh accepts an extra writable root only if it exists and is a physical path (no symlinked folder on the way).
@@ -180,27 +165,15 @@ export async function createApp(opts: { store: Store; port: number; token: strin
   // Claude Code can replace a tool result before the model sees it: long Bash output goes through rx's rules there.
   const rxHook = { PostToolUse: [{ matcher: "Bash", hooks: [{ type: "command", command: JSON.stringify(join(rxDirectory, "rx")) + " --claude-hook", timeout: 30 }] }] };
   const hosts: Hosts = {
-    delegates: (config) => config.kind === "acp" || config.kind === "app-server",
     prepare(key, config, role, session) {
-      const dsh = config.id === "dsh";
       const policy = role === "worker" ? session.policy : undefined;
       const writes = Boolean(policy?.writes.length), web = Boolean(policy?.web);
-      // The DeepSeek key reaches dsh (its web search) only from the Keychain, and no other agent process.
-      const key_ = dsh ? desktopDeepSeekKey() : undefined;
-      const env: Record<string, string> = { PATH: pathWithRx, RYMOUX_RX_DIR: rxLogs, ...(key_ && { DEEPSEEK_API_KEY: key_ }),
-        // dsh never asks before a command or an edit inside a writable sandbox, so every worker runs in its read-only
-        // sandbox: writing (an edit, a command that writes) needs a widening request, which Rymoux answers by its rules.
-        ...(policy && { RYMOUX_RX_OWNER: session.id }), ...(dsh && policy && { DSH_PERMISSION_MODE: "read-only" }) };
+      const { args = [], env, ...extra } = agents[config.id]?.launch?.({ worker: Boolean(policy), web, patch: policy ? workerPatches[`${writes}:${web}`] : mainPatch, hooks: rxHook }) ?? {};
       // Every agent that takes MCP tools gets Rymoux's: main sessions all of them, side sessions the history tools and
       // saving a spec, workers the read-only history tools.
-      const mcpServers: AgentHost["mcpServers"] = hosts.delegates(config)
-        ? [{ name: "rymoux", command: bridge.command, args: bridge.args, env: { RYMOUX_PORT: String(port), RYMOUX_AGENT_KEY: key, ...(role !== "main" && { RYMOUX_TOOLS: role === "worker" ? "history" : "side" }) } }] : [];
-      const patched = dsh ? { ...config, args: [...config.args ?? [], "--patch", policy ? workerPatches[`${writes}:${web}`] : mainPatch] } : config;
-      // Rymoux's own tools are allowed outright; a worker's web tools follow its task.
-      const claudeSettings = { hooks: rxHook, permissions: role === "main" || !policy ? { allow: ["mcp__rymoux"] }
-        : { allow: ["mcp__rymoux", ...web ? ["WebSearch", "WebFetch"] : []], deny: web ? secretReads : ["WebSearch", "WebFetch"] } };
-      return { config: patched, host: { mcpServers, env, writableRoots: [rxLogs], ...(config.id === "claude" && { claudeSettings }),
-        ...(config.kind === "app-server" && policy && { webSearch: web }) } };
+      const mcpServers: AgentHost["mcpServers"] = [{ name: "rymoux", command: bridge.command, args: bridge.args, env: { RYMOUX_PORT: String(port), RYMOUX_AGENT_KEY: key, ...(role !== "main" && { RYMOUX_TOOLS: role === "worker" ? "history" : "side" }) } }];
+      return { config: args.length ? { ...config, args: [...config.args ?? [], ...args] } : config,
+        host: { mcpServers, env: { PATH: pathWithRx, RYMOUX_RX_DIR: rxLogs, ...(policy && { RYMOUX_RX_OWNER: session.id }), ...env }, writableRoots: [rxLogs], ...extra } };
     },
   };
   const runner = new Runner(store, runtimeFactory, undefined, hosts);
@@ -223,8 +196,9 @@ export async function createApp(opts: { store: Store; port: number; token: strin
   const terminals = new Terminals(store.root);
   runner.closing = () => { runs.close(); terminals.closeAll(); };
   await pruneCopies(join(store.root, "snapshots"));
+  const kept = await store.list(), ids = new Set(kept.map(({ id }) => id));
+  for (const root of new Set(kept.flatMap(({ cwd, worktree }) => [cwd, worktree?.repoRoot]))) if (root) await clearCopies(root, ids).catch((error) => errors.add("旧的对话副本", errorMessage(error)));
   runner.watch((id, event) => { if (event.type === "error") errors.add("回合", event.message); });
-  await delegations.loadApprovals();
   await delegations.init();
   const app = new Hono<{ Variables: { session: SessionMeta } }>();
   const assetRoot = fileURLToPath(new URL("../../dist/", import.meta.url));
@@ -274,6 +248,11 @@ export async function createApp(opts: { store: Store; port: number; token: strin
       if (!pending.size) changing.delete(group);
     }
   }
+  /** Whether something of this conversation is running, that its files must not be moved from under. */
+  const atWork = (meta: SessionMeta) => runner.isRunning(meta.id) || Boolean(meta.inFlight) || runs.running(meta.id) || delegations.editingBlocked(meta.id);
+  const howToMove = () => ({ edits: (root: string) => folders.seq(root),
+    // Outside the Mac app there is no Trash: what was copied also stays where it was.
+    ...(process.env.RYMOUX_EXECUTABLE && { trash: trashFolders }) });
   async function childrenOf(session: SessionMeta) {
     if (session.kind === "side") return [];
     const sides = (await store.list()).filter((side) => side.parentId === session.id);
@@ -386,17 +365,16 @@ export async function createApp(opts: { store: Store; port: number; token: strin
     if (typeof href !== "string") throw new InputError("需要文献链接");
     return c.json(await verifyReference(href));
   });
-  // Only the selected Harness needs a cold catalogue. An empty ACP session never sends a prompt.
-  let discovered: ConfigOption[] = [];
-  let probing: Promise<void> | undefined;
-  async function discoverDsh(config: RuntimeConfig) {
+  // An empty session, which never sends a prompt, for the models of an agent that only names them there.
+  const discovered: Record<string, ConfigOption[]> = {}, probing: Record<string, Promise<void> | undefined> = {};
+  async function discover(config: RuntimeConfig) {
     const probe = runtimeFactory(config, event => {
       if (event.type === "permission") probe.respond(event.permission.requestId, null);
     });
-    const cwd = await mkdtemp(join(tmpdir(), "rymoux-dsh-"));
+    const cwd = await mkdtemp(join(tmpdir(), "rymoux-models-"));
     try {
       await probe.start(cwd);
-      discovered = probe.options ?? [];
+      discovered[config.id] = probe.options ?? [];
     } finally {
       probe.kill();
       await rm(cwd, { recursive: true, force: true });
@@ -404,17 +382,15 @@ export async function createApp(opts: { store: Store; port: number; token: strin
   }
   const installed = (config: RuntimeConfig) => Boolean(opts.factory) || !config.command || hasCommand(config.command);
   function runtimeStatus(config: RuntimeConfig) {
-    const missingKey = config.kind === "openai-chat" && !deepSeekKey(config);
-    const reason = runner.failure(config.id) ?? (missingKey ? "请设置 DEEPSEEK_API_KEY" : undefined) ??
+    const reason = runner.failure(config.id) ??
       (!installed(config) ? `找不到 ${config.command}` : undefined);
     const live = runner.options(config.id);
     const side = runner.options(config.id, "side");
     const saved = settings.configCache[config.id] ?? [];
-    const dsh = config.id === "dsh";
-    let options = live.length ? live : config.id === "codex" ? initialCodex : saved;
-    if (dsh && !options.length) options = side.length ? side : discovered;
+    let options = live.length ? live : config.kind === "app-server" ? initialCodex : saved;
+    if (!options.length && agents[config.id]?.asksForModels) options = side.length ? side : discovered[config.id] ?? [];
     return { id: config.id, label: config.label, available: !reason, installed: installed(config), reason, readOnlyMode: config.readOnlyMode,
-      sideOptions: dsh && side.length ? [...side, dshMode] : side, options: dsh ? [...options, dshMode] : options };
+      sideOptions: side.length ? withModes(config.id, side) : side, options: withModes(config.id, options) };
   }
   // Whether a folder is inside a Git repository: decides if a new conversation can start in its own worktree.
   app.get("/api/repository", async (c) => {
@@ -425,14 +401,11 @@ export async function createApp(opts: { store: Store; port: number; token: strin
   });
   app.get("/api/status", async (c) => {
     settings = await store.settings();
-    if (c.req.query("probe") === "dsh") {
-      const harness = settings.runtimes.find(runtime => runtime.id === "dsh");
-      if (harness) {
-        const status = runtimeStatus(harness);
-        if (status.available && !status.options.some(option => option.category === "model")) {
-          probing ??= discoverDsh(harness).finally(() => { probing = undefined; });
-          await probing;
-        }
+    const chosen = settings.runtimes.find(({ id }) => id === c.req.query("probe"));
+    if (chosen && agents[chosen.id]?.asksForModels) {
+      const status = runtimeStatus(chosen);
+      if (status.available && !status.options.some(option => option.category === "model")) {
+        await (probing[chosen.id] ??= discover(chosen).finally(() => { probing[chosen.id] = undefined; }));
       }
     }
     const config = settings.runtimes.find((runtime) => runtime.id === settings.activeRuntimeId);
@@ -442,37 +415,24 @@ export async function createApp(opts: { store: Store; port: number; token: strin
   });
   async function checkRuntimes() {
     const entries = (await store.settings()).runtimes;
-    const checks = { claude: ["claude", "auth", "status", "--json"], codex: ["codex", "login", "status"], google: ["agy", "usage"] };
     return Promise.all(entries.map(async (config) => {
       const result = (state: string, hint?: string, commands?: string[]) => ({ id: config.id, state, hint, commands });
       if (opts.factory) return result(runner.options(config.id).length ? "connected" : "unknown");
       // Everything this runtime needs, each with its install command, and how to sign in afterwards.
-      const guide = installGuide[config.id];
-      const absent = guide ? guide.install.filter(({ command }) => command === "claude" ? !hasCommand(command) : !installed(config)) : [];
+      const agent = agents[config.id], guide = agent?.setup;
+      const absent = guide?.install.filter(({ command }) => command === agent.config.command ? !installed(config) : !hasCommand(command)) ?? [];
       if (!installed(config) || absent.length) return result("missing", guide ? guide.note : `安装 ${config.command} 后重新打开 Rymoux。`,
         guide && [...absent.map(({ run }) => run), signInWith(guide.login)]);
-      if (config.id === "dsh") {
-        const ready = discovered.length || runner.options(config.id).length || runner.options(config.id, "side").length;
-        return result(ready ? "connected" : "unknown", "使用 DeepSeek Harness 自己的凭据。选择此 Agent 加载模型，发送时验证账号。");
+      if (agent?.asksForModels) {
+        const ready = discovered[config.id]?.length || runner.options(config.id).length || runner.options(config.id, "side").length;
+        return result(ready ? "connected" : "unknown", agent.asksForModels.hint);
       }
-      if (config.kind === "openai-chat") {
-        if (!deepSeekKey(config)) return result("signed-out", "在常规设置中保存 DeepSeek API Key。");
-        const probe = new DeepSeekRuntime(config, () => {});
-        const timer = setTimeout(() => void probe.cancel(), 5000);
-        try { await probe.start(); return result("connected"); }
-        catch (reason) { return /DeepSeek HTTP 40[13]/.test(errorMessage(reason))
-          ? result("signed-out", "检查 DeepSeek API Key 是否有效。") : result("unknown", "检查到 DeepSeek 的网络连接。"); }
-        finally { clearTimeout(timer); }
-      }
-      const command = checks[config.id as keyof typeof checks];
-      if (!command) return result("unknown");
-      const [name, ...args] = command;
-      const signIn = "在终端运行下面的命令完成登录。", login = [signInWith(installGuide[config.id].login)];
+      if (!agent?.signedIn || !guide) return result("unknown");
+      const [name, ...args] = agent.signedIn.command;
+      const signIn = "在终端运行下面的命令完成登录。", login = [signInWith(guide.login)];
       try {
         const { stdout, stderr } = await promisify(execFile)(name, args, { shell: false, timeout: 5000, maxBuffer: 64 * 1024 });
-        if (config.id === "claude") return JSON.parse(stdout).loggedIn === true ? result("connected") : result("signed-out", signIn, login);
-        if (config.id === "codex") return /\blogged in\b/i.test(stdout + stderr) && !/not logged in/i.test(stdout + stderr) ? result("connected") : result("signed-out", signIn, login);
-        return /not (?:logged|signed) in|authentication required/i.test(stdout + stderr) ? result("signed-out", signIn, login) : result("connected");
+        return agent.signedIn.yes(stdout, stderr) ? result("connected") : result("signed-out", signIn, login);
       } catch (reason) {
         const failure = reason as { stdout?: string; stderr?: string };
         return /not (?:logged|signed) in|authentication required|"loggedIn"\s*:\s*false|please.*(?:login|sign in)/i.test((failure.stdout ?? "") + (failure.stderr ?? ""))
@@ -487,36 +447,35 @@ export async function createApp(opts: { store: Store; port: number; token: strin
   app.get("/api/diagnostics", async (c) => {
     const states = await checkRuntimes();
     return c.text(await diagnostics(errors, settings.runtimes.map((config) => ({ label: config.label, state: states.find(({ id }) => id === config.id)?.state ?? "unknown",
-      commands: [...new Set([...installGuide[config.id]?.install.map(({ command }) => command) ?? [], ...config.command ? [config.command] : []])].filter(hasCommand) })), spoken(c)));
+      commands: [...new Set([...agents[config.id]?.setup?.install.map(({ command }) => command) ?? [], ...config.command ? [config.command] : []])].filter(hasCommand) })), spoken(c)));
   });
   app.get("/api/settings", async (c) => {
     settings = await store.settings();
-    const { activeRuntimeId, debugProtocolLog, handoff, proactiveFigures = true, autoApproveFigures = true, inkColors = true, layeredReplies = true, delegation, mcpApprovals } = settings;
-    return c.json({ activeRuntimeId, debugProtocolLog, handoff, proactiveFigures, autoApproveFigures, inkColors, layeredReplies, delegation, mcpApprovals });
+    const { activeRuntimeId, debugProtocolLog, handoff, proactiveFigures = true, autoApproveFigures = true, inkColors = true, layeredReplies = true, delegation, approvals } = settings;
+    return c.json({ activeRuntimeId, debugProtocolLog, handoff, proactiveFigures, autoApproveFigures, inkColors, layeredReplies, delegation, approvals });
   });
   app.patch("/api/settings", async (c) => {
     settings = await store.settings();
-    const body = await c.req.json<Partial<Pick<Settings, "activeRuntimeId" | "debugProtocolLog" | "handoff" | "proactiveFigures" | "autoApproveFigures" | "inkColors" | "layeredReplies" | "delegation" | "mcpApprovals">>>();
-    // Tiers and remembered MCP approvals can change while turns and workers run: they reach only later work.
-    if (body.delegation !== undefined || body.mcpApprovals !== undefined) {
-      const keys = Object.keys(body).filter((key) => key !== "delegation" && key !== "mcpApprovals");
+    const body = await c.req.json<Partial<Pick<Settings, "activeRuntimeId" | "debugProtocolLog" | "handoff" | "proactiveFigures" | "autoApproveFigures" | "inkColors" | "layeredReplies" | "delegation" | "approvals">>>();
+    // Tiers and what is allowed for a day can change while turns and workers run.
+    if (body.delegation !== undefined || body.approvals !== undefined) {
+      const keys = Object.keys(body).filter((key) => key !== "delegation" && key !== "approvals");
       if (keys.length) throw new InputError("档次和其他设置请分开保存");
       if (body.delegation !== undefined) {
         const delegation = normalizeDelegation(body.delegation);
-        if (!delegation.tiers.every((tier) => tier.name.trim() && settings.runtimes.some(({ id, kind }) => id === tier.runtimeId && kind !== "openai-chat"))
+        if (!delegation.tiers.every((tier) => tier.name.trim() && settings.runtimes.some(({ id }) => id === tier.runtimeId))
           || new Set(delegation.tiers.map(({ name }) => name.trim())).size !== delegation.tiers.length
           || new Set(delegation.tiers.map(({ id }) => id)).size !== delegation.tiers.length) throw new InputError("档次无效：名称不能为空或重复，运行时必须能读写文件");
         settings = { ...settings, delegation: { ...delegation, tiers: delegation.tiers.map((tier) => ({ ...tier, name: tier.name.trim() })) } };
       }
-      if (body.mcpApprovals !== undefined) {
-        // Only revoking happens here; approvals are added from a permission card.
-        if (!Array.isArray(body.mcpApprovals)) throw new InputError("设置无效");
-        const keep = (entry: { project: string; runtimeId: string; server: string; tool: string }) => body.mcpApprovals!.some((item) =>
-          item.project === entry.project && item.runtimeId === entry.runtimeId && item.server === entry.server && item.tool === entry.tool);
-        settings = { ...settings, mcpApprovals: (settings.mcpApprovals ?? []).filter(keep) };
+      if (body.approvals !== undefined) {
+        // Only revoking happens here; what is allowed for a day is added from a permission card.
+        if (!Array.isArray(body.approvals)) throw new InputError("设置无效");
+        const kept = new Set(body.approvals.map((entry) => JSON.stringify(entry)));
+        settings = { ...settings, approvals: settings.approvals.filter((entry) => kept.has(JSON.stringify(entry))) };
       }
       await store.saveSettings(settings);
-      await delegations.loadApprovals();
+      await runner.approvals.load();
       return c.json({ ok: true });
     }
     if (runner.busy) throw new Conflict("请等待当前轮次结束");
@@ -526,14 +485,14 @@ export async function createApp(opts: { store: Store; port: number; token: strin
       (next.autoApproveFigures !== undefined && typeof next.autoApproveFigures !== "boolean") ||
       (next.inkColors !== undefined && typeof next.inkColors !== "boolean") ||
       (next.layeredReplies !== undefined && typeof next.layeredReplies !== "boolean") ||
-      !next.handoff || ![next.handoff.maxChars, next.handoff.memoryMaxChars, next.handoff.recentTurns]
+      !next.handoff || ![next.handoff.maxChars, next.handoff.recentTurns]
         .every((value) => Number.isSafeInteger(value) && value >= 0)) throw new InputError("设置无效");
     settings = { ...settings, activeRuntimeId: next.activeRuntimeId, debugProtocolLog: next.debugProtocolLog,
       proactiveFigures: next.proactiveFigures ?? settings.proactiveFigures,
       autoApproveFigures: next.autoApproveFigures ?? settings.autoApproveFigures,
       inkColors: next.inkColors ?? settings.inkColors,
       layeredReplies: next.layeredReplies ?? settings.layeredReplies,
-      handoff: { maxChars: next.handoff.maxChars, memoryMaxChars: next.handoff.memoryMaxChars, recentTurns: next.handoff.recentTurns } };
+      handoff: { maxChars: next.handoff.maxChars, recentTurns: next.handoff.recentTurns } };
     await store.saveSettings(settings);
     return c.json({ ok: true });
   });
@@ -659,7 +618,7 @@ export async function createApp(opts: { store: Store; port: number; token: strin
     return path;
   }
   app.get("/api/projects/memory", async c =>
-    c.json(await inspectMemory(await memoryRoot(c.req.query("path")), settings.handoff.memoryMaxChars)));
+    c.json(await inspectMemory(await memoryRoot(c.req.query("path")))));
   app.post("/api/projects/memory", async c => {
     if (!c.req.header("content-type")?.startsWith("application/json")) throw new InputError("需要 JSON");
     const change = await c.req.json<{ path: string } & MemoryAction>();
@@ -687,8 +646,8 @@ export async function createApp(opts: { store: Store; port: number; token: strin
   });
   app.post("/api/projects/folder", async (c) => {
     if (!c.req.header("content-type")?.startsWith("application/json")) throw new InputError("需要 JSON");
-    const { path, action, destination, members, sessionId, confirmPath } = await c.req.json<{
-      path: string; action: string; destination?: string; members?: string[]; sessionId?: string; confirmPath?: string;
+    const { path, action, destination, members, sessionId, confirmPath, preview } = await c.req.json<{
+      path: string; action: string; destination?: string; members?: string[]; sessionId?: string; confirmPath?: string; preview?: boolean;
     }>();
     if (typeof path !== "string" || !isAbsolute(path) || !["open", "move", "detach", "trash", "delete", "deleteAndTrash"].includes(action))
       throw new InputError("无效的项目操作");
@@ -710,7 +669,7 @@ export async function createApp(opts: { store: Store; port: number; token: strin
       throw new Conflict("项目会话已变化，请重新确认");
     const all = await store.list();
     const affected = all.filter(s => ids.has(s.parentId ?? s.id));
-    if (affected.some(s => runner.isRunning(s.id) || s.inFlight)) throw new Conflict("请先停止项目中正在运行的会话");
+    if (affected.some(atWork)) throw new Conflict("请先停止项目中正在运行的会话");
     if (affected.some(s => s.worktree && !s.worktree.removed)) throw new Conflict("请先移除会话工作树");
     let target: string | undefined;
     if (action === "move") {
@@ -734,19 +693,17 @@ export async function createApp(opts: { store: Store; port: number; token: strin
       if (paths.some(p => inside(p, path)) || Object.keys(projects).some(p => p !== path && inside(p, path)))
         throw new Conflict("文件夹内还有其他项目或会话，请先解除关联");
     }
-    if (!deleting) await copySessionFiles(store, affected, target);
-    if (trash) {
-      // Never fall back to permanent removal. Leave the sessions intact if Finder cannot trash the folder.
-      await promisify(execFile)(process.env.RYMOUX_EXECUTABLE!, ["--trash-project-folder", path], { shell: false });
-    }
+    if (preview) return c.json(await previewMove(store, affected, target));
+    // Never fall back to permanent removal. The sessions stay intact if Finder cannot trash the folder.
+    if (!deleting) await moveSessions(store, affected, target, { ...howToMove(), ...(trash && { whole: path }) });
+    else if (trash) await trashFolders([path]);
     if (deleting) {
-      await removeSessions(affected.sort((a, b) => Number(!!b.parentId) - Number(!!a.parentId)), !trash);
+      await removeSessions(affected.sort((a, b) => Number(!!b.parentId) - Number(!!a.parentId)));
     } else {
       if (target && !projects[target]) {
         const display = projects[path];
         await store.saveProject(target, display ? { ...display, name: display.name === basename(path) ? basename(target) : display.name } : {});
       }
-      for (const session of affected) await store.save({ ...session, cwd: target });
     }
     return c.json(await store.removeProject(path));
   });
@@ -800,11 +757,6 @@ export async function createApp(opts: { store: Store; port: number; token: strin
       await store.save({ ...session, bindings: {}, binding: undefined,
         parentSyncedSeq: session.parentSyncedSeq === undefined ? undefined : 0 });
     }
-    const transcript = await store.transcriptMeta(meta);
-    if (transcript.cwd) {
-      const names = Object.fromEntries(settings.runtimes.map(r => [r.id, r.label]));
-      await writeTranscript(transcript, kept, names, {}, "existing");
-    }
     for (const child of children) {
       if (child.worker) continue;
       const history = await store.messages(child.id, true);
@@ -825,12 +777,14 @@ export async function createApp(opts: { store: Store; port: number; token: strin
     const sides = await childrenOf(session);
     await runner.stopAndWait(session.id);
     await delegations.forget(session.id);
-    await removeSessions([...sides, session], true);
+    // Asked for in the question before: its files go to the Trash. When they cannot, nothing is deleted.
+    const own = c.req.query("files") && !session.parentId && session.folder ? join(sessionRoot(session), session.folder) : undefined;
+    if (own && existsSync(own)) { await trashFolders([own]); await unguardFolders(sessionRoot(session)); }
+    await removeSessions([...sides, session]);
     return c.json({ ok: true });
   });
-  async function removeSessions(items: SessionMeta[], transcripts: boolean) {
+  async function removeSessions(items: SessionMeta[]) {
     for (const item of items) {
-      if (transcripts) await removeTranscript(await store.transcriptMeta(item));
       if (item.kind === "side") runner.closeSide(item.id);
       else runner.forget(item.id);
       runs.stop(item.id); terminals.close(item.id); dropped.delete(item.id);
@@ -865,6 +819,7 @@ export async function createApp(opts: { store: Store; port: number; token: strin
     const { worktrees } = await inspectRepository(tree.repoRoot);
     const current = worktrees.find((item) => item.path === tree.path);
     if (!current || current.branch !== tree.branch) throw new Conflict("工作树不存在或分支已变化");
+    await unguardFolders(tree.path);
     const status = await getWorktreeStatus(tree.path);
     if (status.changes.length || status.ignored.length) return c.json({ error: "工作树中还有改动或被忽略的文件", status }, 409);
     await removeWorktree(tree.repoRoot, current).catch((error) => { throw new Conflict(errorMessage(error)); });
@@ -941,14 +896,46 @@ export async function createApp(opts: { store: Store; port: number; token: strin
     if (runner.isRunning(meta.id)) throw new Conflict("请先停止当前轮次");
     const { file } = await c.req.parseBody();
     if (!(file instanceof File)) throw new InputError("请选择附件");
-    const project = await loadProject(meta.cwd);
-    return c.json(await saveAttachment(sessionRoot(meta), project.attachmentsDir, file), 201);
+    const folder = await settleFolder(store, meta), root = sessionRoot(meta);
+    if (!folder) return c.json(await saveAttachment(root, (await loadProject(meta.cwd)).attachmentsDir, file), 201);
+    const saved = await saveUpload(root, folder, file);
+    if (meta.cwd) await guardFolders(root);
+    return c.json(saved, 201);
   });
   app.post("/api/sessions/:id/figures", bodyLimit({ maxSize: maxSvgBytes,
     onError: (c) => c.json({ error: "SVG 超过 2 MB" }, 413) }), async (c) => {
     const meta = c.var.session;
     if (!meta.cwd) throw new InputError("请先设置工作目录");
-    return c.json(await saveSvgFigure(meta.cwd, await c.req.text()), 201);
+    const folder = await folderOf(store, meta), saved = await saveSvgFigure(meta.cwd, await c.req.text(), folder);
+    if (folder) await guardFolders(meta.cwd);
+    return c.json(saved, 201);
+  });
+  // The conversation's own folder: what is in it, showing it in the Finder, and clearing its intermediate files away.
+  app.get("/api/sessions/:id/folder", async (c) => {
+    const meta = c.var.session, folder = await folderOf(store, meta);
+    if (!folder) return c.json({});
+    const path = join(sessionRoot(meta), folder), all = await sizeOf(path);
+    // Asked before the folder goes with its conversation: whether another one there still names its files.
+    const used = c.req.query("used") && meta.cwd ? await namedBy(store, (await store.list()).filter(({ id, parentId }) => (parentId ?? id) !== (meta.parentId ?? meta.id)), await realpath(meta.cwd), folder) : undefined;
+    return c.json({ folder, path, ...all, tmp: await sizeOf(join(path, "tmp")), ...(used !== undefined && { used }) });
+  });
+  app.post("/api/sessions/:id/folder", async (c) => {
+    const { action } = await c.req.json<{ action?: string }>(), meta = c.var.session, folder = await folderOf(store, meta);
+    if (!folder || !["show", "clean"].includes(action ?? "")) throw new InputError("这个会话没有自己的文件夹");
+    if (action === "show") { await openWorkspaceItem(sessionRoot(meta), folder); return c.json({ ok: true }); }
+    const main = meta.parentId ?? meta.id;
+    if ((await store.list()).some((item) => (item.parentId ?? item.id) === main && atWork(item))) throw new Conflict("会话正在运行，请等它结束再清理");
+    await trashFolders([await resolveWithin(sessionRoot(meta), folder + "/tmp")]);
+    return c.json({ ok: true });
+  });
+  app.get("/api/sessions/:id/move", async (c) => c.json(await previewMove(store, [c.var.session, ...await childrenOf(c.var.session)], await workspace(c.req.query("cwd")))));
+  app.post("/api/sessions/:id/share", async (c) => {
+    const meta = c.var.session, { path } = await c.req.json<{ path?: string }>();
+    if (!meta.cwd) throw new InputError("请先设置工作目录");
+    const { root, inside } = await place(meta, path);
+    const shared = await shareFile(meta.cwd, await resolveWithin(root, inside));
+    await guardFolders(meta.cwd);
+    return c.json({ path: shared });
   });
   app.get("/api/sessions/:id/files", async (c) => {
     const asked = c.req.query("path") ?? "", outside = isAbsolute(asked) ? await place(c.var.session, asked) : undefined;
@@ -1018,6 +1005,14 @@ export async function createApp(opts: { store: Store; port: number; token: strin
     const { root, inside, name } = await place(c.var.session, c.req.query("path"));
     return c.json({ ...await readCode(root, inside), path: name });
   });
+  // A new file, made by the user: known as a hand edit. One that is there already is only opened.
+  app.post("/api/sessions/:id/code", async (c) => {
+    const { path } = await c.req.json<{ path?: string }>(), root = await realpath(sessionRoot(c.var.session));
+    if (typeof path !== "string") throw new InputError("无效的文件路径");
+    const made = await createCode(root, path);
+    if (made.created) await folders.created(root, made.path);
+    return c.json(made, made.created ? 201 : 200);
+  });
   app.put("/api/sessions/:id/code", bodyLimit({ maxSize: 8 * 1024 * 1024, onError: (c) => c.json({ error: "文件超过 2 MB，请用本机程序编辑" }, 413) }), async (c) => {
     const { path, text, hash } = await c.req.json<{ path?: string; text?: string; hash?: string }>();
     if (typeof text !== "string" || typeof hash !== "string") throw new InputError("无效的保存请求");
@@ -1038,8 +1033,9 @@ export async function createApp(opts: { store: Store; port: number; token: strin
     if (typeof command !== "string" || !command.trim() || command.length > 4000) throw new InputError("请填写要运行的命令");
     const meta = c.var.session, root = await realpath(sessionRoot(meta)), script = await codePath(meta, path);
     await folders.setCommand(root, script, command.trim());
+    const records = recordsOf(meta), shown = await concerning(meta);
     if (runs.running(meta.id)) throw new Conflict("上一次运行还没结束");
-    return new Response(runs.start(meta.id, root, command.trim(), recordsOf(meta), (files, before) => folders.made(root, files, (file) => !before.has(file), { script })),
+    return new Response(runs.start(meta.id, root, command.trim(), (file) => records(file) || !shown(file), (files, before) => folders.made(root, files, (file) => !before.has(file), { script })),
       { headers: { "Content-Type": "application/x-ndjson; charset=utf-8", "Cache-Control": "no-store" } });
   });
   // The terminal: opening it streams its output; typing and resizing come as requests of their own, in order.
@@ -1082,16 +1078,18 @@ export async function createApp(opts: { store: Store; port: number; token: strin
   });
   app.post("/api/sessions/:id/run/stop", (c) => { runs.stop(c.var.session.id); return c.json({ ok: true }); });
   // The results of the working folder: which are the latest, which are left from before, and clearing those away.
-  app.get("/api/sessions/:id/results", async (c) => c.json(await folders.results(await realpath(sessionRoot(c.var.session)))));
+  // Other conversations' own files are not among them.
+  const concerning = async (meta: SessionMeta) => { const folder = await folderOf(store, meta); return (path: string) => !othersFile(path, folder); };
+  app.get("/api/sessions/:id/results", async (c) => c.json(await folders.results(await realpath(sessionRoot(c.var.session)), await concerning(c.var.session))));
   app.post("/api/sessions/:id/results", async (c) => {
     const { remove } = await c.req.json<{ remove?: string[] }>();
-    const meta = c.var.session, root = await realpath(sessionRoot(meta));
-    const old = new Set((await folders.results(root)).old.map(({ path }) => path));
+    const meta = c.var.session, root = await realpath(sessionRoot(meta)), shown = await concerning(meta);
+    const old = new Set((await folders.results(root, shown)).old.map(({ path }) => path));
     if (!Array.isArray(remove) || remove.some((path) => !old.has(path))) throw new InputError("只能清理旧的结果文件");
     await trashFiles(root, remove);
-    await folders.settled(root, remove);
+    await folders.settled(root, remove, shown);
     if (meta.cwd) await forgetOlder(await versionStore(meta.cwd, store.root));
-    return c.json(await folders.results(root));
+    return c.json(await folders.results(root, shown));
   });
   app.post("/api/sessions/:id/trash", async (c) => {
     const { root, inside } = await place(c.var.session, (await c.req.json<{ path?: string }>()).path);
@@ -1179,8 +1177,10 @@ export async function createApp(opts: { store: Store; port: number; token: strin
     if (meta.cwd !== original.cwd) {
       const sides = await childrenOf(original);
       if ([original, ...sides].some((item) => item.worktree && !item.worktree.removed)) throw new Conflict("请先移除会话工作树");
-      await copySessionFiles(store, [original, ...sides], meta.cwd);
-      for (const side of sides) await store.save({ ...side, cwd: meta.cwd });
+      if ([original, ...sides].some(atWork)) throw new Conflict("请先停止正在运行的会话和下派任务");
+      await moveSessions(store, [original, ...sides], meta.cwd, howToMove());
+      const { editsSeen, moved } = (await store.get(meta.id))!;
+      Object.assign(meta, { editsSeen, moved });
     }
     await store.save(meta);
     // A main session switched to read-only takes write rights back from its running workers at once.
@@ -1237,7 +1237,7 @@ export async function createApp(opts: { store: Store; port: number; token: strin
     const supersede = retry ? [previous!.id] : history.slice(userIndex).map(({ id }) => id);
     // An edited message stands for the old one: what went with that goes with it, as far as the user left it.
     const files = retry || !attachments ? user.attachments : await checkedAttachments(meta, attachments);
-    return c.json(await runner.start(meta, text ?? user.content, config, files, { supersede, reuse: retry ? user : undefined, options, specs: specs ?? user.specs, edits: user.edits, view: await sharedView(meta, view) }), 202);
+    return c.json(await runner.start(meta, text ?? user.content, config, files, { supersede, reuse: retry ? user : undefined, options, specs: specs ?? user.specs, edits: user.edits, moved: user.moved, view: await sharedView(meta, view) }), 202);
   });
   app.post("/api/sessions/:id/stop", async (c) => { await runner.stop(c.var.session.id); return c.json({ ok: true }); });
   app.post("/api/sessions/:id/close-side", (c) => {
@@ -1274,7 +1274,9 @@ export async function createApp(opts: { store: Store; port: number; token: strin
   app.get("/dev/typography", serveStatic({ path: join(assetRoot, "index.html") }));
   // A new Antigravity version can bring new models (Gemini Helium came with agy 1.6): read its model list once per
   // version, in the background, so that the pickers offer them before the first turn.
-  if (!opts.factory) void refreshModels(store, "google").then((changed) => { if (changed) runner.announce("", { type: "models", runtimeId: "google" }); }).catch(() => undefined);
+  if (!opts.factory) for (const [id, { modelsByVersion }] of Object.entries(agents)) if (modelsByVersion) {
+    void refreshModels(store, id).then((changed) => { if (changed) runner.announce("", { type: "models", runtimeId: id }); }).catch(() => undefined);
+  }
   return { app, runner, delegations, onDelegationNotice: (listener: (id: string, text: string) => void) => noticeListeners.add(listener) };
 }
 
@@ -1330,10 +1332,6 @@ if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
   });
   if (process.env.RYMOUX_EXECUTABLE) watchNotices(runner, store, (id, state, title) => {
     process.stdout.write("notice " + JSON.stringify({ id, state, title }) + "\n");
-  });
-  process.on("rymoux:deepseek-key-updated", (key: string | null) => {
-    setDesktopDeepSeekKey(key);
-    runner.clearFailure("deepseek");
   });
   const server = serve({ fetch: app.fetch, hostname: "127.0.0.1", port }, () => {
     console.log(`rymoux http://127.0.0.1:${port}/?token=${token}`);

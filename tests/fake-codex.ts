@@ -23,7 +23,19 @@ const server = agent()
   .onRequest("turn/start", cast<TurnStartParams>, async ({ params, client }) => {
     const { threadId } = params;
     const turnId = "turn-fixture";
-    await client.notify("item/agentMessage/delta", { threadId, turnId, itemId: "message", delta: "fixture reply" });
+    const said = async (id: string, phase: string, ...deltas: string[]) => {
+      const item = { type: "agentMessage", id, phase, text: "" };
+      await client.notify("item/started", { threadId, turnId, item });
+      for (const delta of deltas) await client.notify("item/agentMessage/delta", { threadId, turnId, itemId: id, delta });
+      await client.notify("item/completed", { threadId, turnId, item: { ...item, text: deltas.join("") } });
+    };
+    await said("remark-1", "commentary", "我先核对", "文件。");
+    const command = { type: "commandExecution", id: "command", command: "ls", commandActions: [], status: "completed" };
+    await client.notify("item/started", { threadId, turnId, item: { ...command, status: "inProgress" } });
+    await client.notify("item/completed", { threadId, turnId, item: command });
+    await said("remark-2", "commentary", "文件都在，现在写答案。");
+    await said("message", "final_answer", "fixture reply");
+    await said("message-2", "final_answer", "second ", "piece");
     // Two model calls in one turn, on a thread that already had usage from earlier turns.
     const usage = (input: number, cached: number, output: number) => ({ totalTokens: input + output, inputTokens: input, cachedInputTokens: cached, cacheWriteInputTokens: 0, outputTokens: output, reasoningOutputTokens: 0 });
     await client.notify("thread/tokenUsage/updated", { threadId, turnId, tokenUsage: { total: usage(1500, 1000, 100), last: usage(500, 0, 50), modelContextWindow: null } });

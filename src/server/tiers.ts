@@ -56,5 +56,5 @@ export function tierGuide(settings: DelegationSettings) {
     settings.tiers.map((tier) => `- ${tier.name}：${tier.purpose || "（未写用途）"}；${abilities(tier)}`).join("\n");
 }
 
-/** Runtimes measured unable to go online as workers, with the reason shown in settings (see design §22). */
+/** Runtimes measured unable to go online as workers, with the reason shown in settings (see docs/design.md, 下派). */
 export const webUnsupported: Record<string, string> = {};

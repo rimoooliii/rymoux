@@ -32,7 +32,7 @@ await writeFile(join(project, "notes.md"), "# Notes\n\nThe trace is a class func
 const store = new Store(join(root, "data"));
 await store.init();
 const settings = await store.settings();
-settings.runtimes = settings.runtimes.filter(({ id }) => ["claude", "dsh", "deepseek"].includes(id));
+settings.runtimes = settings.runtimes.filter(({ id }) => ["claude", "dsh"].includes(id));
 settings.activeRuntimeId = "claude";
 const agent = (name: string) => ({ command: process.execPath, args: ["--import", import.meta.resolve("tsx"), resolve("tests", name)] });
 Object.assign(settings.runtimes.find(({ id }) => id === "claude")!, agent("fake-agent.ts"));

@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, test } from "vitest";
 import { createApp } from "../src/server/index.js";
-import { Store } from "../src/server/store.js";
+import { record, Store } from "../src/server/store.js";
 import { loadProject, projectMacros } from "../src/server/project.js";
 import type { Attachment } from "../src/server/types.js";
 
@@ -27,7 +27,7 @@ test("uploads source as inert text and retains binary files without enabling arb
     for (const [name, mime] of [["网页.HTML", "text/html"], ["file.js", "application/javascript"], ["file.ts", "video/mp2t"], ["page.htm", ""]]) {
       const saved = await upload(new File([source], name, { type: mime }));
       expect(saved).toMatchObject({ name, mimeType: "text/plain", kind: "file" });
-      expect(saved.path.endsWith("." + name.split(".").at(-1)!.toLowerCase())).toBe(true);
+      expect(saved.path.endsWith("/uploads/" + name)).toBe(true);
       const response = await get(saved.path);
       expect(response.headers.get("content-type")).toMatch(/^text\/plain/);
       expect(response.headers.get("content-disposition")).toBe("attachment");
@@ -39,17 +39,18 @@ test("uploads source as inert text and retains binary files without enabling arb
     for (const name of ["sample.docx", "sample.xlsx", "sample.pptx", "sample.zip", "custom.abc", "noextension", "tool.command"]) {
       const file = await upload(new File([bytes], name));
       expect(file).toMatchObject({ name, kind: "file", size: bytes.length });
-      expect(file.path).toMatch(/^attachments\/[^/]+\.(docx|xlsx|pptx|zip|bin)$/);
+      expect(file.path).toMatch(new RegExp(`^rymoux-files/[^/]+/uploads/${name}$`));
       expect(new Uint8Array(await (await get(file.path)).arrayBuffer())).toEqual(bytes);
     }
     const folder = join(store.sessionDir(session.id), "attachments");
+    await mkdir(folder);
     await writeFile(join(folder, "local.html"), source);
     await symlink(join(folder, "local.html"), join(folder, "2026-12-13_123456_1.html"));
     expect((await get("attachments/2026-12-13_123456_1.html")).status).toBe(400);
   } finally { await rm(root, { recursive: true, force: true }); }
 });
 
-test("uploads to the configured directory, rejects traversal, symlinks and oversized or unsupported files", async () => {
+test("a conversation from before uploads to the configured directory; rejects traversal, symlinks and oversized or unsupported files", async () => {
   const root = await mkdtemp(join(tmpdir(), "rymoux-files-"));
   const cwd = join(root, "workspace");
   const store = new Store(join(root, "store"));
@@ -62,6 +63,7 @@ test("uploads to the configured directory, rejects traversal, symlinks and overs
     await writeFile(join(cwd, "untrusted.html"), "<script>throw new Error()</script>");
     const { app } = await createApp({ store, port: 4317, token: "test-token" });
     const session = await store.create({ cwd }, "google");
+    await store.append(session.id, record("user", "以前的问题"));
     const base = "/api/sessions/" + session.id;
     const headers = { host: "127.0.0.1:4317", cookie: "rymoux=test-token" };
     const payload = new FormData();
@@ -81,7 +83,7 @@ test("uploads to the configured directory, rejects traversal, symlinks and overs
       headers: { ...headers, "content-length": String(51 * 1024 * 1024) } })).status).toBe(413);
     expect(await projectMacros(cwd)).toContain("providecommand");
     await rm(join(cwd, ".aiclient/project.json"));
-    expect(await loadProject(cwd)).toMatchObject({ attachmentsDir: "attachments", injectForNoFileAccess: ["AGENTS.md"] });
+    expect(await loadProject(cwd)).toMatchObject({ attachmentsDir: "attachments" });
     expect(await projectMacros(cwd)).toBe("");
   } finally { await rm(root, { recursive: true, force: true }); }
 });

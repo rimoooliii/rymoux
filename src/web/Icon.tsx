@@ -1,7 +1,7 @@
 import type { SVGProps } from "react";
 import {
   BookOpen, ArrowDown, ArrowUp, Check, ChevronLeft, ZoomOut, CircleCheck, Circle, ListChecks, ChevronDown, ChevronRight, ChevronUp, FileDiff, GitBranch, CodeXml, Copy, Download, Ellipsis, Eye, FilePen, Folder, FolderInput, FolderOpen, Hand, History,
-  Info, Lock, MessageSquareQuote, PanelLeft, PanelRight, Play, Paperclip, Pencil, Pin, PinOff, Plus, Power, RotateCcw, Search, Settings, ShieldCheck,
+  Info, Lock, Maximize2, MessageSquareQuote, PanelLeft, PanelRight, Play, Paperclip, Pencil, Pin, PinOff, Plus, Power, RotateCcw, Search, Settings, ShieldCheck,
   ScrollText, SquarePen, SquareTerminal, Square, Trash2, ChevronsLeft, ChevronsRight, Undo2, Redo2, Upload, UserRound, Wrench, X, Zap, ZoomIn,
 } from "lucide-react";
 
@@ -18,7 +18,7 @@ const icons = {
   edit: Pencil, folder: Folder, folderOpen: FolderOpen, move: FolderInput, gear: Settings, info: Info, lock: Lock, panel: PanelLeft,
   paperclip: Paperclip, persona: UserRound, pin: Pin, unpin: PinOff, plus: Plus, retry: RotateCcw, compose: SquarePen,
   search: Search, stop: Square, play: Play, terminal: SquareTerminal, foldMain: ChevronsLeft, showMain: ChevronsRight, undo: Undo2, redo: Redo2, trash: Trash2, wrench: Wrench, side: PanelRight, close: X, quote: MessageSquareQuote,
-  code: CodeXml, download: Download, zoom: ZoomIn, zoomOut: ZoomOut, history: History, power: Power,
+  code: CodeXml, download: Download, zoom: ZoomIn, zoomOut: ZoomOut, larger: Maximize2, history: History, power: Power,
   readOnly: Eye, manual: Hand, edits: FilePen, auto: Zap, shield: ShieldCheck, diff: FileDiff, branch: GitBranch, agents: Robots, spec: ScrollText, upload: Upload,
 };
 export type IconName = keyof typeof icons;

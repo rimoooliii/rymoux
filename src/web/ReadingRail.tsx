@@ -5,10 +5,7 @@ import { inkMarkdown } from "./ink.js";
 import { Icon } from "./Icon.js";
 import { say } from "../i18n/index.js";
 import { useLanguage } from "./language.js";
-
-// Survives eviction from the four mounted panes. No message text goes into this map.
-// An absent entry means this conversation is following the latest reply.
-const positions = new Map<string, { id: string; offset: number }>();
+import { keepPlace, placeOf } from "./places.js";
 
 function excerpt(message: Message) {
   return inkMarkdown(plainLayers(message.content), "plain").trim().slice(0, 240) ||
@@ -30,13 +27,15 @@ export const ReadingRail = memo(function ReadingRail({ begin, sessionId, message
     const thread = box.querySelector<HTMLElement>(".thread")!;
     const items = thread.children;
     let bottom = 0;
+    // Kept beyond the four mounted panes and the end of the app (places.ts).
+    const position = () => placeOf(sessionId).reading, follow = () => { if (position()) keepPlace(sessionId, { reading: undefined }); };
     const restore = () => {
-      const saved = positions.get(sessionId);
+      const saved = position();
       const index = saved && messages.findIndex(message => message.id === saved.id);
       if (saved && index !== undefined && index >= 0) {
         box.scrollTop += items[index].getBoundingClientRect().top - box.getBoundingClientRect().top - saved.offset;
       } else {
-        positions.delete(sessionId);
+        follow();
         box.scrollTop = box.scrollHeight;
         bottom = box.scrollTop;
       }
@@ -44,9 +43,9 @@ export const ReadingRail = memo(function ReadingRail({ begin, sessionId, message
     function remember() {
       if (!box.clientHeight) return;
       // WebKit may deliver the scroll event from restore after fonts have increased the height.
-      if ((!positions.has(sessionId) && box.scrollTop >= bottom) || box.scrollHeight - box.clientHeight - box.scrollTop <= 2) {
+      if ((!position() && box.scrollTop >= bottom) || box.scrollHeight - box.clientHeight - box.scrollTop <= 2) {
         bottom = box.scrollTop;
-        positions.delete(sessionId);
+        follow();
         setActive(turns.length - 1);
         return;
       }
@@ -58,7 +57,7 @@ export const ReadingRail = memo(function ReadingRail({ begin, sessionId, message
         if (items[mid].getBoundingClientRect().top <= top + 14) lo = mid;
         else hi = mid;
       }
-      positions.set(sessionId, { id: messages[lo].id, offset: items[lo].getBoundingClientRect().top - top });
+      keepPlace(sessionId, { reading: { id: messages[lo].id, offset: items[lo].getBoundingClientRect().top - top } });
       setActive(turns.findLastIndex(index => index <= lo));
     }
     restore();
@@ -69,7 +68,7 @@ export const ReadingRail = memo(function ReadingRail({ begin, sessionId, message
     let settle: ReturnType<typeof setTimeout> | undefined;
     const observer = new ResizeObserver(() => {
       if (!box.clientWidth) return;
-      if (!positions.has(sessionId)) restore();
+      if (!position()) restore();
       else if (width !== box.clientWidth) { clearTimeout(settle); settle = setTimeout(restore, 120); }
       width = box.clientWidth;
     });

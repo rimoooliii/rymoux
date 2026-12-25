@@ -74,7 +74,16 @@ try {
   assert.ok(await height() < original);
   await handle.dblclick();
   assert.equal(await height(), original);
+  // It can be pulled higher than its text, empty too (UX22), and is small again once the text is gone.
+  const pull = async (up: number) => { const box = (await handle.boundingBox())!, x = box.x + box.width / 2, y = box.y + 7; await page.mouse.move(x, y); await page.mouse.down(); await page.mouse.move(x, y - up, { steps: 4 }); await page.mouse.up(); };
+  await input.fill("短");
+  const one = await height();
+  await pull(200);
+  assert.ok(Math.abs(await height() - one - 200) < 2, "pulled higher than the text");
+  await pull(5000);
+  assert.ok(Math.abs(await height() - await page.evaluate(() => innerHeight * 0.75)) < 2, "at most three quarters of the window");
   await input.fill("");
+  assert.equal(await height(), one);
   const paragraph = main.locator("article.assistant .markdown p").last();
   await flow.evaluate(el => { el.scrollTop = el.scrollHeight; });
   await main.locator(".turn-marks button:last-child[aria-current]").waitFor();

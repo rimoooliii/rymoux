@@ -162,7 +162,7 @@ for (const kind of ["a folder without Git", "a Git repository"]) test("a turn is
   expect((await undo({ choice: "all" })).status).toBe(200);
   expect(await text("b.py")).toBe("b = 1\n");
   // Nothing of Rymoux's is left in the folder, and only the newest turns are held.
-  expect((await readdir(project)).filter((name) => name.includes("rymoux") && name !== ".rymoux")).toEqual([]);
+  expect((await readdir(project)).filter((name) => name.includes("rymoux"))).toEqual([]);
   const versions = await versionStore(project, join(root, "data"));
   await writeFile(at("a.py"), "a = 9\n");
   const now = (await snapshot(versions))!;

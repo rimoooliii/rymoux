@@ -1,14 +1,14 @@
 // The code column: the open files as tabs, the editor, and a file list that slides out of the way. Loaded when first used.
 import { openSearchPanel } from "@codemirror/search";
 import { EditorView } from "@codemirror/view";
-import { lazy, Suspense, useCallback, useEffect, useRef, useState, useSyncExternalStore, type CSSProperties, type DragEvent, type ReactNode } from "react";
+import { lazy, Suspense, useEffect, useRef, useState, useSyncExternalStore, type CSSProperties, type DragEvent, type ReactNode } from "react";
 import type { FolderEntry } from "../server/code.js";
-import { api, fileUrl } from "./api.js";
+import { api } from "./api.js";
 import { docOf, docsVersion, lockDocs, openDoc, resolveClash, retrySave, showLine, subscribeDocs, textNow, type Doc } from "./codeDocs.js";
 import { codeColumn, fileName, type CodeRef, type OpenFile } from "./codeLink.js";
-import { FigureContext, WorkspaceFigure } from "./Figure.js";
 import { Icon } from "./Icon.js";
 import { QuoteButtons } from "./Message.js";
+import { filePlace, keepFilePlace } from "./places.js";
 import { readPreference, writePreference } from "./preferences.js";
 import { askConfirm, askText, MenuItem, MenuSeparator } from "./ui.js";
 import { desktopHandlers } from "./desktop.js";
@@ -16,7 +16,8 @@ import { FileMenu } from "./FileMenu.js";
 import { clearRun, runOf, runsVersion, startRun, stopRun, subscribeRuns } from "./codeRuns.js";
 import { codeFile } from "../server/codeFiles.js";
 import type { FolderResults } from "../server/folders.js";
-import { isPage, isTable, PagePreview, PdfPreview, TablePreview } from "./CodePreview.js";
+import { ImagePreview, isMarkdown, isPage, isTable, MarkdownPreview, PagePreview, PdfPreview, TablePreview } from "./CodePreview.js";
+import { focusColumn, fold, walk } from "./keyboard.js";
 import { type Label, inLanguage, locale, say } from "../i18n/index.js";
 
 const TerminalView = lazy(() => import("./TerminalView.js").then(({ TerminalView }) => ({ default: TerminalView })));
@@ -55,22 +56,27 @@ function FileTree({ session, active, revision, open, menu }: { session: string; 
       </li>;
     });
   }
-  return <nav className="code-tree" aria-label={say("文件")}><ul>{level("", 0)}</ul></nav>;
+  return <nav className="code-tree" aria-label={say("文件")} onKeyDown={(event) => {
+    if (!walk(event, event.currentTarget, ".tree-row")) fold(event, (node) => node.closest("ul")?.parentElement?.querySelector<HTMLElement>(":scope > .tree-row"));
+  }}><ul>{level("", 0)}</ul></nav>;
 }
 
+/** The last line that was asked for and shown: coming back to the file later leaves it where it was then. */
+let shownLine = 0;
 function Editor({ doc, line, quote }: { doc: Doc; line?: { number: number; token: number }; quote: CodeQuote }) {
   const holder = useRef<HTMLDivElement>(null);
   const [selection, setSelection] = useState<{ x: number; y: number; text: string; ref: CodeRef }>();
   useEffect(() => {
     const view = new EditorView({ parent: holder.current!, state: doc.state! });
     doc.view = view;
-    if (doc.scroll) requestAnimationFrame(() => { view.scrollDOM.scrollTop = doc.scroll ?? 0; });
-    return () => { doc.scroll = view.scrollDOM.scrollTop; doc.state = view.state; doc.view = undefined; view.destroy(); };
+    const { top } = filePlace(doc.session, doc.path);
+    if (top) requestAnimationFrame(() => { view.scrollDOM.scrollTop = top; });
+    return () => { doc.state = view.state; doc.view = undefined; view.destroy(); };
   }, [doc]);
   // After the effect that made the view: a new target scrolls it, also when the same line is asked for again.
-  useEffect(() => { if (line && doc.view) requestAnimationFrame(() => { if (doc.view) showLine(doc.view, line.number); }); }, [doc, line?.token]);
+  useEffect(() => { if (line && line.token > shownLine) { shownLine = line.token; requestAnimationFrame(() => { if (doc.view) showLine(doc.view, line.number); }); } }, [doc, line?.token]);
   useEffect(() => {
-    const node = holder.current!;
+    const node = holder.current!, { scrollDOM } = doc.view!;
     let dragging = false;
     const update = () => {
       const view = doc.view, range = view?.state.selection.main;
@@ -84,14 +90,20 @@ function Editor({ doc, line, quote }: { doc: Doc; line?: { number: number; token
     };
     const down = (event: PointerEvent) => { if (!(event.target as Element).closest(".selection-quote")) { dragging = true; setSelection(undefined); } };
     const up = () => { if (dragging) { dragging = false; setTimeout(update); } };
-    const clear = () => setSelection(undefined);
+    const clear = () => setSelection(undefined), scrolled = () => { clear(); keepFilePlace(doc.session, doc.path, { top: scrollDOM.scrollTop }); };
     document.addEventListener("pointerdown", down);
     document.addEventListener("pointerup", up);
     node.addEventListener("keyup", update);
     node.addEventListener("focusout", clear);
-    doc.view!.scrollDOM.addEventListener("scroll", clear);
-    return () => { document.removeEventListener("pointerdown", down); document.removeEventListener("pointerup", up); node.removeEventListener("keyup", update); node.removeEventListener("focusout", clear); };
+    scrollDOM.addEventListener("scroll", scrolled);
+    return () => { document.removeEventListener("pointerdown", down); document.removeEventListener("pointerup", up); node.removeEventListener("keyup", update); node.removeEventListener("focusout", clear); scrollDOM.removeEventListener("scroll", scrolled); };
   }, [doc]);
+  useEffect(() => {
+    // ⌘L takes the selection to the conversation.
+    const take = (event: Event) => { if (selection) { event.preventDefault(); quote.here(selection.text, selection.ref); setSelection(undefined); } };
+    window.addEventListener("rymoux:quote-code", take);
+    return () => window.removeEventListener("rymoux:quote-code", take);
+  }, [selection]);
   const act = (run: (text: string, ref: CodeRef) => void) => () => { if (selection) run(selection.text, selection.ref); };
   return <>
     <div ref={holder} className="code-editor" />
@@ -127,14 +139,35 @@ function RunOutput({ session, edit, askAgent, height, handle }: { session: strin
   </section>;
 }
 
+/** A long name gives way in its middle: what kind of file it is always shows. */
+function TabName({ name }: { name: string }) {
+  const dot = name.lastIndexOf("."), stem = dot > 0 ? name.slice(0, dot) : name;
+  return <><span className="tab-stem">{stem}</span>{name.slice(stem.length)}</>;
+}
+
 const statusText: Record<Doc["status"], Label> = { saved: "已保存", dirty: "正在保存…", saving: "正在保存…", conflict: "有两个版本", error: "没有保存" };
 const kindText: Record<string, Label> = { loading: "正在读取…", other: "这个文件不是文字，代码栏打不开。", large: "文件超过 2 MB，请用本机程序打开。" };
 
-export function CodePane({ session, cwd, files, active, line, locked, revision, quote, select, closeFile, close, system, ask, report, tabs, terminal, setTerminal, folded, fold, leading, drop }: {
+/** Nothing open here yet: a file is made, chosen from the list, or dropped from the Finder. */
+function BlankTab({ locked, listed, list, create }: { locked: boolean; listed: boolean; list: () => void; create: (path: string) => Promise<void> }) {
+  const [path, setPath] = useState(""), [problem, setProblem] = useState<string>();
+  return <div className="code-empty blank-tab">
+    <form onSubmit={(event) => { event.preventDefault(); if (path.trim() && !locked) void create(path).catch((error: Error) => setProblem(error.message)); }}>
+      <input className="blank-path" type="text" aria-label={say("新文件的路径")} placeholder={say("新文件的路径，例如 src/a.py")} spellCheck={false} autoComplete="off" value={path} disabled={locked} onChange={(event) => { setPath(event.target.value); setProblem(undefined); }} />
+      <button type="submit" className="button" disabled={locked || !path.trim()}>{say("新建文件")}</button>
+    </form>
+    {problem && <p className="blank-problem" role="alert">{problem}</p>}
+    {!listed && <button type="button" className="button" onClick={list}>{say("打开文件")}</button>}
+    <p>{locked ? say("AI 正在改文件，先不能新建；可以打开来看。") : listed ? say("也可以从左边的列表选一个，或把文件从访达拖到这里。") : say("也可以把文件从访达拖到这里。")}</p>
+  </div>;
+}
+export function CodePane({ session, cwd, files, active, line, locked, revision, quote, select, show, closeFile, close, system, ask, report, tabs, terminal, setTerminal, folded, fold, leading, drop, create }: {
+  /** The open files; "" is the blank tab, where one is chosen or made. */
   session: string; cwd?: string; files: string[]; active?: string; line?: { number: number; token: number }; locked: boolean;
   /** Counts up after every turn: the file list is read again. */
   revision: number;
-  quote: CodeQuote; select: (path: string) => void; closeFile: (path: string) => void; close: () => void;
+  quote: CodeQuote; /** `show`: goes to one of the open tabs. */
+  select: (path: string) => void; show: (path: string) => void; closeFile: (path: string) => void; close: () => void;
   /** Opens a file with another program, or shows it in the Finder. */
   system: OpenFile;
   /** Under the code: the terminal, or else the last run's output. */
@@ -143,6 +176,8 @@ export function CodePane({ session, cwd, files, active, line, locked, revision, 
   folded: boolean; fold?: () => void; leading?: ReactNode;
   /** Files dropped from the Finder, by their paths. */
   drop: (paths: string[]) => void;
+  /** Makes a file, or opens the one that is there. */
+  create: (path: string) => Promise<void>;
   /** Sends a message in the main conversation. */
   ask: (text: string) => void; report: (reason: unknown) => void;
   /** In the side panel: its tabs, above this pane's own. */
@@ -153,7 +188,7 @@ export function CodePane({ session, cwd, files, active, line, locked, revision, 
   const setListed = (open: boolean) => { showList(open); writePreference("codeList", open ? "open" : "closed"); };
   const [menu, setMenu] = useState<{ x: number; y: number; path: string; file: boolean }>();
   const pane = useRef<HTMLElement>(null);
-  useEffect(() => { for (const path of files) openDoc(session, path); }, [session, files]);
+  useEffect(() => { for (const path of files) if (path) openDoc(session, path); }, [session, files]);
   useEffect(() => { lockDocs(session, locked); }, [session, locked]);
   useEffect(() => { if (!files.length) showList(true); }, [files.length]);
   // A pane that gets narrow puts its list away, which would cover the code there; wide again, it is as the user left it.
@@ -182,6 +217,8 @@ export function CodePane({ session, cwd, files, active, line, locked, revision, 
   const [results, setResults] = useState<FolderResults>();
   const [dismissed, setDismissed] = useState<number>();
   const [changed, setChanged] = useState(0);
+  // The tab in front stays in view, also when the buttons beside the tabs leave them less room.
+  useEffect(() => { pane.current!.querySelector('.code-tabs [aria-selected="true"]')?.scrollIntoView({ block: "nearest", inline: "nearest" }); }, [active, files, doc?.kind, locked, running]);
   const resultsAt = running ? undefined : doc?.hash;
   useEffect(() => {
     let live = true;
@@ -208,9 +245,9 @@ export function CodePane({ session, cwd, files, active, line, locked, revision, 
     const paths = await desktopHandlers()?.droppedFiles?.postMessage(null);
     if (paths?.length) drop(paths); else report(new Error(say("只有 Mac 版的 Rymoux 能从访达拖入文件")));
   }
-  // Tables show as tables and pages as code, until switched.
-  const [switched, setSwitched] = useState<string[]>([]);
-  const preview = doc?.kind === "text" && (isTable(doc.path) ? !switched.includes(doc.path) : isPage(doc.path) && switched.includes(doc.path));
+  // Tables show as tables, Markdown as it reads and pages as code, until switched.
+  const switched = Boolean(doc && filePlace(session, doc.path).switched), [, redraw] = useState(0);
+  const preview = doc?.kind === "text" && doc.status !== "conflict" && (isTable(doc.path) || isMarkdown(doc.path) ? !switched : isPage(doc.path) && switched);
   async function runFile(path: string, edit = false) {
     try {
       const known = await api<{ command?: string; confirmed: boolean }>(`/sessions/${session}/command?path=${encodeURIComponent(path)}`);
@@ -241,15 +278,15 @@ export function CodePane({ session, cwd, files, active, line, locked, revision, 
     {results.old.length > 0 && <button type="button" className="result-old" onClick={() => void settle()}>{say("旧结果 {count} 个…", { count: results.old.length })}</button>}
     {!run && <button type="button" className="icon-button" aria-label={say("收起结果")} title={say("收起")} onClick={() => setDismissed(results.at)}><Icon name="close" size={13} /></button>}
   </div>;
-  const openFigure = useCallback<OpenFile>((path) => system(path), [session]);
   const note = doc && (doc.kind === "missing" ? inLanguage(doc.message) : kindText[doc.kind] && say(kindText[doc.kind]));
   const fileTabs = <div className="side-tabs code-tabs" role="tablist" aria-label={say("打开的文件")}>
-      <button type="button" className={"icon-button" + (listed ? " on" : "")} aria-label={say("文件列表")} aria-pressed={listed} title={listed ? say("收起文件列表") : say("展开文件列表")} onClick={() => setListed(!listed)}><Icon name="folder" size={15} /></button>
-      {files.map((path) => <div key={path} role="tab" tabIndex={0} aria-selected={path === active} className={"side-tab" + (path === active ? " active" : "")} title={path} onContextMenu={(event) => { event.preventDefault(); setMenu({ x: event.clientX, y: event.clientY, path, file: !path.startsWith("/") }); }}
-        onClick={() => select(path)} onKeyDown={(event) => { if (event.key === "Enter") select(path); }}>
-        <span className="side-tab-label">{fileName(path)}</span>
-        <button type="button" aria-label={say("关闭 {fileName}", { fileName: fileName(path) })} title={say("关闭")} onClick={(event) => { event.stopPropagation(); closeFile(path); }}><Icon name="close" size={12} /></button>
+      <button type="button" className={"icon-button" + (listed ? " on" : "")} data-key="files" aria-label={say("文件列表")} aria-pressed={listed} title={(listed ? say("收起文件列表") : say("展开文件列表")) + "（⌘O）"} onClick={() => setListed(!listed)}><Icon name="folder" size={15} /></button>
+      {files.map((path) => <div key={path} role="tab" tabIndex={0} aria-selected={path === active} className={"side-tab" + (path === active ? " active" : "")} title={path || say("新标签@@代码")} onContextMenu={(event) => { event.preventDefault(); if (path) setMenu({ x: event.clientX, y: event.clientY, path, file: !path.startsWith("/") }); }}
+        onClick={() => show(path)} onKeyDown={(event) => { if (event.key === "Enter") show(path); }}>
+        <span className="side-tab-label">{path ? <TabName name={fileName(path)} /> : say("新标签@@代码")}</span>
+        <button type="button" aria-label={say("关闭 {fileName}", { fileName: path ? fileName(path) : say("新标签@@代码") })} title={say("关闭") + (path === active ? "（⌘W）" : "")} onClick={(event) => { event.stopPropagation(); closeFile(path); }}><Icon name="close" size={12} /></button>
       </div>)}
+      <button type="button" className="icon-button side-new" aria-label={say("新标签@@代码")} title={say("新标签：新建或打开文件")} onClick={() => { select(""); focusColumn(tabs ? "side" : "code"); }}><Icon name="plus" size={15} /></button>
     </div>;
   return <section ref={pane} className="main side-session code-pane-body" aria-label={say("代码")}
     onDragOverCapture={(event) => { if (!hasFiles(event)) return; event.preventDefault(); event.stopPropagation(); event.dataTransfer.dropEffect = "copy"; setDropping(true); }}
@@ -260,11 +297,11 @@ export function CodePane({ session, cwd, files, active, line, locked, revision, 
       <div className="pane-lead">{leading}{fold && <button type="button" className="icon-button" aria-label={folded ? say("展开主会话") : say("收起主会话")} title={(folded ? say("展开主会话") : say("收起主会话")) + "（⌘⇧J）"} onClick={fold}><Icon name={folded ? "showMain" : "foldMain"} /></button>}{tabs ?? fileTabs}</div>
       <div className="pane-actions">
         {locked ? <span className="code-status">{say("AI 操作中，只能看")}</span> : doc?.kind === "text" && <span className={"code-status " + doc.status} role="status">{say(statusText[doc.status])}</span>}
-        {doc?.kind === "text" && (isTable(doc.path) || isPage(doc.path)) && <button type="button" className="run-button" onClick={() => setSwitched(switched.includes(doc.path) ? switched.filter((path) => path !== doc.path) : [...switched, doc.path])}>
-          {preview ? isTable(doc.path) ? say("看文字") : say("看代码") : isTable(doc.path) ? say("看表格") : say("预览")}</button>}
+        {doc?.kind === "text" && (isTable(doc.path) || isPage(doc.path) || isMarkdown(doc.path)) && <button type="button" className="run-button" data-key="source" title={say("切换显示方式（⌘⇧V）")} onClick={() => { keepFilePlace(session, doc.path, { switched: !switched }); redraw((count) => count + 1); }}>
+          {isMarkdown(doc.path) ? preview ? say("看源文件") : say("看渲染后") : preview ? isTable(doc.path) ? say("看文字") : say("看代码") : isTable(doc.path) ? say("看表格") : say("预览")}</button>}
         <button type="button" className={"icon-button" + (terminal ? " on" : "")} aria-label={say("终端")} aria-pressed={terminal} title={terminal ? say("收起终端，里面的程序继续运行（⌃`）") : say("终端（⌃`）")} onClick={() => setTerminal(!terminal)}><Icon name="terminal" size={15} /></button>
-        {running ? <button type="button" className="run-button" title={say("停止运行")} onClick={() => void stopRun(session).catch(report)}><Icon name="stop" size={12} />{say("停止")}</button>
-          : doc?.kind === "text" && codeFile.test(doc.path) && <button type="button" className="run-button" title={say("运行这个文件")} onClick={() => void runFile(doc.path)}><Icon name="play" size={12} />{say("运行")}</button>}
+        {running ? <button type="button" className="run-button" data-key="run" title={say("停止运行（⌘R）")} onClick={() => void stopRun(session).catch(report)}><Icon name="stop" size={12} />{say("停止")}</button>
+          : doc?.kind === "text" && codeFile.test(doc.path) && <button type="button" className="run-button" data-key="run" title={say("运行这个文件（⌘R）")} onClick={() => void runFile(doc.path)}><Icon name="play" size={12} />{say("运行")}</button>}
         <button type="button" className="icon-button" aria-label={tabs ? say("隐藏侧栏") : say("合上代码栏")} title={tabs ? say("隐藏侧栏（⌘.）") : say("合上代码栏（⌘J）")} onClick={close}><Icon name={tabs ? "side" : "close"} /></button>
       </div>
     </header>
@@ -276,12 +313,13 @@ export function CodePane({ session, cwd, files, active, line, locked, revision, 
       <div className="code-split">
         {listed && <FileTree session={session} active={active} revision={revision + changed} open={(path) => { select(path); if (pane.current!.clientWidth < 520) showList(false); }} menu={(x, y, path, file) => setMenu({ x, y, path, file })} />}
         <div className="code-view">
-          {!doc ? <p className="code-empty">{say("从左边的列表选一个文件，或把文件从访达拖到这里。")}</p>
-            : preview && isTable(doc.path) ? <TablePreview key={doc.path} path={doc.path} text={textNow(doc)} />
+          {!doc ? <BlankTab locked={locked} listed={listed} list={() => setListed(true)} create={async (path) => { await create(path); setChanged((count) => count + 1); }} />
+            : preview && isTable(doc.path) ? <TablePreview key={doc.path} session={session} path={doc.path} text={textNow(doc)} />
+            : preview && isMarkdown(doc.path) ? <MarkdownPreview key={doc.path} session={session} cwd={cwd} path={doc.path} text={textNow(doc)} open={(path, how) => path && !how?.system && !how?.reveal ? select(path) : system(path, how)} />
             : preview ? <PagePreview session={session} path={doc.path} version={doc.hash} />
-            : doc.kind === "pdf" ? <PdfPreview session={session} path={doc.path} version={revision + changed} />
+            : doc.kind === "pdf" ? <PdfPreview key={doc.path} session={session} path={doc.path} version={revision + changed} open={() => system(doc.path)} />
             : doc.kind === "text" && doc.state ? <Editor key={doc.path} doc={doc} line={line} quote={quote} />
-            : doc.kind === "image" ? <div className="code-figure markdown"><FigureContext.Provider value={{ open: openFigure }}><WorkspaceFigure key={revision} src={fileUrl(session, doc.path) + "&v=" + revision} /></FigureContext.Provider></div>
+            : doc.kind === "image" ? <ImagePreview key={doc.path} session={session} path={doc.path} version={revision + changed} open={() => system(doc.path)} />
             : <div className="code-empty"><p>{note}</p>{["other", "large"].includes(doc.kind) && <button type="button" className="button" onClick={() => system(doc.path)}>{say("用本机程序打开")}</button>}</div>}
         </div>
       </div>

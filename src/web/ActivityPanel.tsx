@@ -12,7 +12,9 @@ import type { OpenFile } from "./codeLink.js";
 import { FileRows, isScratch } from "./Files.js";
 import { ImageAttachment } from "./Figure.js";
 import { watchActivity, type Activity } from "./stream.js";
+import { sizeText } from "./moving.js";
 import { askConfirm, askText, ContextMenu, MenuItem, MenuLabel, MenuSeparator, useDismiss } from "./ui.js";
+import { useFocusInside } from "./keyboard.js";
 import { inLanguage, type Label, say, builtIn, titled } from "../i18n/index.js";
 
 type Status = "queued" | "waiting" | "locked" | "running" | "needs_input" | "done" | "failed" | "timeout" | "cancelled" | "interrupted";
@@ -78,6 +80,7 @@ export function ActivityButton({ session, runtimes, open, setOpen, activity, rep
   const [shown, setShown] = useState(false);
   useLayoutEffect(() => { setShown(Boolean(open && button.current?.getClientRects().length)); }, [open]);
   useDismiss(open && shown && !menu, () => setOpen(false), () => [button.current, panel.current]);
+  useFocusInside(open && shown, panel);
 
   async function load() {
     try { setData(await api<Data>("/delegations" + (scope === "session" && session ? "?session=" + session : ""))); }
@@ -201,6 +204,14 @@ export function SideWorkspace({ session, report, openCode }: { session?: string;
 /** A workspace tab: the files the conversation's replies delivered, or its figures (newest first, still on disk). */
 function Outputs({ session, kind, report, openCode }: { session: string; kind: "files" | "figures"; report: (error: unknown) => void; openCode?: (path: string) => void }) {
   const [data, setData] = useState<{ cwd?: string; files: { path: string }[]; figures: { path: string }[] }>();
+  const [own, setOwn] = useState<{ files?: number; tmp?: { files: number; bytes: number } }>();
+  const measure = () => void api<NonNullable<typeof own>>(`/sessions/${session}/folder`).then(setOwn).catch(report);
+  useEffect(measure, [session]);
+  async function clean(bytes: number) {
+    if (!await askConfirm({ title: say("清理中间文件？"), message: say("把这个会话 tmp/ 里的文件（{size}）移到废纸篓。交付的文件和图片不受影响。", { size: sizeText(bytes) }), confirm: say("移到废纸篓") })) return;
+    await api(`/sessions/${session}/folder`, "POST", { action: "clean" });
+    measure();
+  }
   useEffect(() => { void api<NonNullable<typeof data>>(`/sessions/${session}/outputs`).then(setData).catch(report); }, [session, kind]);
   const open: OpenFile = (path, how = {}) => {
     if (path && openCode && !how.reveal && !how.system && !how.app && !opaqueFile.test(path)) return openCode(path);
@@ -213,6 +224,8 @@ function Outputs({ session, kind, report, openCode }: { session: string; kind: "
       : kind === "files" ? <FileRows files={list.map(({ path }) => path)} session={session} cwd={data.cwd} open={open} />
       : <div className="figure-grid">{list.map(({ path }) => <ImageAttachment key={path} src={fileUrl(session, path)} name={path.split("/").pop() ?? path} />)}</div>}
     <button type="button" className="workspace-folder" title={data.cwd ?? say("这个会话的工作目录")} onClick={() => open(undefined)}><Icon name="folderOpen" size={14} />{say("在访达中打开工作目录")}</button>
+    {own?.files ? <button type="button" className="workspace-folder" onClick={() => void api(`/sessions/${session}/folder`, "POST", { action: "show" }).catch(report)}><Icon name="folder" size={14} />{say("在访达中显示会话文件")}</button> : null}
+    {own?.tmp?.files ? <button type="button" className="workspace-folder" title={say("移到废纸篓")} onClick={() => void clean(own.tmp!.bytes).catch(report)}><Icon name="trash" size={14} />{say("清理中间文件（{size}）", { size: sizeText(own.tmp.bytes) })}</button> : null}
   </div>;
 }
 
@@ -221,7 +234,6 @@ function TierQuickEdit({ runtimes, report, unavailable }: { runtimes: RuntimeInf
   const [delegation, setDelegation] = useState<DelegationSettings>();
   useEffect(() => { void api<{ delegation: DelegationSettings }>("/settings").then(({ delegation }) => setDelegation(delegation)).catch(report); }, []);
   if (!delegation) return null;
-  const usable = runtimes.filter(({ id }) => id !== "deepseek");
   async function change(id: string, patch: { runtimeId?: string; model?: string }) {
     const next = { ...delegation!, tiers: delegation!.tiers.map((tier) => tier.id === id ? { ...tier, ...patch, ...(patch.runtimeId && { model: undefined, effort: undefined }) } : tier) };
     setDelegation(next);
@@ -233,7 +245,7 @@ function TierQuickEdit({ runtimes, report, unavailable }: { runtimes: RuntimeInf
       const until = unavailable.find(({ id }) => id === tier.id)?.unavailableUntil;
       return <label key={tier.id}><span>{builtIn(tier.name)}{runtimes.find(({ id }) => id === tier.runtimeId)?.installed === false ? say(" · 未安装") : until ? say(" · 暂时不可用") : ""}</span>
         <select value={tier.runtimeId} onChange={(event) => void change(tier.id, { runtimeId: event.target.value })}>
-          {usable.map(({ id, label, installed }) => <option key={id} value={id}>{label}{installed === false ? say("（未安装）") : ""}</option>)}
+          {runtimes.map(({ id, label, installed }) => <option key={id} value={id}>{label}{installed === false ? say("（未安装）") : ""}</option>)}
         </select>
         <select value={tier.model ?? ""} onChange={(event) => void change(tier.id, { model: event.target.value || undefined })}>
           <option value="">{say("默认模型")}</option>

@@ -4,27 +4,17 @@ import { existsSync } from "node:fs";
 import { randomUUID } from "node:crypto";
 import { mkdir, open, readFile, readdir, realpath, rename, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
+import { holds } from "./approvals.js";
 import type { Message, ProjectDisplay, Role, SessionMeta, SessionSummary, Settings, RuntimeConfig } from "./types.js";
+import { agents } from "./agents/index.js";
 import { defaultDelegation, normalizeDelegation } from "./tiers.js";
-
-const desktopDsh = "/Applications/DeepSeek Harness.app/Contents/Resources/runtime/cli/bin/dsh";
-const harness = {
-  id: "dsh", label: "DeepSeek Harness", kind: "acp", command: existsSync(desktopDsh) ? desktopDsh : "dsh",
-  args: ["--profile", "acp"], readOnlyMode: "read-only",
-} satisfies RuntimeConfig;
 
 export const defaultSettings: Settings = {
   activeRuntimeId: "google", debugProtocolLog: false,
-  handoff: { recentTurns: 3, maxChars: 30_000, memoryMaxChars: 15_000 },
-  delegation: defaultDelegation,
+  handoff: { recentTurns: 3, maxChars: 30_000 },
+  delegation: defaultDelegation, approvals: [],
   configCache: {},
-  runtimes: [
-    { id: "claude", label: "Claude Code", kind: "acp", command: "claude-agent-acp", readOnlyMode: "plan" },
-    { id: "codex", label: "Codex", kind: "app-server", command: "codex", args: ["app-server"], readOnlyMode: "read-only" },
-    { id: "google", label: "Antigravity", kind: "acp", command: "agy", args: ["acp"], readOnlyMode: "plan" },
-    harness,
-    { id: "deepseek", label: "DeepSeek", kind: "openai-chat", baseUrl: "https://api.deepseek.com", apiKeyEnv: "DEEPSEEK_API_KEY" },
-  ],
+  runtimes: Object.values(agents).map(({ config, app }) => app && existsSync(app) ? { ...config, command: app } : config),
 };
 
 const defaultRoles: Role[] = [{
@@ -87,18 +77,15 @@ export class Store {
     }
     const stored = await readJson<Settings>(join(this.root, "settings.json"));
     const migrated = await this.settings();
-    const runtimes = migrated.runtimes;
-    const apiIndex = runtimes.findIndex(runtime => runtime.id === "deepseek");
-    const harnessIndex = runtimes.findIndex(runtime => runtime.id === harness.id);
-    if (harnessIndex < 0) runtimes.splice(apiIndex < 0 ? runtimes.length : apiIndex, 0, harness);
-    else if (apiIndex >= 0 && harnessIndex > apiIndex) {
-      const [configured] = runtimes.splice(harnessIndex, 1);
-      runtimes.splice(apiIndex, 0, configured);
-    }
+    // Until 0.5.38 DeepSeek could also be chatted with directly, without tools. Its conversations stay; another agent goes on.
+    const runtimes = migrated.runtimes = migrated.runtimes.filter(({ kind }) => kind === "acp" || kind === "app-server");
+    for (const added of defaultSettings.runtimes) if (!runtimes.some(({ id }) => id === added.id)) runtimes.push({ ...added, readOnlyMode: added.readOnlyMode });
+    if (!runtimes.some(({ id }) => id === migrated.activeRuntimeId)) migrated.activeRuntimeId = runtimes.find(({ id }) => id === defaultSettings.activeRuntimeId)?.id ?? runtimes[0].id;
     if (JSON.stringify(stored) !== JSON.stringify(migrated)) await this.saveSettings(migrated);
     this.histories.clear();
     for (const meta of await this.list()) {
       if (!this.histories.has(meta.id)) await this.indexHistory(meta.id);
+      if (!runtimes.some(({ id }) => id === meta.runtimeId)) { meta.runtimeId = migrated.activeRuntimeId; await this.save(meta); }
       if (!meta.inFlight && !Object.values(meta.bindings ?? {}).some((binding) => binding.inFlight)) continue;
       const messages = await this.messages(meta.id);
       if (messages.at(-1)?.role === "user") {
@@ -134,12 +121,6 @@ export class Store {
     const latest = (this.histories.get(id) ?? await this.indexHistory(id)).seq;
     const legacy = { ...meta.binding, lastSyncedSeq: latest };
     return { ...meta, bindings: { [legacy.runtimeId]: legacy, ...meta.bindings }, binding: undefined };
-  }
-  async transcriptMeta(meta: SessionMeta) {
-    if (!meta.parentId || (meta.worktree && !meta.worktree.removed)) return meta;
-    const parent = await this.get(meta.parentId);
-    const tree = parent?.worktree;
-    return tree && !tree.removed && tree.path === meta.cwd ? { ...meta, worktree: tree } : meta;
   }
   async save(meta: SessionMeta) { await atomicJson(join(this.sessionDir(meta.id), "meta.json"), meta); }
   async list() {
@@ -179,9 +160,9 @@ export class Store {
   async settings() {
     const settings = (await readJson<Settings>(join(this.root, "settings.json")))!;
     const legacy = !settings.runtimes.some(({ readOnlyMode }) => readOnlyMode);
-    const defaults = settings.handoff.recentTurns === 6 && settings.handoff.maxChars === 30_000 && settings.handoff.memoryMaxChars === 15_000;
-    return { ...settings, delegation: normalizeDelegation(settings.delegation), mcpApprovals: settings.mcpApprovals ?? [],
-      handoff: { ...settings.handoff, recentTurns: legacy && defaults ? 3 : settings.handoff.recentTurns },
+    const defaults = settings.handoff.recentTurns === 6 && settings.handoff.maxChars === 30_000;
+    return { ...settings, delegation: normalizeDelegation(settings.delegation), approvals: (settings.approvals ?? []).filter(holds),
+      handoff: { recentTurns: legacy && defaults ? 3 : settings.handoff.recentTurns, maxChars: settings.handoff.maxChars },
       runtimes: settings.runtimes.map((runtime) => ({ readOnlyMode: defaultSettings.runtimes.find(({ id }) => id === runtime.id)?.readOnlyMode, ...runtime })),
     };
   }

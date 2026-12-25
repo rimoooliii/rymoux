@@ -34,7 +34,7 @@ export function appServerConnection(peer: ClientApp, child: ChildProcessWithoutN
 export const appServerClient = client;
 
 /** The environment of an agent process: never the user's provider keys; only what Rymoux gives this process on
- * purpose (`host.env`, e.g. the DeepSeek key from the Keychain for dsh). */
+ * purpose (`host.env`). */
 export function agentEnv(host?: AgentHost) {
   const env = { ...process.env };
   for (const name of ["ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "ANTHROPIC_BASE_URL", "OPENAI_API_KEY",
@@ -64,6 +64,12 @@ function inputPaths(input: unknown) {
   return paths.length ? paths : undefined;
 }
 
+/** The command line of a tool call. Antigravity calls it CommandLine. */
+export function inputCommand(input: unknown) {
+  const { command, CommandLine } = (input ?? {}) as { command?: unknown; CommandLine?: unknown }, line = command ?? CommandLine;
+  return typeof line === "string" ? line : Array.isArray(line) ? line.join(" ") : undefined;
+}
+
 export function normalizeOptions(options: SessionConfigOption[]): ConfigOption[] {
   return options.map((option) => ({
     id: option.id, name: option.name, type: option.type, currentValue: option.currentValue, category: option.category,
@@ -84,7 +90,7 @@ export function mapUpdate(update: SessionUpdate): RunEvent | undefined {
       const kind = update.kind === "other" && /^(?:read|read_file|view_file)$/i.test(update.title ?? "") ? "read" : update.kind ?? undefined;
       return { type: "tool", id: update.toolCallId, title: update.title ?? undefined, status: update.status ?? undefined,
         paths: update.locations?.map(({ path }) => path) ?? inputPaths(update.rawInput), kind,
-        ...(kind === "execute" && typeof (update.rawInput as { command?: unknown } | undefined)?.command === "string" && { command: (update.rawInput as { command: string }).command }),
+        ...(kind === "execute" && inputCommand(update.rawInput) !== undefined && { command: inputCommand(update.rawInput) }),
         ...(kind === "read" && update.rawInput != null && { partial: partialRead(update.rawInput) }) };
     }
     case "config_option_update":
@@ -168,8 +174,7 @@ export class AcpRuntime implements Runtime {
         const requestId = String(++this.sequence);
         return new Promise((resolve) => {
           this.permissions.set(requestId, resolve);
-          const raw = toolCall.rawInput as { command?: unknown } | undefined;
-          const command = typeof raw?.command === "string" ? raw.command : Array.isArray(raw?.command) ? raw.command.join(" ") : undefined;
+          const command = inputCommand(toolCall.rawInput);
           const meta = (toolCall as { _meta?: { claudeCode?: { toolName?: unknown } } })._meta;
           const mcp = mcpTool(meta?.claudeCode?.toolName ?? this.toolNames.get(toolCall.toolCallId), toolCall.rawInput);
           const title = toolCall.title ?? "";

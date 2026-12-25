@@ -14,7 +14,7 @@ test("handoff uses complete recent turns, escapes delimiters, and keeps pins wit
   const input = {
     role: { id: "r", name: "Research", instructions: "Use SI units." }, cwd: "/tmp/project",
     messages: [old, record("assistant", "old reply"), recent, answer], pinned: [old.id],
-    request: "show <history>", budget: { recentTurns: 1, maxChars: 3000, memoryMaxChars: 500 },
+    request: "show <history>", budget: { recentTurns: 1, maxChars: 3000 },
     names: { google: "Antigravity" },
   };
   const handoff = buildHandoff(input);
@@ -45,6 +45,11 @@ test("uses app-server model capabilities, thread IDs, native restore, and reply 
     ]);
     expect(await runtime.prompt(id, { text: "hello", cwd, attachments: [] })).toBe("end_turn");
     expect(events).toContainEqual({ type: "text", text: "fixture reply" });
+    // What it said while it worked is kept apart from the answer, whole and in its place among the tools; the pieces of
+    // the answer are paragraphs of their own.
+    expect(events.filter(({ type }) => type === "remark" || type === "tool").map((event) => event.type === "remark" ? event.text : event.type))
+      .toEqual(["我先核对文件。", "tool", "tool", "文件都在，现在写答案。"]);
+    expect(events.map((event) => event.type === "text" ? event.text : "").join("")).toBe("fixture reply\n\nsecond piece");
     expect(events.filter(({ type }) => type === "usage").at(-1)).toEqual({ type: "usage", usage: { input: 1700, cached: 1000, output: 110, cacheWrite: 0 } });
     await runtime.setTitle(id, "量子纠错码原理");
     expect(await resumed.restore({ cwd, runtimeId: "codex", nativeSessionId: id, roleHash: "fixture", inFlight: false })).toBe(true);

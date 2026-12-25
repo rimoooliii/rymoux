@@ -1,6 +1,7 @@
-import { useState } from "react";
+import { useState, useRef } from "react";
 import type { Role } from "../server/types.js";
 import { api } from "./api.js";
+import { useFocusInside } from "./keyboard.js";
 import { Icon } from "./Icon.js";
 import { builtIn, fromBuiltIn, say } from "../i18n/index.js";
 
@@ -11,7 +12,9 @@ export function RoleEditor({ roles, projectRoles, refresh, close, report }: {
 }) {
   const [draft, setDraft] = useState<Role>({ id: "", name: "", instructions: "" });
   const load = (id: string) => setDraft(roles.find((role) => role.id === id) ?? { id: "", name: "", instructions: "" });
-  return <section className="settings-panel" aria-label={say("角色管理")}>
+  const box = useRef<HTMLElement>(null);
+  useFocusInside(true, box, true);
+  return <section ref={box} className="settings-panel" aria-label={say("角色管理")}>
     <header><h2>{say("角色")}</h2><button type="button" className="icon-button" aria-label={say("关闭")} onClick={close}><Icon name="close" /></button></header>
     <h3>{say("全局角色")}</h3>
     <ul className="role-list">

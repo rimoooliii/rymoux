@@ -1,7 +1,8 @@
-import { useEffect, useState } from "react";
+import { useEffect, useState, useRef } from "react";
 import type { Card, CardInput } from "../server/knowledge.js";
 import { matchesAll, searchTerms } from "../server/match.js";
 import { api } from "./api.js";
+import { useFocusInside } from "./keyboard.js";
 import { Icon } from "./Icon.js";
 import { RenderMarkdown } from "./Message.js";
 import { inLanguage, say } from "../i18n/index.js";
@@ -48,8 +49,10 @@ export function KnowledgePanel({ card, close, locate }: {
     if (busy) return;
     if (draft) { setDraft(undefined); setError(""); } else close();
   }
+  const box = useRef<HTMLElement>(null);
+  useFocusInside(true, box, true);
   return <div className="modal" onKeyDown={e => { if (e.key === "Escape") { e.stopPropagation(); cancel(); } }}>
-    <section className="settings-panel memory-panel session-memory" role="dialog" aria-modal="true" aria-label={say("收藏")}>
+    <section ref={box} className="settings-panel memory-panel session-memory" role="dialog" aria-modal="true" aria-label={say("收藏")}>
       <header><h2>{draft ? say("编辑卡片") : say("收藏")}</h2>
         <button className="icon-button" disabled={busy} aria-label={say("关闭收藏")} onClick={cancel}><Icon name="close" /></button>
       </header>

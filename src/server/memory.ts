@@ -2,20 +2,18 @@ import { createHash, randomUUID } from "node:crypto";
 import { link, lstat, mkdir, readFile, readdir, realpath, rename, rm, unlink, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { FileError, resolveWithin } from "./files.js";
-import { memorySection } from "./project.js";
 import { missing } from "./store.js";
 
 const configName = ".aiclient/project.json";
 const digest = (text: string) => createHash("sha256").update(text).digest("hex");
 export interface MemoryFile { name: string; text: string; hash: string }
 export interface MemoryView {
-  files: MemoryFile[]; issues: string[]; budget: number; chars: number; inject: string[]; configHash: string | null; macros?: string;
+  files: MemoryFile[]; issues: string[]; configHash: string | null; macros?: string;
 }
 type Version = { name: string; hash: string | null };
 export type MemoryAction =
   | ({ action: "save"; text: string } & Version)
   | ({ action: "delete" } & Version)
-  | ({ action: "inject"; configHash: string | null; enabled: boolean } & Version)
   | { action: "migrate"; destination: string; configHash: string | null; files: (Version & { sourceHash: string })[] };
 
 function managed(name: string) {
@@ -51,16 +49,14 @@ export async function read(root: string, name: string): Promise<MemoryFile | und
 function config(file?: MemoryFile) {
   const value = JSON.parse(file?.text ?? "{}");
   if (!value || typeof value !== "object" || Array.isArray(value) ||
-      (value.injectForNoFileAccess !== undefined && (!Array.isArray(value.injectForNoFileAccess) ||
-      !value.injectForNoFileAccess.every((s: unknown) => typeof s === "string"))) ||
       (value.katexMacros !== undefined && typeof value.katexMacros !== "string")) throw new FileError("项目记忆配置无效");
-  return value as { injectForNoFileAccess?: string[]; katexMacros?: string };
+  return value as { katexMacros?: string };
 }
 
-export async function inspectMemory(root: string, budget: number): Promise<MemoryView> {
+export async function inspectMemory(root: string): Promise<MemoryView> {
   const issues: string[] = [], files: MemoryFile[] = [];
   const settings = await read(root, configName);
-  const { injectForNoFileAccess: inject = ["AGENTS.md"], katexMacros: macros } = config(settings);
+  const { katexMacros: macros } = config(settings);
   async function scan(name: string) {
     const stat = await info(join(root, name));
     if (!stat) return;
@@ -90,19 +86,11 @@ export async function inspectMemory(root: string, budget: number): Promise<Memor
     else contents.set(text, file.name);
     if (/^<{7} |^>{7} /m.test(text)) issues.push("包含未解决的合并标记 · " + file.name);
   }
-  for (const name of new Set(["AGENTS.md", ...inject, ...(macros ? [macros] : [])])) {
-    if (!managed(name)) issues.push("配置引用了管理范围外的文件，未计入预算 · " + name);
+  for (const name of new Set(["AGENTS.md", ...(macros ? [macros] : [])])) {
+    if (!managed(name)) issues.push("配置引用了管理范围外的文件 · " + name);
     else if (!byName.has(name)) issues.push("缺失或不可读 · " + name);
   }
-  let chars = 0;
-  for (const [index, name] of inject.entries()) {
-    if (inject.indexOf(name) !== index) issues.push("重复注入 · " + name);
-    const file = byName.get(name);
-    if (!file) continue;
-    chars += memorySection(name, file.text).length;
-    if (chars > budget) issues.push("超出注入预算，内容将截断或省略 · " + name);
-  }
-  return { files, issues, budget, chars, inject, macros, configHash: settings?.hash ?? null };
+  return { files, issues, macros, configHash: settings?.hash ?? null };
 }
 
 async function checkVersion(root: string, name: string, hash: string | null) {
@@ -149,10 +137,5 @@ export async function changeMemory(root: string, change: MemoryAction) {
     if (!file) throw new FileError("记忆文件不存在");
     return unlink(join(root, name));
   }
-  if (change.action !== "inject" || typeof change.enabled !== "boolean") throw new FileError("无效的记忆操作");
-  if (change.enabled && !file) throw new FileError("记忆文件不存在");
-  const options = config(await checkVersion(root, configName, change.configHash));
-  const inject = options.injectForNoFileAccess ?? ["AGENTS.md"];
-  options.injectForNoFileAccess = change.enabled ? [...new Set([...inject, name])] : inject.filter(path => path !== name);
-  await save(root, configName, JSON.stringify(options, null, 2) + "\n", change.configHash);
+  throw new FileError("无效的记忆操作");
 }

@@ -8,6 +8,7 @@ import type { Message as ChatMessage, SessionMeta } from "../server/types.js";
 import type { Inflight, RuntimeInfo } from "./api.js";
 import { Message, QuoteButtons, type QuoteActions } from "./Message.js";
 import { modelName } from "./ModelPicker.js";
+import { agentLabel } from "../server/agents/index.js";
 import { PermissionCard } from "./PermissionCard.js";
 import type { OpenFile } from "./codeLink.js";
 import { Icon } from "./Icon.js";
@@ -189,7 +190,7 @@ export const MessageList = memo(function MessageList({ target, visible, sessionI
     const clock = setInterval(() => setNow(Date.now()), 1000);
     return () => clearInterval(clock);
   }, [Boolean(waiting)]);
-  const working: ChatMessage | undefined = inflight ? { id: "stream", role: "assistant", content: inflight.text, createdAt: "", tools: inflight.tools } : undefined;
+  const working: ChatMessage | undefined = inflight ? { id: "stream", role: "assistant", content: inflight.text, createdAt: "", tools: inflight.tools, remarks: inflight.remarks } : undefined;
   const latest = messages.at(-1);
   const latestUser = latest?.role === "user" ? latest : messages.at(-2)?.role === "user" ? messages.at(-2) : undefined;
   return <><div className="scroller" ref={flow} data-session-id={sessionId} onScroll={() => {
@@ -231,7 +232,7 @@ export const MessageList = memo(function MessageList({ target, visible, sessionI
       {messages.map((item, index) => index < begin
         ? <div key={item.id} aria-busy="true" style={{ height: 360 }} />
         : <Message key={item.id} item={item}
-        picked={picking ? picking.picked.includes(item.id) : undefined} onPick={picking ? pick : undefined} runtime={runtimes.find(({ id }) => id === item.runtimeId)?.label}
+        picked={picking ? picking.picked.includes(item.id) : undefined} onPick={picking ? pick : undefined} runtime={agentLabel(runtimes, item.runtimeId)}
         modelLabel={modelName(runtimes, item.runtimeId, item.model)} sessionId={sessionId} open={open} macros={macros}
         cwd={meta?.cwd} allowFigureSave={meta?.kind !== "side"}
         pinned={meta?.pinnedMessageIds.includes(item.id)} onPin={inflight ? undefined : pin}

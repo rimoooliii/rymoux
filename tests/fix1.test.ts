@@ -67,7 +67,7 @@ test("history counting: a report belongs to the turn before it", () => {
   const messages: Message[] = [record("user", "问题一"), record("assistant", "答一"), record("user", "问题二"), record("assistant", "答二"),
     record("user", report, { origin: "delegation" }), record("assistant", "看了结果")];
   const text = buildHandoff({ role: { id: "r", name: "r", instructions: "" }, cwd: "/tmp", messages, pinned: [], request: "继续",
-    budget: { maxChars: 20_000, memoryMaxChars: 0, recentTurns: 1 } }).text;
+    budget: { maxChars: 20_000, recentTurns: 1 } }).text;
   expect(text).toContain("问题二");
   expect(text).not.toContain("问题一");
   expect(text).toContain("[后台任务报告]");

@@ -1,15 +1,17 @@
-import { useEffect, useState } from "react";
+import { useEffect, useState, useRef } from "react";
 import type { Settings } from "../server/types.js";
+import { useFocusInside } from "./keyboard.js";
 import { Icon } from "./Icon.js";
 import { api, type RuntimeInfo, type Status } from "./api.js";
 import { desktopHandlers } from "./desktop.js";
+import { Approvals } from "./Approvals.js";
 import { DelegationSection } from "./DelegationSettings.js";
 import { readPreference, writePreference, type Appearance, type Density, type Typography } from "./preferences.js";
 import { type Label, inLanguage, say, sayKnown } from "../i18n/index.js";
 import { chooseLanguage, languageChoice, sayWith, type LanguageChoice } from "./language.js";
 
 type Values = Pick<Settings, "activeRuntimeId" | "debugProtocolLog" | "handoff" | "proactiveFigures" | "autoApproveFigures" | "inkColors" | "layeredReplies">;
-const budgets: Record<string, Label> = { recentTurns: "最近完整轮次", maxChars: "交接字符上限", memoryMaxChars: "记忆字符上限" };
+const budgets: Record<string, Label> = { recentTurns: "最近完整轮次", maxChars: "交接字符上限" };
 type RuntimeCheck = { id: string; state: "connected" | "signed-out" | "missing" | "unknown"; hint?: string; commands?: string[] };
 // The panel in tabs: what is changed often first, the rest one click away.
 type Tab = "general" | "replies" | "delegation" | "runtimes" | "advanced";
@@ -21,10 +23,6 @@ export function SettingsPanel({ initialTab, contact, runtimes, busy, close, refr
 }) {
   const [settings, setSettings] = useState<Values>();
   const [tab, setTab] = useState<(typeof tabs)[number][0]>(initialTab);
-  const [deepSeekKey, setDeepSeekKey] = useState("");
-  const [hasDeepSeekKey, setHasDeepSeekKey] = useState(false);
-  const [savingKey, setSavingKey] = useState(false);
-  const [keyError, setKeyError] = useState("");
   const [typography, setTypography] = useState<Typography>(() => readPreference("typography") === "interface" ? "interface" : "book");
   const [spoken, setSpoken] = useState(languageChoice);
   const [appearance, setAppearance] = useState<Appearance>(() => (readPreference("appearance") as Appearance | null) ?? "system");
@@ -34,7 +32,6 @@ export function SettingsPanel({ initialTab, contact, runtimes, busy, close, refr
   const [checks, setChecks] = useState<RuntimeCheck[]>();
   const [exporting, setExporting] = useState(false);
   const [changingFigures, setChangingFigures] = useState(false);
-  const keychain = desktopHandlers()?.deepseekKey;
   const companion = desktopHandlers()?.companion;
   const [mya, setMya] = useState<boolean>();
   useEffect(() => {
@@ -52,21 +49,6 @@ export function SettingsPanel({ initialTab, contact, runtimes, busy, close, refr
     catch (reason) { setChecks([]); report(reason); }
   }
   useEffect(() => { void checkRuntimes(); }, []);
-  useEffect(() => {
-    void keychain?.postMessage("status").then(setHasDeepSeekKey).catch((reason) => setKeyError(String(reason)));
-  }, []);
-  async function updateKey(key: string | null) {
-    if (!keychain || busy || savingKey) return;
-    setSavingKey(true);
-    setKeyError("");
-    try {
-      setHasDeepSeekKey(await keychain.postMessage({ key }));
-      setDeepSeekKey("");
-      await refresh();
-      void checkRuntimes();
-    } catch (reason) { setKeyError(String(reason)); }
-    finally { setSavingKey(false); }
-  }
   async function exportDiagnostics() {
     setExporting(true);
     try {
@@ -80,8 +62,10 @@ export function SettingsPanel({ initialTab, contact, runtimes, busy, close, refr
     } catch (reason) { report(reason); }
     finally { setExporting(false); }
   }
+  const box = useRef<HTMLElement>(null);
+  useFocusInside(Boolean(settings), box, true);
   if (!settings) return null;
-  return <section className="settings-panel tabbed" aria-label={say("设置")}>
+  return <section ref={box} className="settings-panel tabbed" aria-label={say("设置")}>
     <header><h2>{say("设置")}</h2><button type="button" className="icon-button" aria-label={say("关闭")} onClick={close}><Icon name="close" /></button></header>
     <div className="segmented settings-tabs" role="tablist" aria-label={say("设置分栏")}>
       {tabs.map(([id, label]) => <button key={id} type="button" role="tab" aria-selected={tab === id} aria-checked={tab === id} onClick={() => setTab(id)}>{say(label)}</button>)}
@@ -127,7 +111,7 @@ export function SettingsPanel({ initialTab, contact, runtimes, busy, close, refr
         setChangingFigures(true);
         void api("/settings", "PATCH", { autoApproveFigures }).then(() => setSettings((current) => current && { ...current, autoApproveFigures }))
           .catch(report).finally(() => setChangingFigures(false));
-      }} /><span>{say("作图免确认")}<small>{say("写入 figures/ 下的图，或用 Python、LaTeX 处理其中的文件时，不再逐次询问")}</small></span></label>
+      }} /><span>{say("作图免确认")}<small>{say("在会话自己的 figures/ 里写图，或用 Python、LaTeX 处理其中的文件时，不再逐次询问")}</small></span></label>
     <label className="checkbox"><input type="checkbox" role="switch" checked={settings.inkColors ?? true} disabled={busy || changingFigures}
       onChange={(event) => {
         const inkColors = event.target.checked;
@@ -142,35 +126,19 @@ export function SettingsPanel({ initialTab, contact, runtimes, busy, close, refr
         void api("/settings", "PATCH", { layeredReplies }).then(() => setSettings((current) => current && { ...current, layeredReplies }))
           .catch(report).finally(() => setChangingFigures(false));
       }} /><span>{say("长回答分层显示")}<small>{say("长回答先列出每一步的结论，推导和计算折叠起来，需要时点开")}</small></span></label>
+    <Approvals runtimes={runtimes} report={report} />
     </>}
     {tab === "general" && <>
     {companion && mya !== undefined && <label className="checkbox"><input type="checkbox" role="switch" checked={mya}
       onChange={(event) => { void companion.postMessage(event.target.checked).then(setMya).catch(report); }} />
       <span>{say("桌面伴随 Mya")}<small>{say("在桌面上陪你，随会话状态变化。拖动移动，捏合或滚动缩放，右键查看更多选项")}</small></span></label>}
-    {keychain && <form className="deepseek-settings" onSubmit={(event) => {
-      event.preventDefault();
-      if (deepSeekKey.trim()) void updateKey(deepSeekKey.trim());
-    }}>
-      <label>DeepSeek API Key
-        <input type="password" value={deepSeekKey} autoComplete="off" spellCheck={false}
-          placeholder={hasDeepSeekKey ? say("输入新的密钥以替换") : say("粘贴 DeepSeek API Key")}
-          onChange={(event) => setDeepSeekKey(event.target.value)} />
-      </label>
-      <div className="actions credential-actions">
-        <span role="status">{hasDeepSeekKey ? say("已存入 macOS 钥匙串") : say("保存到 macOS 钥匙串")}</span>
-        {hasDeepSeekKey && <button type="button" disabled={busy || savingKey} onClick={() => void updateKey(null)}>{say("清除密钥")}</button>}
-        <button type="submit" disabled={busy || savingKey || !deepSeekKey.trim()}>{say("保存密钥")}</button>
-      </div>
-      {keyError && <p className="notice error" role="alert">{inLanguage(keyError)}</p>}
-    </form>}
     </>}
     {tab === "delegation" && <DelegationSection runtimes={runtimes} report={report} />}
     {tab === "runtimes" && <>
     <ul className="runtime-checks">{runtimes.map((entry) => {
       const check = checks?.find(({ id }) => id === entry.id);
-      const stored = entry.id === "deepseek" && hasDeepSeekKey && check?.state === "signed-out";
-      return <li key={entry.id}><strong>{entry.label}</strong><span>{stored ? say("已配置，首轮发送时验证") : check ? say(stateLabel[check.state]) : checks ? say("无法确认") : say("检测中…")}</span>
-        {!stored && check?.hint && <small>{inLanguage(check.hint)}</small>}{!stored && check?.commands?.map((command) => <small key={command}><code>{command}</code></small>)}</li>;
+      return <li key={entry.id}><strong>{entry.label}</strong><span>{check ? say(stateLabel[check.state]) : checks ? say("无法确认") : say("检测中…")}</span>
+        {check?.hint && <small>{inLanguage(check.hint)}</small>}{check?.commands?.map((command) => <small key={command}><code>{command}</code></small>)}</li>;
     })}</ul>
     <div className="actions"><button type="button" onClick={() => { void checkRuntimes(); void refresh().catch(report); }}>{say("重新检测")}</button></div>
     </>}

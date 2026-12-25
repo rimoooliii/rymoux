@@ -5,7 +5,7 @@ import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 import { chmod, readdir, readFile, realpath, rename, rm, stat, writeFile } from "node:fs/promises";
 import { extname, join } from "node:path";
-import { FileError, resolveWithin } from "./files.js";
+import { attachmentDirectory, FileError, resolveWithin } from "./files.js";
 import { normalizePath, sha256 } from "./workspace.js";
 
 const textLimit = 2 * 1024 * 1024;
@@ -64,6 +64,21 @@ export async function writeCode(root: string, path: string, text: string, base: 
   return { before, hash: sha256(next) };
 }
 
+/** A new, empty file, with the folders on its way. One that is there already stays as it is. */
+export async function createCode(root: string, asked: string) {
+  const path = asked.trim().normalize("NFC").replace(/^(?:\.\/)+/, ""), parts = path.split("/");
+  if (parts.some((part) => !part.trim() || part === "." || part === "..")) throw new FileError("请写工作目录里的文件路径，例如 src/a.py");
+  const folder = parts.length > 1 ? await attachmentDirectory(root, parts.slice(0, -1).join("/"), 0o777) : await realpath(root), file = join(folder, parts.at(-1)!);
+  const created = await writeFile(file, "", { flag: "wx" }).then(() => true, (error: NodeJS.ErrnoException) => { if (error.code !== "EEXIST") throw error; return false; });
+  if (!(await stat(file)).isFile()) throw new FileError("这里已经有同名的文件夹");
+  return { path, created };
+}
+
+/** Whole folders of Rymoux's own making, to the Trash together. */
+export async function trashFolders(folders: string[]) {
+  if (!process.env.RYMOUX_EXECUTABLE) throw new FileError("请在 Mac 版 Rymoux 中使用废纸篓");
+  await promisify(execFile)(process.env.RYMOUX_EXECUTABLE, ["--trash-project-folder", ...folders], { shell: false });
+}
 /** Moves files to the Trash (never a permanent removal). Only the Mac app can. */
 export async function trashFiles(root: string, paths: string[]) {
   if (!process.env.RYMOUX_EXECUTABLE) throw new FileError("请在 Mac 版 Rymoux 中使用废纸篓");

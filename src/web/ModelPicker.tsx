@@ -1,4 +1,5 @@
 import type { ConfigOption, Role, SessionKind } from "../server/types.js";
+import { agentColour } from "../server/agents/index.js";
 import { effectiveMode, modeChoices, modeOption } from "../server/modes.js";
 import type { RuntimeInfo } from "./api.js";
 import { Icon, type IconName } from "./Icon.js";
@@ -7,7 +8,6 @@ import { builtIn, inLanguage, say } from "../i18n/index.js";
 
 export type ModelChoices = Record<string, string | boolean>;
 export const modelOption = (runtime?: RuntimeInfo) => runtime?.options.find(({ category }) => category === "model" || category === "model_config");
-export const runtimeColor = (id?: string) => ({ claude: "#d97757", codex: "#6b6a66", google: "#4c8df6", deepseek: "#6a5cf0", dsh: "#6a5cf0" } as Record<string, string>)[id ?? ""] ?? "#a19e96";
 
 export function modelName(runtimes: RuntimeInfo[], runtimeId?: string, model?: string) {
   const runtime = runtimes.find(({ id }) => id === runtimeId);
@@ -33,11 +33,11 @@ export function ModelMenu({ runtimes, runtimeId, choices, disabled, select, setO
   const effortName = effort?.options?.find(({ value }) => value === String(current(effort, choices)))?.name;
   const extras = runtime?.options.filter(({ category }) => category === "speed") ?? [];
   return <Dropdown label={say("选择 Agent 与模型")} title={say("Agent 与模型")} className="pill model-pill" panelClass="model-menu" placement="up-end" disabled={disabled}
-    trigger={<><span className="agent-dot" style={{ background: runtimeColor(runtimeId) }} /><span className="pill-agent">{runtime?.label ?? say("选择 Agent")}</span>
+    trigger={<><span className="agent-dot" style={{ background: agentColour(runtimeId) }} /><span className="pill-agent">{runtime?.label ?? say("选择 Agent")}</span>
       {active && <span className="pill-model">{active.name}</span>}{effortName && <small>{effortName}</small>}<Icon name="chevron" size={13} /></>}>
     {() => <>
       <MenuLabel>Agent</MenuLabel>
-      {runtimes.map((item) => <MenuItem key={item.id} label={<><span className="agent-dot" style={{ background: runtimeColor(item.id) }} />{item.label}</>}
+      {runtimes.map((item) => <MenuItem key={item.id} label={<><span className="agent-dot" style={{ background: agentColour(item.id) }} />{item.label}</>}
         description={item.available ? undefined : inLanguage(item.reason)} checked={item.id === runtimeId} onSelect={() => select(item.id)} />)}
       {model?.options?.length ? <><MenuSeparator /><MenuLabel>{say("模型")}</MenuLabel>
         {model.options.map(({ value, name }) => <MenuItem key={value} label={name} checked={value === active?.value}

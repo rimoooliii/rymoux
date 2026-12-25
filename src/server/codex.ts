@@ -93,6 +93,9 @@ export class CodexRuntime implements Runtime {
   private itemPaths = new Map<string, string[]>();
   private sequence = 0;
   private active?: Active;
+  /** The pieces of text of the running turn that are remarks on the work, and the piece of the answer written last. */
+  private remarks = new Set<string>();
+  private answering?: string;
   options: ConfigOption[] = [];
 
   constructor(private config: RuntimeConfig, private emit: (event: RunEvent) => void, private log?: (packet: unknown) => void, private host?: AgentHost) {}
@@ -111,7 +114,11 @@ export class CodexRuntime implements Runtime {
     await once(child, "spawn");
     const client = appServerClient()
       .onNotification("item/agentMessage/delta", parse<AgentMessageDeltaNotification>, ({ params }) => {
-        if (this.matches(params)) this.emit({ type: "text", text: params.delta });
+        if (!this.matches(params) || this.remarks.has(params.itemId)) return;
+        // Codex writes a reply in pieces; each begins a paragraph of its own.
+        const next = this.answering !== undefined && this.answering !== params.itemId;
+        this.answering = params.itemId;
+        this.emit({ type: "text", text: (next ? "\n\n" : "") + params.delta });
       })
       .onNotification("item/started", parse<ItemStartedNotification>, ({ params }) => this.tool(params, "in_progress"))
       .onNotification("item/completed", parse<ItemCompletedNotification>, ({ params }) => this.tool(params, "completed"))
@@ -173,6 +180,12 @@ export class CodexRuntime implements Runtime {
   private tool(params: ItemStartedNotification | ItemCompletedNotification, status: string) {
     if (!this.matches(params)) return;
     const item = params.item;
+    // What Codex says while it works ("I'll check … first") is not the answer: it goes with the tools.
+    if (item.type === "agentMessage") {
+      if (item.phase === "commentary" && !this.remarks.has(item.id) && this.answering !== item.id) this.remarks.add(item.id);
+      if (this.remarks.has(item.id) && status === "completed" && item.text.trim()) this.emit({ type: "remark", text: item.text.trim() });
+      return;
+    }
     if (item.type === "fileChange") this.itemPaths.set(item.id, item.changes.map(({ path }) => path));
     if (item.type === "mcpToolCall") {
       this.emit({ type: "tool", id: item.id, title: item.server + ": " + item.tool, status: item.status === "failed" ? "failed" : status });
@@ -251,6 +264,7 @@ export class CodexRuntime implements Runtime {
     }
     const pendingTurn = new Promise<TurnCompletedNotification>((resolve) => {
       this.active = { threadId: id, interrupted: false, resolve };
+      this.remarks.clear(); this.answering = undefined;
     });
     try {
       const { turn } = await peer.agent.request<TurnStartResponse, TurnStartParams>("turn/start", {

@@ -1,5 +1,5 @@
 #!/bin/bash
-# Package Rymoux Demo from a tag into dist/demo/. Installs and starts nothing, and touches neither the installed Rymoux
+# Package Rymoux Demo from a tag into release/ (dist/ is emptied by every build). Installs and starts nothing, and touches neither the installed Rymoux
 # nor its data. Usage: [RYMOUX_CONTACT_MAIL=<the address the Demo shows>] bash scripts/release-demo.sh <tag>
 set -euo pipefail
 cd "$(dirname "$0")/.."
@@ -49,7 +49,7 @@ node "$source/scripts/scan-private.mjs" "$dmg" "$work/volume/Rymoux Demo.app" "$
 /usr/bin/hdiutil detach "$work/volume" -quiet
 mounted=""
 
-mkdir -p "$repo/dist/demo"
-mv "$dmg" "$repo/dist/demo/"
+mkdir -p "$repo/release"
+mv "$dmg" "$repo/release/"
 printf 'Rymoux Demo %s（build %s），基于 %s\n' "$version" "$build" "$tag"
-(cd "$repo/dist/demo" && /usr/bin/shasum -a 256 "$(basename "$dmg")")
+(cd "$repo/release" && /usr/bin/shasum -a 256 "$(basename "$dmg")")

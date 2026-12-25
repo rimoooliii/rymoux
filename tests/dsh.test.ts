@@ -4,36 +4,34 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, test, vi } from "vitest";
 import { createApp } from "../src/server/index.js";
-import { Store } from "../src/server/store.js";
+import { record, Store } from "../src/server/store.js";
 import type { Status } from "../src/web/api.js";
 
-test("upgrades the existing runtime list without disturbing DeepSeek API or duplicating Harness", async () => {
+test("an existing data folder: the direct DeepSeek chat goes, the Harness is there once, its conversations go on with the agent in use", async () => {
   const root = await mkdtemp(join(tmpdir(), "rymoux-upgrade-"));
   const store = new Store(root);
   try {
     await store.init();
-    const settings = await store.settings();
+    const settings = await store.settings() as any;
     settings.activeRuntimeId = "deepseek";
-    settings.runtimes = settings.runtimes.filter(r => r.id !== "dsh");
+    settings.handoff.memoryMaxChars = 15000;
+    settings.runtimes = [...settings.runtimes.filter((r: { id: string }) => r.id !== "dsh"), { id: "deepseek", label: "DeepSeek", kind: "openai-chat", baseUrl: "https://api.deepseek.com", apiKeyEnv: "DEEPSEEK_API_KEY" }];
     await store.saveSettings(settings);
+    const old = await store.create({ title: "以前直接问 DeepSeek 的" }, "deepseek"), other = await store.create({}, "codex");
+    await store.append(old.id, record("user", "问")); await store.append(old.id, record("assistant", "答", { runtimeId: "deepseek", model: "deepseek-flash" }));
     await store.init();
     await store.init();
     const upgraded = await store.settings();
-    const ids = upgraded.runtimes.map(r => r.id);
-    expect(ids.indexOf("dsh") + 1).toBe(ids.indexOf("deepseek"));
-    expect(upgraded.activeRuntimeId).toBe("deepseek");
-    expect(upgraded.runtimes.filter(r => r.id !== "dsh")).toEqual(settings.runtimes);
-    expect(upgraded.runtimes.filter(r => r.id === "dsh")).toEqual([expect.objectContaining({
-      kind: "acp", args: ["--profile", "acp"], readOnlyMode: "read-only",
-    })]);
-    const configured = upgraded.runtimes.splice(ids.indexOf("dsh"), 1)[0];
-    upgraded.runtimes.push({ ...configured, command: "/custom/dsh" });
-    await store.saveSettings(upgraded);
+    expect(upgraded.runtimes.map(({ id }) => id)).toEqual(["claude", "codex", "google", "dsh"]);
+    expect([upgraded.activeRuntimeId, upgraded.handoff]).toEqual(["google", { recentTurns: 3, maxChars: 30_000 }]);
+    expect(upgraded.runtimes.at(-1)).toMatchObject({ kind: "acp", args: ["--profile", "acp"], readOnlyMode: "read-only" });
+    // What was said stays as it was; who said it, too.
+    expect([(await store.get(old.id))!.runtimeId, (await store.get(other.id))!.runtimeId]).toEqual(["google", "codex"]);
+    expect((await store.messages(old.id)).map(({ content, runtimeId }) => [content, runtimeId])).toEqual([["问", undefined], ["答", "deepseek"]]);
+    await store.saveSettings({ ...upgraded, runtimes: upgraded.runtimes.map((item) => item.id === "dsh" ? { ...item, command: "/custom/dsh" } : item) });
     await store.init();
-    const reordered = (await store.settings()).runtimes;
-    expect(reordered.map(r => r.id)).toEqual(ids);
-    expect(reordered.find(r => r.id === "dsh")?.command).toBe("/custom/dsh");
-  } finally { await rm(root, { recursive: true, force: true }); }
+    expect((await store.settings()).runtimes.find(({ id }) => id === "dsh")?.command).toBe("/custom/dsh");
+  } finally { await rm(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }); }
 });
 
 test("loads ACP options on demand, asks on main, rejects side writes before figure approval and respects per-session choices", async () => {
@@ -95,5 +93,5 @@ test("loads ACP options on demand, asks on main, rejects side writes before figu
     for (const kind of ["edit", "execute", "other"]) await answer(main, kind, "no");
     await runner.settle();
     expect((await store.messages(side)).at(-1)?.content).toContain("本轮按需确认");
-  } finally { runner.close(); await rm(root, { recursive: true, force: true }); }
+  } finally { runner.close(); await rm(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }); }
 });

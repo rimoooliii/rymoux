@@ -29,11 +29,16 @@ function queue<T>(work: (store: IDBObjectStore) => Promise<T>, mode: IDBTransact
 }
 
 export function loadDraft(key: string) {
-  return queue((store) => new Promise<Draft | undefined>((resolve) => {
-    const request = store.get(key);
-    request.onsuccess = () => resolve(request.result as Draft | undefined);
-    request.onerror = () => resolve(undefined);
-  }), "readonly");
+  return queue(async (store) => {
+    const draft = await new Promise<Draft | undefined>((resolve) => {
+      const request = store.get(key);
+      request.onsuccess = () => resolve(request.result as Draft | undefined);
+      request.onerror = () => resolve(undefined);
+    });
+    // In WebKit a stored file is read from the record it came in, and is gone once that is written again: its contents
+    // are taken out before the next write.
+    return draft && { ...draft, files: await Promise.all(draft.files.map(async (file) => new File([await file.arrayBuffer()], file.name, file))) };
+  }, "readonly");
 }
 /** All drafts, for restoring quoted passages at start. */
 export function loadDrafts() {
