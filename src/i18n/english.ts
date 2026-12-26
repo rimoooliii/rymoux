@@ -807,8 +807,6 @@ export const english = {
   "注意事项": "cautions",
   "长回答分层显示": "Long replies in layers",
   "长回答先列出每一步的结论，推导和计算折叠起来，需要时点开": "A long reply gives the conclusion of each step first; derivations and calculations stay folded until you open them",
-  "桌面伴随 Mya": "Mya, your desktop companion",
-  "在桌面上陪你，随会话状态变化。拖动移动，捏合或滚动缩放，右键查看更多选项": "Keeps you company on the desktop and follows your conversations. Drag to move, pinch or scroll to resize, right-click for more",
   "无法确认": "Unconfirmed",
   "检测中…": "Checking…",
   "重新检测": "Check again",

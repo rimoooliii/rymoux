@@ -121,7 +121,7 @@ The Mac app is written in Swift, the Windows app in Rust with Tauri. The interfa
 |---|---|
 | [`mac`](https://github.com/rimoooliii/rymoux/tree/mac) | Development of the Mac version, tags `mac-v*` |
 | [`windows`](https://github.com/rimoooliii/rymoux/tree/windows) | Development of the Windows version, tags `windows-v*` |
-| `main` | This introduction and the website (`site/`). The code here is a snapshot from Mac 0.0.1; to develop or build, use the branches above |
+| `main` | This introduction and the website (`site/`). The code here is a snapshot from Mac 0.0.2; to develop or build, use the branches above |
 
 The two versions are developed separately and numbered separately. The main features are the same; some details differ.
 

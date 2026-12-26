@@ -121,7 +121,7 @@ Mac 外壳用 Swift，Windows 外壳用 Rust 和 Tauri；界面用 React，本�
 |---|---|
 | [`mac`](https://github.com/rimoooliii/rymoux/tree/mac) | Mac 版的开发，标签 `mac-v*` |
 | [`windows`](https://github.com/rimoooliii/rymoux/tree/windows) | Windows 版的开发，标签 `windows-v*` |
-| `main` | 项目介绍和网站（`site/`）。这里的代码是 Mac 0.0.1 时的一份存档，开发和构建请用上面两个分支 |
+| `main` | 项目介绍和网站（`site/`）。这里的代码是 Mac 0.0.2 时的一份存档，开发和构建请用上面两个分支 |
 
 两个版本分开开发，版本号各自计算，主要功能相同，细节会有差别。
 

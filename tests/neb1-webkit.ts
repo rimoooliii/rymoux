@@ -128,7 +128,7 @@ try {
       await page.emulateMedia({ colorScheme: "dark" });
       await page.setViewportSize({ width: 1720, height: 720 });
       await page.evaluate((others) => localStorage.setItem("rymoux.nebula", others), nebulae.map(({ id }) => id).filter((id) => id !== "butterfly").join(" "));
-      await page.locator('.nav-main[title="群论复习"]').click();
+      await page.locator('.nav-main[title="群论入门"]').click();
       await page.locator(".new-chat").click();
       await page.locator(".nebula-credit", { hasText: "蝴蝶星云" }).waitFor();
       await page.locator(resting).waitFor();
