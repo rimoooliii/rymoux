@@ -223,7 +223,15 @@ nav .home svg { width: 22px; height: 22px; }
 }
 @media (max-width: 760px) {
   nav .far { display: none; }
-  .hero h1 { font-size: 12.4vw; } .disc { --s: 98vw; left: 70%; top: 27%; }
+  .hero { height: auto; min-height: 100svh; display: grid; grid-template-rows: minmax(0, 1fr) auto; gap: 22px; padding: 78px var(--gap) 30px; }
+  .disc { --s: max(120px, min(76vw, 100svh - 500px, 400px)); position: relative; left: auto; top: auto; margin: 0 -8vw 0 0; justify-self: end; align-self: center; }
+  .hero div.words { position: static; gap: 14px; }
+  .hero h1 { font-size: min(12.4vw, 8.2svh); }
+  /* A square part of each window, large enough to read. */
+  .show .win, .turn .win, .tongue .win { aspect-ratio: 1; width: 100%; min-width: 0; }
+  .win .plate { inset: 0 auto 0 0; left: calc(var(--part, .5) * -77.78%); width: 177.78%; }
+  .turn .win img { object-fit: cover; }
+  .ring { display: none; }
   .shell pre { padding-top: 60px; font-size: 13px; }
   .hot, .under { display: none; }
   .answer { grid-template-columns: minmax(0, 1fr); }
@@ -232,9 +240,17 @@ nav .home svg { width: 22px; height: 22px; }
   .caps button { flex: 0 0 74%; }
   .dock { flex-wrap: nowrap; overflow-x: auto; justify-content: flex-start; width: calc(100% + var(--gap) * 2); margin: 0 calc(var(--gap) * -1); padding: 4px var(--gap) 8px; scrollbar-width: none; }
   .dock button { flex: none; width: 128px; }
-  .layer { gap: 26px; }
-  .space { top: 46%; }
-  .choose .thumb { width: 54px; height: 34px; } .choose .go { margin-left: 0; }
+  .turn { height: calc(100vw + 260px); min-height: 0; } .layer h2, .tongue h2 { text-align: center; }
+  .layer { gap: 26px; padding: 56px var(--gap) 100px; }
+  .sky { height: auto; min-height: 0; display: grid; gap: 26px; padding: 72px var(--gap) 56px; }
+  .sky .head, .space, .choose { position: static; }
+  .space { position: relative; left: auto; top: auto; width: 100%; aspect-ratio: 1; transform: none; transition: none; }
+  .sight img { object-fit: cover; }
+  .wide .space { position: fixed; z-index: 60; inset: 0; top: 0; width: auto; aspect-ratio: auto; transform: none; animation: appear .5s; }
+  @keyframes appear { from { opacity: 0; } }
+  .wide .choose { position: fixed; z-index: 61; bottom: max(26px, env(safe-area-inset-bottom)); }
+  .wide .name { position: fixed; z-index: 61; }
+  .choose { gap: 10px; } .choose .thumb { width: 46px; height: 30px; } .choose .go { margin-left: 0; }
   .name { bottom: 150px; }
   .facts, .setup, .setup.even, .steps { grid-template-columns: minmax(0, 1fr); }
 }

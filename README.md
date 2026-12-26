@@ -6,7 +6,7 @@ A workbench for agents on Mac and Windows. For research, code, reading and writi
 
 English · [中文](README.zh-CN.md) · [Website](https://rimoooliii.github.io/rymoux/) · [Download](https://github.com/rimoooliii/rymoux/releases) · [Report a problem](https://github.com/rimoooliii/rymoux/issues) · [Licence](LICENSE)
 
-![Dark: a physics question and its answer with formulas, a table and figures](site/img/science-dark.webp)
+![Dark: a physics question and its answer with formulas, a table and figures](https://rimoooliii.github.io/rymoux/img/science-dark.webp)
 
 ## Contents
 
@@ -30,7 +30,7 @@ English · [中文](README.zh-CN.md) · [Website](https://rimoooliii.github.io/r
 - **Made for long answers and formulas.** Mathematics, figures and arguments that fold away. Export to Markdown, JSONL, HTML, PDF and LaTeX.
 - **Chinese or English, dark or light,** at any time. Behind every new conversation is a real nebula.
 
-![The solar system page previewed beside the conversation](site/img/solar.webp)
+![The solar system page previewed beside the conversation](https://rimoooliii.github.io/rymoux/img/solar.webp)
 
 ### Agents
 

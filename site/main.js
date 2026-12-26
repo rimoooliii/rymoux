@@ -57,6 +57,9 @@ function plays(box, seen, every, next) {
   return { stop() { chosen = true; set(); }, get visible() { return visible; } };
 }
 
+/* A phone shows a square part of each window: how far to the right it lies, from 0 to 1. */
+const PART = { "solar": 1, "code-tests": 1, "side-check": 1, "changes": 1, "agent-menu": .66, "search": 0, "code-full": .3 };
+
 /* Puts a picture into a window. `from`: the part that comes in, in percent, as a panel does in the app. */
 async function put(win, name, { from, zoom } = {}) {
   const plate = $(".plate", win), turn = win.turn = (win.turn ?? 0) + 1;
@@ -64,6 +67,7 @@ async function put(win, name, { from, zoom } = {}) {
   await img.decode().catch(() => {});
   if (turn !== win.turn) return;
   const { z = 1, x = 50, y = 50 } = zoom ?? {}, keep = (c) => Math.min(0, Math.max(100 - 100 * z, 50 - c * z));
+  win.style.setProperty("--part", zoom ? .5 : PART[name] ?? .5);
   plate.style.transform = z === 1 ? "none" : `translate(${keep(x)}%, ${keep(y)}%) scale(${z})`;
   if (old.at(-1)?.dataset.pic === name) return;
   plate.append(img);
@@ -221,7 +225,7 @@ stage("code", [["solar", { from: [45, 0, 55, 100] }], ["evidence"], ["code-tests
     sights.forEach((node, n) => { node.classList.toggle("on", n === at); node.classList.toggle("bare", n === at && alone); });
     thumbs.forEach((node, n) => node.setAttribute("aria-pressed", n === at)); box.classList.toggle("alone", alone); label();
   };
-  const spread = (on) => { wide = on; player.stop(); box.classList.toggle("wide", on); show(at, on); };
+  const spread = (on) => { wide = on; player.stop(); box.style.minHeight = on ? box.offsetHeight + "px" : ""; box.classList.toggle("wide", on); show(at, on); };
   const measure = () => box.style.setProperty("--cover", Math.max(box.clientWidth / space.offsetWidth, box.clientHeight / space.offsetHeight) * 1.01);
   new ResizeObserver(measure).observe(box);
   const player = plays(box, box, 2800, () => wide ? show(at + 1, true) : alone ? show(at + 1, false) : show(at, true));

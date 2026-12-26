@@ -6,7 +6,7 @@ Mac 和 Windows 上的 agent 工作台。做研究，写代码，读书写作。
 
 [English](README.md) · 中文 · [网站](https://rimoooliii.github.io/rymoux/) · [下载](https://github.com/rimoooliii/rymoux/releases) · [反馈问题](https://github.com/rimoooliii/rymoux/issues) · [许可证](LICENSE)
 
-![深色界面：一个物理问题，和带公式、表格、图的回答](site/img/science-dark.webp)
+![深色界面：一个物理问题，和带公式、表格、图的回答](https://rimoooliii.github.io/rymoux/img/science-dark.webp)
 
 ## 目录
 
@@ -30,7 +30,7 @@ Mac 和 Windows 上的 agent 工作台。做研究，写代码，读书写作。
 - **适合长文和公式。** 数学公式、图表、折叠的论证，排版清楚；可以导出 Markdown、JSONL、HTML、PDF 和 LaTeX。
 - **中文英文，深色浅色，** 随时切换。每个新会话的背景是一片真实的星云。
 
-![对话旁边的代码栏里预览太阳系网页](site/img/solar.webp)
+![对话旁边的代码栏里预览太阳系网页](https://rimoooliii.github.io/rymoux/img/solar.webp)
 
 ### 支持的 agent
 
