@@ -33,7 +33,10 @@ const server = agent()
     const usage = (input: number, cached: number, output: number) => ({ totalTokens: input + output, inputTokens: input, cachedInputTokens: cached, cacheWriteInputTokens: 0, outputTokens: output, reasoningOutputTokens: 0 });
     await client.notify("thread/tokenUsage/updated", { threadId, turnId, tokenUsage: { total: usage(1500, 1000, 100), last: usage(500, 0, 50), modelContextWindow: null } });
     await client.notify("thread/tokenUsage/updated", { threadId, turnId, tokenUsage: { total: usage(2700, 2000, 160), last: usage(1200, 1000, 60), modelContextWindow: null } });
-    await client.notify("turn/completed", { threadId, turn: { id: turnId, status: "completed" } });
+    const first = params.input[0];
+    const scenario = first?.type === "text" ? first.text.split("<request>\n").at(-1)?.split("\n</request>")[0] : "";
+    const status = scenario === "interrupted" || scenario === "failed" ? scenario : "completed";
+    await client.notify("turn/completed", { threadId, turn: { id: turnId, status, ...(status === "failed" && { error: { message: "fixture turn failed" } }) } });
     return { turn: { id: turnId, status: "inProgress" } };
   });
 const connection = server.connect({

@@ -6,8 +6,9 @@ import { readFileSync } from "node:fs";
 
 const git = (...args) => execFileSync("git", args, { encoding: "utf8" }).trim();
 const own = git("tag", "--points-at", "HEAD").split("\n").filter(Boolean);
-// The last finished version before this one; candidates (v1.2.3-rc.1) are not what a computer has installed.
-const earlier = git("tag", "--merged", "HEAD", "--sort=-v:refname", "v*").split("\n").find((tag) => tag && !own.includes(tag) && !tag.includes("-"));
+// Compare only published Windows versions. Other platforms have independent tags.
+const earlier = git("tag", "--merged", "HEAD", "--sort=-v:refname", "windows-v*").split("\n")
+  .find((tag) => /^windows-v\d+\.\d+\.\d+$/.test(tag) && !own.includes(tag));
 const changed = earlier ? git("diff", "--name-only", `${earlier}..HEAD`).split("\n") : undefined;
 const list = readFileSync("docs/windows.md", "utf8").split(/^## /m).find((part) => part.startsWith("真机检查清单"));
 const items = list.split(/^### /m).slice(1).map((text) => {

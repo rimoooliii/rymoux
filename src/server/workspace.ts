@@ -41,18 +41,18 @@ export async function hashFile(path: string) {
 }
 
 /** Visits every file but regenerated ones, until `visit` says stop. */
-export async function walk(root: string, visit: (path: string, size: number, mode: number, mtimeMs: number) => Promise<boolean>) {
+export async function walk(root: string, visit: (path: string, size: number, mode: number, mtimeMs: number) => Promise<boolean>, unreadable?: (path: string) => void) {
   const pending = [""];
   while (pending.length) {
     const folder = pending.pop()!;
-    for (const entry of await readdir(join(root, folder), { withFileTypes: true }).catch(() => [])) {
+    for (const entry of await readdir(join(root, folder), { withFileTypes: true }).catch(() => { unreadable?.(folder); return []; })) {
       if (skipped.has(entry.name) || system.sessionFolders && entry.name === "rymoux-files") continue;
       const path = folder ? folder + "/" + entry.name : entry.name;
       if (entry.isDirectory()) pending.push(path);
       else if (entry.isFile()) {
-        const info = await stat(join(root, path)).catch(() => undefined);
+        const info = await stat(join(root, path)).catch(() => { unreadable?.(path); });
         if (info && !await visit(path, info.size, info.mode, info.mtimeMs)) return false;
-      }
+      } else unreadable?.(path);
     }
   }
   return true;

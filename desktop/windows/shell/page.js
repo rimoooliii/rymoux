@@ -4,6 +4,24 @@
   if (window !== window.top) return;
   const invoke = (command, args) => window.__TAURI_INTERNALS__.invoke(command, args);
   const handler = (postMessage) => ({ postMessage });
+  // Keep the page still through the save and the reply. The window buttons live outside #root.
+  let closing;
+  window.__rymouxCancelQuit = () => closing?.abort();
+  window.__rymouxQuit = async request => {
+    closing?.abort();
+    const check = closing = new AbortController();
+    const root = document.getElementById("root");
+    if (root) {
+      root.inert = true;
+      check.signal.addEventListener("abort", () => { root.inert = false; }, { once: true });
+    }
+    try {
+      const wait = [];
+      window.dispatchEvent(new CustomEvent("rymoux:before-quit", { detail: { wait, signal: check.signal } }));
+      const button = await Promise.all(wait).then(() => "saved", () => "unsaved");
+      if (!check.signal.aborted) await invoke("window_button", { button, request });
+    } finally { check.abort(); }
+  };
   // Files dropped on the window: the page gets their contents; WebView2 hands their paths to the app, which sends them back.
   let dropped = Promise.resolve([]), arrived = () => {};
   window.__rymouxDropped = (paths) => arrived(paths);
@@ -15,7 +33,6 @@
   window.webkit = { messageHandlers: {
     chooseWorkspace: handler((current) => invoke("choose_workspace", { current })),
     droppedFiles: handler(() => dropped),
-    companion: handler((message) => invoke("companion", { visible: typeof message === "boolean" ? message : null })),
     language: handler((language) => invoke("language", { language })),
   } };
 

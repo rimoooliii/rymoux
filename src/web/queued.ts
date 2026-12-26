@@ -24,7 +24,7 @@ export function sendAfterTurn(id: string, startedAt: number, send: () => Promise
   changed();
   // Only read history if we missed the end of the turn, not on every submission.
   void api<Pick<SessionView, "inflight">>("/sessions/" + id + "/inflight").then(result => {
-    if (!result.inflight && waiting.get(id)?.startedAt === startedAt) look();
+    if (result.inflight?.startedAt !== startedAt && waiting.get(id)?.startedAt === startedAt) look();
   }).catch(() => undefined);
 }
 export function unqueue(id?: string) {
@@ -42,9 +42,11 @@ export function reconnectQueue(id: string, send: () => Promise<void>) {
 async function settle(id: string) {
   const entry = waiting.get(id);
   if (!entry) return;
-  const { inflight, messages } = await api<SessionView>("/sessions/" + id);
-  if (waiting.get(id) !== entry || inflight) return;
+  const { inflight, messages, meta } = await api<SessionView>("/sessions/" + id);
+  if (waiting.get(id) !== entry || inflight?.startedAt === entry.startedAt) return;
   unqueue(id);
+  // A different turn has started, or the message was appended but its metadata failed to commit.
+  if (inflight || meta.inFlight) return;
   const last = messages.at(-1);
-  if (last?.role === "assistant" && last.status === "complete" && last.turnStartedAt === entry.startedAt) await entry.send();
+  if (last?.role === "assistant" && last.status === "complete" && last.stopReason === "end_turn" && last.turnStartedAt === entry.startedAt) await entry.send();
 }

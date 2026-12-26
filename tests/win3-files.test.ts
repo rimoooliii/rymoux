@@ -1,7 +1,7 @@
 import { projectCommand } from "../src/system/powershell.js";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
-import { writeFile, mkdir, readFile, mkdtemp, readdir, rename, rm } from "node:fs/promises";
+import { writeFile, mkdir, readFile, mkdtemp, readdir, realpath, rename, rm } from "node:fs/promises";
 import { expect, test, vi } from "vitest";
 import { Store } from "../src/server/store.js";
 import { prepareArea, relocate } from "../src/server/sessionArea.js";
@@ -55,7 +55,8 @@ test("same project, independent uploads and figures, shared side files and rever
 });
 
 test("project decisions use the strictest segment and never remember outside or sensitive reads", async () => {
-  const cwd = await mkdtemp(join(tmpdir(), "win3-command-"));
+  // Production passes the resolved workspace. The runner's temporary root may be a short path or a link.
+  const cwd = await realpath(await mkdtemp(join(tmpdir(), "win3-command-")));
   try {
     for (const file of ["package.json", ".env", "notes.txt"]) await writeFile(join(cwd,file),"{}");
     const check = (s: string) => projectCommand(cwd,s);

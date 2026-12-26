@@ -73,6 +73,7 @@ function indexBytes(index: HistoryIndex, bytes: Buffer) {
 
 export class Store {
   private projectWrites = Promise.resolve();
+  private settingsWrites = Promise.resolve();
   private histories = new Map<string, HistoryIndex>();
   constructor(readonly root: string) {}
 
@@ -96,14 +97,21 @@ export class Store {
     this.histories.clear();
     for (const meta of await this.list()) {
       if (!this.histories.has(meta.id)) await this.indexHistory(meta.id);
-      if (!meta.inFlight && !Object.values(meta.bindings ?? {}).some((binding) => binding.inFlight)) continue;
-      const messages = await this.messages(meta.id);
-      if (messages.at(-1)?.role === "user") {
-        await this.append(meta.id, record("assistant", "", { runtimeId: meta.runtimeId, status: "interrupted" }));
-      }
-      const bindings = Object.fromEntries(Object.entries(meta.bindings ?? {}).filter(([, binding]) => !binding.inFlight));
-      await this.save({ ...meta, binding: undefined, bindings, inFlight: false });
+      await this.recoverTurn(meta);
     }
+  }
+
+  /** Call only when no previous turn can still write to this session. A reply may already
+   * be in the history even though the final metadata write failed. */
+  async recoverTurn(meta: SessionMeta) {
+    if (!meta.inFlight && !Object.values(meta.bindings ?? {}).some(binding => binding.inFlight)) return { meta };
+    const last = (await this.messages(meta.id)).at(-1);
+    const interrupted = last?.role === "user" ? record("assistant", "", { runtimeId: meta.runtimeId, status: "interrupted" }) : undefined;
+    if (interrupted) await this.append(meta.id, interrupted);
+    const bindings = Object.fromEntries(Object.entries(meta.bindings ?? {}).filter(([, binding]) => !binding.inFlight));
+    const recovered = { ...meta, binding: undefined, bindings, inFlight: false };
+    await this.save(recovered);
+    return { meta: recovered, interrupted };
   }
 
   sessionDir(id: string) {
@@ -206,6 +214,20 @@ export class Store {
     };
   }
   async saveSettings(settings: Settings) { await atomicJson(join(this.root, "settings.json"), settings); }
+  /** An approval, model cache update and preference edit can all arrive at the same time.
+   * Read inside the queue so each writer sees the changes made by the previous writer. */
+  updateSettings(change: (settings: Settings) => void) {
+    const write = async () => {
+      const current = await this.settings();
+      change(current);
+      await this.saveSettings(current);
+      return current;
+    };
+    if (!system.projectCommand) return write();
+    const action = this.settingsWrites.then(write);
+    this.settingsWrites = action.then(() => {}, () => {});
+    return action;
+  }
   async projects() { return await readJson<Record<string, ProjectDisplay>>(join(this.root, "projects.json")) ?? {}; }
   async saveProject(path: string, change: Partial<ProjectDisplay>) {
     const action = this.projectWrites.then(async () => {

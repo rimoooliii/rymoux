@@ -10,6 +10,11 @@ import { fileURLToPath } from "node:url";
 
 const root = fileURLToPath(new URL("..", import.meta.url));
 process.chdir(root);
+const version = JSON.parse(readFileSync("desktop/windows/tauri.conf.json", "utf8")).version;
+const lock = JSON.parse(readFileSync("package-lock.json", "utf8"));
+if ([JSON.parse(readFileSync("package.json", "utf8")).version, lock.version, lock.packages[""].version].some(value => value !== version)) {
+  throw new Error("Windows version mismatch");
+}
 const onWindows = process.platform === "win32", stageOnly = process.argv[2] === "stage";
 if (!onWindows && !stageOnly) { console.error("安装包要在 Windows 上构建；在这里只能用：node scripts/build-windows.mjs stage"); process.exit(1); }
 const shell = join(root, "desktop", "windows"), stage = join(shell, "stage"), app = join(stage, "app"), pages = join(stage, "pages");
@@ -17,7 +22,7 @@ const run = (file, args, options = {}) => execFileSync(file, args, { stdio: "inh
 const node = (...args) => run(process.execPath, args);
 
 rmSync(stage, { recursive: true, force: true });
-for (const folder of [join(app, "bin"), join(pages, "companion")]) mkdirSync(folder, { recursive: true });
+for (const folder of [join(app, "bin"), pages]) mkdirSync(folder, { recursive: true });
 node("node_modules/vite/bin/vite.js", "build", "--mode", "windows", "--outDir", join(app, "dist"), "--emptyOutDir");
 node("scripts/bundle-server.mjs", join(app, "src", "server"));
 
@@ -51,8 +56,12 @@ for (const file of readdirSync("node_modules/katex/dist/fonts").filter((name) =>
 const native = `${process.platform}-${process.arch}`, pty = join(app, "node-pty");
 for (const part of ["package.json", "LICENSE", "lib", "prebuilds/" + native]) cpSync(join("node_modules/node-pty", part), join(pty, part), { recursive: true, filter: (path) => !/\.(?:map|pdb|test\.js)$/.test(path) });
 if (!onWindows) chmodSync(join(pty, "prebuilds", native, "spawn-helper"), 0o755);
-for (const file of ["start.html"]) cpSync(join(shell, "shell", file), join(pages, file));
-for (const file of ["desktop.html", "desktop.js", "original.js", "eyes.js", "rig.js", "motion.js", "performance.js", "magic.js", "dial.js"]) cpSync(join("companion", file), join(pages, "companion", file));
+cpSync(join(shell, "shell", "start.html"), join(pages, "start.html"));
+
+// Tauri embeds these pages into the executable. They do not show up as installed files.
+const embedded = readdirSync(pages);
+if (embedded.length !== 1 || embedded[0] !== "start.html") throw new Error("Unexpected embedded window: " + embedded.join(", "));
+node("scripts/check-windows-payload.mjs", app);
 
 const cargo = (...args) => run("cargo", args, { cwd: shell });
 cargo("build", "--release", "-p", "rx");
@@ -73,7 +82,7 @@ const flags = [process.env.USERPROFILE, root].filter(Boolean).map((folder) => `-
 const local = process.argv[2] === "local";
 const packing = local ? ["--config", JSON.stringify({ bundle: { windows: { nsis: { compression: "zlib" } } } })] : [];
 run(process.execPath, [join(root, "node_modules/@tauri-apps/cli/tauri.js"), "build", ...packing], { cwd: shell, env: { ...process.env, RYMOUX_BASE: base, RUSTFLAGS: flags } });
-const version = JSON.parse(readFileSync(join(shell, "tauri.conf.json"), "utf8")).version;
+node("scripts/check-windows-payload.mjs", join(target, "release", "Rymoux.exe"));
 const made = join(target, "release", "bundle", "nsis");
 const installer = readdirSync(made).find(name => name.startsWith(`Rymoux_${version}_`) && name.endsWith("-setup.exe"));
 if (!installer) throw new Error(`Missing Rymoux ${version} installer`);

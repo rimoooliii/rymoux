@@ -4,6 +4,7 @@
 import { randomUUID } from "node:crypto";
 import { join } from "node:path";
 import { realpath } from "node:fs/promises";
+import { system } from "../system/index.js";
 import { atomicJson, readJson, type Store } from "./store.js";
 import type { SessionMeta } from "./types.js";
 
@@ -61,7 +62,7 @@ export async function readSpecTool(store: Store, input: unknown) {
   const name = typeof (input as { name?: unknown })?.name === "string" ? (input as { name: string }).name.trim() : "";
   const spec = (await listSpecs(store)).find((item) => item.name === name);
   if (!spec) throw new SpecError("没有名为「" + name + "」的规范；用 list_specs 查看有哪些");
-  return { name: spec.name, text: spec.text.slice(0, 20_000) };
+  return { name: spec.name, text: system.turnReview ? spec.text : spec.text.slice(0, 20_000) };
 }
 
 /** Saves a spec for the user, who asked for it. It is not used anywhere until the user picks where. An existing one is

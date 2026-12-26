@@ -5,7 +5,7 @@ import { execFileSync, spawn } from "node:child_process";
 import { mkdir, mkdtemp, readFile, utimes, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import { afterEach, beforeEach, expect, test } from "vitest";
 import { figureSnapshot, fileSnapshot, turnFigures, turnFiles } from "../src/server/conversation.js";
 import { forget, remember, remembered } from "../src/server/conventions.js";
 import { historyGuidance } from "../src/server/delegateText.js";
@@ -155,7 +155,8 @@ test("the summarising pipeline is off: no core memory goes into a prompt, and th
   const call = (path: string, body?: unknown) => app.request(path, { method: body ? "POST" : "GET", headers: { host: "127.0.0.1:" + port, cookie: "rymoux=t", "content-type": "application/json" }, ...(body !== undefined && { body: JSON.stringify(body) }) });
   const meta = await store.create({ cwd: project }, "claude");
   await call(`/api/sessions/${meta.id}/turns`, { text: "你好" });
-  await vi.waitFor(() => expect(runner.isRunning(meta.id)).toBe(false));
+  await runner.finished(meta.id);
+  expect(runner.isRunning(meta.id)).toBe(false);
   expect(prompts[0]).not.toContain("项目核心记忆");
   expect(prompts[0]).toContain("search_history");
   expect(await readFile(join(project, "AGENTS.md"), "utf8")).toBe(core);

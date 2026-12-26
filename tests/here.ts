@@ -3,6 +3,24 @@ import { execFileSync } from "node:child_process";
 import { chmod, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
+import type { Runner } from "../src/server/runner.js";
+
+// A cold Agent process on Windows can take longer than vi.waitFor's polling budget.
+// Wait for its actual event, bounded by the test deadline. The fixture stays paused
+// until the test answers or cancels, so its snapshot also covers events already sent.
+export async function waitForAgent(runner: Runner, id: string, type: "permission" | "text") {
+  const current = runner.snapshot(id);
+  if (!current) throw new Error("Turn ended before " + type);
+  if (type === "text" ? current.text : current.permissions.length) return;
+  await new Promise<void>((resolve, reject) => {
+    const stop = runner.subscribe(id, event => {
+      if (event.type !== type && event.type !== "turn_ended") return;
+      stop();
+      if (event.type === type) resolve();
+      else reject(new Error("Turn ended before " + type));
+    });
+  });
+}
 
 export const onWindows = process.platform === "win32";
 /** A file of the repository, by its path from the root. */

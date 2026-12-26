@@ -11,7 +11,7 @@ import { isQueued, reconnectQueue, sendAfterTurn, unqueue, watchQueued } from ".
 import { subscribe } from "./stream.js";
 import { quotedText, splitQuoted, type Quoted } from "./quoted.js";
 import { Composer } from "./Composer.js";
-import { desktopHandlers } from "./desktop.js";
+import { beforeQuit, desktopHandlers } from "./desktop.js";
 import { Icon } from "./Icon.js";
 import { SessionMemory } from "./SessionMemory.js";
 import { SideWorkspace } from "./ActivityPanel.js";
@@ -25,7 +25,7 @@ import { ModelMenu, ModeMenu, RoleMenu, type ModelChoices } from "./ModelPicker.
 import { askConfirm, askText, Dropdown, MenuItem, MenuLabel, MenuSeparator } from "./ui.js";
 import type { SidebarProject } from "./ProjectList.js";
 import { readPreference, writePreference } from "./preferences.js";
-import { codeColumn, codeRefLabel, fileName, type CodeRef, type OpenFile } from "./codeLink.js";
+import { changeCodeFolders, codeColumn, codeRefLabel, fileName, type CodeRef, type OpenFile } from "./codeLink.js";
 import { opaqueFile } from "../server/codeFiles.js";
 import { inLanguage, language, locale, say, titled } from "../i18n/index.js";
 import { sayWith } from "./language.js";
@@ -158,19 +158,36 @@ export function SessionPane({ sessionId, status, roles, refreshStatus, refreshSe
   const latest = useRef({ text: draft, files });
   latest.current = { text: draft, files };
   const restored = useRef(false);
-  const persist = useStable(() => { if (draftKey && restored.current) void saveDraft(draftKey, latest.current); });
+  const persist = useStable(() => { if (draftKey && restored.current) return saveDraft(draftKey, latest.current); });
   useEffect(() => {
     let live = true;
     restored.current = false;
     if (!draftKey) return;
-    void loadDraft(draftKey).then((saved) => {
+    const loading = loadDraft(draftKey).then((saved) => {
       if (!live) return;
-      if (saved) { setDraft((current) => current || saved.text); setFiles((current) => current.length ? current : saved.files); }
+      if (saved) {
+        if (pageSystem.command) latest.current = { text: latest.current.text || saved.text, files: latest.current.files.length ? latest.current.files : saved.files };
+        setDraft((current) => current || saved.text); setFiles((current) => current.length ? current : saved.files);
+      }
       restored.current = true;
       if (sessionId) reconnectQueue(sessionId, sendQueued);
     });
     const key = draftKey;
-    return () => { live = false; if (restored.current) void saveDraft(key, latest.current); };
+    const off = pageSystem.command && beforeQuit(async signal => {
+      const { text, files } = latest.current;
+      if (!restored.current) {
+        // Don't overwrite a stored draft on startup. A new side tab may already have typing.
+        if (!text && !files.length) return;
+        await loading;
+        if (!live || signal.aborted) return;
+      }
+      if (await persist() || signal.aborted || (!text && !files.length)) return;
+      const message = say("草稿未能保存，请先复制输入框里的内容");
+      if (sessionId) window.dispatchEvent(new CustomEvent("rymoux:notice", { detail: sessionId }));
+      setError(message);
+      throw new Error(message);
+    });
+    return () => { live = false; if (off) off(); if (restored.current) void saveDraft(key, latest.current); };
   }, [draftKey]);
   useEffect(() => {
     if (!restored.current) return;
@@ -258,19 +275,20 @@ export function SessionPane({ sessionId, status, roles, refreshStatus, refreshSe
     let active = true;
     // In-flight state lives in a ref, numbered by the server's per-session event count (seq). The pane repaints at
     // most once a frame, and not at all while hidden.
-    let frame = 0, latest = 0, catching = false;
+    let frame = 0, latest = 0, reads = 0, catching = false;
     const paint = () => { frame = 0; if (visibleRef.current) setLive(liveRef.current); else dirty.current = true; };
     const schedule = () => { if (!frame) frame = requestAnimationFrame(paint); };
     const now = () => { cancelAnimationFrame(frame); paint(); };
-    const adopt = (inflight: Inflight | null | undefined) => {
+    const adopt = (inflight: Inflight | null | undefined, requestedAt: number) => {
       // A snapshot older than the newest event already applied would roll the reply back.
       if (inflight === undefined || (inflight && (inflight.seq ?? 0) < latest)) return;
+      if (pageSystem.command && !inflight && requestedAt < latest) return;
       liveRef.current = inflight; latest = Math.max(latest, inflight?.seq ?? 0); now();
     };
     // A reload (after every reconnection of the event stream, e.g. when the window comes back from another app) keeps
     // the messages that did not change as the same objects, so the conversation is not rendered again from scratch.
-    const load = () => void api<SessionView>(path).then((next) => {
-      if (!active) return;
+    const load = (request = ++reads, requestedAt = latest) => void api<SessionView>(path).then((next) => {
+      if (!active || (pageSystem.command && request !== reads)) return;
       setView((previous) => {
         if (!previous) return next;
         const known = new Map(previous.messages.map((message) => [message.id, message]));
@@ -282,12 +300,13 @@ export function SessionPane({ sessionId, status, roles, refreshStatus, refreshSe
         const meta = JSON.stringify(previous.meta) === JSON.stringify(next.meta) ? previous.meta : next.meta;
         return same && meta === previous.meta && String(previous.undone) === String(next.undone) ? previous : { ...next, meta, messages: same ? previous.messages : messages };
       });
-      adopt(next.inflight);
-    }).catch(report);
+      adopt(next.inflight, requestedAt);
+    }).catch(reason => { if (!pageSystem.command || (active && request === reads)) report(reason); });
     const catchUp = () => {
       if (catching) return;
       catching = true;
-      void api<{ inflight: Inflight | null }>(path + "/inflight").then(({ inflight }) => { if (active) adopt(inflight); })
+      const requestedAt = latest;
+      void api<{ inflight: Inflight | null }>(path + "/inflight").then(({ inflight }) => { if (active) adopt(inflight, requestedAt); })
         .catch(report).finally(() => { catching = false; });
     };
     liveRef.current = null; setLive(null);
@@ -332,17 +351,25 @@ export function SessionPane({ sessionId, status, roles, refreshStatus, refreshSe
   // First what it would touch, then the user's word; files changed again since stay as they are unless ticked.
   const undoTurn = useStable(async (message: string, redo: boolean) => {
     try {
-      await codeColumn.flush();
-      const { paths, later } = await api<{ paths: string[]; later: string[] }>(path + "/undo", "POST", { message, redo });
+      await codeColumn.flush(collaboration?.parentId ?? sessionId, cwd);
+      const { paths, later, blocked = [], uncertain = [], version } = await api<{
+        paths: string[]; later: string[]; blocked?: string[]; uncertain?: string[]; version?: string;
+      }>(path + "/undo", "POST", { message, redo, ...(pageSystem.command && { review: true }) });
       let all = false;
       const names = (list: string[]) => <span className="undo-files">{list.slice(0, 12).join("\n")}{list.length > 12 && say("\n等 {count} 个文件", { count: list.length })}</span>;
-      const clean = paths.filter((item) => !later.includes(item));
+      const protectedFiles = new Set([...later, ...uncertain]);
+      const clean = paths.filter((item) => !protectedFiles.has(item));
+      if (!paths.length && blocked.length) { setError(say("这些文件缺少完整版本，已跳过") + "\n" + blocked.slice(0, 12).join("\n")); return; }
       if (!paths.length) { setError(redo ? say("这一轮的改动已经在文件里了") : say("这一轮的改动已经不在文件里了")); return; }
       if (!await askConfirm({ title: redo ? say("恢复这一轮的改动？") : say("撤回这一轮？"), confirm: redo ? say("恢复") : say("撤回"), message: <>
         {clean.length > 0 && <>{redo ? say("这些文件会回到撤回前的样子：") : say("这些文件会回到这一轮开始前的样子：")}{names(clean)}</>}
-        {later.length > 0 && <>{sayWith("后来又改过的不动：{names}", { names: names(later) })}<label><input type="checkbox" onChange={(event) => { all = event.currentTarget.checked; }} />{" "}{say("也一起改，后来的改动会一并撤掉")}</label></>}</> })) return;
+        {blocked.length > 0 && sayWith("缺少完整版本，保留原状：{names}", { names: names(blocked) })}
+        {later.length > 0 && sayWith("后来又改过的不动：{names}", { names: names(later) })}
+        {uncertain.length > 0 && sayWith("无法确认属于本轮的改动，默认保留：{names}", { names: names(uncertain) })}
+        {protectedFiles.size > 0 && <label><input type="checkbox" required={Boolean(pageSystem.command) && !clean.length} onChange={(event) => { all = event.currentTarget.checked; }} />{" "}
+          {uncertain.length ? say("也处理这些文件，可能覆盖其他会话或后来的改动") : say("也一起改，后来的改动会一并撤掉")}</label>}</> })) return;
       if (!clean.length && !all) return;
-      await api(path + "/undo", "POST", { message, redo, choice: all ? "all" : "untouched" });
+      await api(path + "/undo", "POST", { message, redo, choice: all ? "all" : "untouched", review: version });
       window.dispatchEvent(new CustomEvent("rymoux:reload", { detail: sessionId }));
       window.dispatchEvent(new Event("rymoux:files"));
       refreshChanges();
@@ -416,7 +443,7 @@ export function SessionPane({ sessionId, status, roles, refreshStatus, refreshSe
   async function saveDirectory(directory: string) {
     setEditCwd(undefined);
     if (directory === cwd) return;
-    if (sessionId) { await patch({ cwd: directory }); await refreshSessions(); }
+    if (sessionId) { await changeCodeFolders([sessionId], () => patch({ cwd: directory })); await refreshSessions(); }
     else setDraftCwd(directory);
     uploaded.current.clear();
   }
@@ -438,7 +465,7 @@ export function SessionPane({ sessionId, status, roles, refreshStatus, refreshSe
     setSaving(true);
     setError("");
     try {
-      await codeColumn.flush();
+      await codeColumn.flush(collaboration?.parentId ?? sessionId, cwd);
       if (runtimeId === "deepseek") await desktopHandlers()?.deepseekKey?.postMessage("unlock");
       if (!sessionId && !created.current) {
         created.current = await api<SessionMeta>("/sessions", "POST", { cwd, runtimeId, roleId: draftRole, choices, parentId: collaboration?.parentId });
@@ -472,6 +499,8 @@ export function SessionPane({ sessionId, status, roles, refreshStatus, refreshSe
       }
       const text = [...quotes.map(quotedText), draft].filter(Boolean).join("\n\n");
       if (!sessionId && draftSpecs.length) created.current = await api<SessionMeta>(target, "PATCH", { specs: draftSpecs });
+      // The user may have edited the file while an upload or the new conversation was being prepared.
+      if (pageSystem.command && (!sessionId || files.length || runtimeId === "deepseek")) await codeColumn.flush(collaboration?.parentId ?? sessionId, cwd);
       await api(target + (replaces ? "/revise" : "/turns"), "POST", { ...(replaces && { messageId: replaces }), text, attachments, freshNative, ...(codeShown && codeSharing && { view: codeColumn.view(collaboration!.parentId, codeShown.files, codeShown.active) }), ...((replaces || onceSpecs.length) && { specs: onceSpecs }) });
       setEditing(undefined);
       setOnceSpecs([]);
@@ -519,7 +548,7 @@ export function SessionPane({ sessionId, status, roles, refreshStatus, refreshSe
     setSaving(true);
     setError("");
     try {
-      await codeColumn.flush();
+      await codeColumn.flush(collaboration?.parentId ?? sessionId, cwd);
       const target = messages.at(-1)?.runtimeId ?? runtimeId;
       if (target === "deepseek") await desktopHandlers()?.deepseekKey?.postMessage("unlock");
       await api(path + "/revise", "POST", { messageId }); return true;
@@ -571,7 +600,7 @@ export function SessionPane({ sessionId, status, roles, refreshStatus, refreshSe
     if (!sessionId || !meta) return;
     void askConfirm({ title: say("删除「{title}」？", { title: titled(meta.title) }), message: say("会话记录会被永久删除，无法恢复。"), danger: true, confirm: say("删除") }).then(async (ok) => {
       if (!ok) return;
-      await api(path, "DELETE");
+      await changeCodeFolders([sessionId], () => api(path, "DELETE"));
       onSelect(); await refreshSessions();
     }).catch(report);
   };
@@ -712,6 +741,7 @@ export function SessionPane({ sessionId, status, roles, refreshStatus, refreshSe
         {codeShown && (codeSharing ? <div className="shared-context"><Icon name="code" size={13} /><span title={codeShown.files.join("\n")}>{codeShown.active ? say("共享代码：{file}", { file: fileName(codeShown.active) }) : say("共享代码界面@@状态")}</span><button type="button" aria-label={say("取消共享代码界面")} onClick={() => setCodeSharing(false)}><Icon name="close" size={13} /></button></div>
           : <button type="button" className="shared-context off" title={say("把代码界面里正在看的内容一起发给它")} onClick={() => setCodeSharing(true)}><Icon name="code" size={13} /><span>{say("共享代码界面")}</span></button>)}
         {sharing && <div className="shared-context"><Icon name="quote" size={13} /><span title={collaboration.parentTitle}>{say("共享：{parentTitle}", { parentTitle: collaboration.parentTitle })}</span><button type="button" disabled={busy} aria-label={say("取消共享上下文")}
+        title={pageSystem.command ? say("停止自动附带主会话。模型仍可能记得已读内容，也可能通过历史工具查询会话。") : undefined}
         onClick={() => { if (sessionId) void patch({ sharedParent: false }).catch(report); else setDraftSharing(false); }}><Icon name="close" size={13} /></button></div>}
       </div>}
       notice={<>

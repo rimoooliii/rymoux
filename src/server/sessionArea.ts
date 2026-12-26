@@ -66,9 +66,10 @@ async function inventory(root: string, target?: string) {
 }
 
 // The main session owns the files. Side tabs only need a change of working directory.
-// Keep verified copies until every original has been accepted by the Recycle Bin.
-export async function relocate(store: Store, originals: SessionMeta[], updated: SessionMeta[]) {
-  const copies: { source: string; target: string; digest: string }[] = [];
+// Detaching leaves the project intact. When the whole project is to be recycled, do that
+// only after the private copies and every session record have been verified and saved.
+export async function relocate(store: Store, originals: SessionMeta[], updated: SessionMeta[], recycleProject?: () => Promise<void>) {
+  const copies: { source: string; target: string; digest: string; created: boolean; move: boolean }[] = [];
   let saved = 0;
   try {
     for (let i = 0; i < originals.length; i++) {
@@ -80,19 +81,32 @@ export async function relocate(store: Store, originals: SessionMeta[], updated: 
       const root = await realpath(store.workspace(next));
       const rel = relative(source, root);
       if (!rel || (!isAbsolute(rel) && rel !== ".." && !rel.startsWith(".." + sep))) throw invalid();
-      if (await areaDirectory(store, next)) throw new FileError("目标项目已有同名会话文件夹，未覆盖");
+      const existing = await areaDirectory(store, next);
+      if (existing) {
+        // Reattaching to a project previously detached is safe only if both copies still agree.
+        if (system.turnReview && !old.cwd && next.cwd) {
+          const digest = await inventory(source);
+          if (digest === await inventory(existing)) {
+            copies.push({ source, target: existing, digest, created: false, move: true });
+            continue;
+          }
+        }
+        throw new FileError("目标项目已有同名会话文件夹，未覆盖");
+      }
       const target = await areaDirectory(store, next, "exclusive");
       if (!target) throw invalid();
-      const copy = { source, target, digest: "" };
+      const copy = { source, target, digest: "", created: true, move: !system.turnReview || !!next.cwd };
       copies.push(copy);
       copy.digest = await inventory(source, target);
       if (copy.digest !== await inventory(target)) throw new FileError("文件核对失败，已取消移动");
     }
     for (const meta of updated) { await store.save(meta); saved++; }
-    for (const {source, digest} of copies) {
-      if (digest !== await inventory(source)) throw new FileError("文件核对失败，已取消移动");
-      await system.trashFolder(source);
+    for (const {source, target, digest, move} of copies) {
+      if (digest !== await inventory(source) || (system.turnReview && digest !== await inventory(target)))
+        throw new FileError("文件核对失败，已取消移动");
+      if (move) await system.trashFolder(source);
     }
+    if (recycleProject) await recycleProject();
   } catch (error) {
     for (const {source, target} of copies) {
       if (!await directory(source, false)) {
@@ -101,7 +115,7 @@ export async function relocate(store: Store, originals: SessionMeta[], updated: 
       }
     }
     for (const meta of originals.slice(0, saved)) await store.save(meta);
-    for (const {target} of copies) await system.trashFolder(target);
+    for (const {target, created} of copies) if (created) await system.trashFolder(target);
     throw error;
   }
 }

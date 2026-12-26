@@ -9,6 +9,7 @@ import { homedir } from "node:os";
 import { join, sep } from "node:path";
 import { system } from "../system/index.js";
 import { putBack, repositoryRoot, snapshotTree } from "../git/changes.js";
+import type { Message } from "./types.js";
 import { walk } from "./workspace.js";
 
 /** `gitDir`: the store of a folder that is not in a repository. */
@@ -47,14 +48,26 @@ export async function folderStore(cwd: string, data: string): Promise<VersionSto
 }
 
 /** The folder as it is now. Undefined for a folder too large to keep, the home folder, or one that holds Rymoux's own data
- * (the store would keep copies of itself). Files over 8 MB are left out. */
-export async function snapshot(store: VersionStore): Promise<string | undefined> {
-  if (!store.gitDir) return snapshotTree(store.root);
+ * (the store would keep copies of itself). Omitted files are not evidence of a deletion. */
+export async function snapshot(store: VersionStore, omitted?: Set<string>): Promise<string | undefined> {
+  if (!store.gitDir) {
+    if (system.turnReview && omitted) {
+      // Git excludes ignored, untracked files from the tree. Keep whole ignored directories
+      // as one entry, without visiting their contents. Tracked files still belong to the tree.
+      const ignored = await git(store, ["ls-files", "--others", "--ignored", "--exclude-standard", "--directory", "-z"]);
+      for (const path of ignored.split("\0")) if (path) omitted.add(system.key(path.replace(/\/$/, "")));
+    }
+    return snapshotTree(store.root);
+  }
   if (system.key(store.root) === system.key(homedir()) || system.key(store.gitDir).startsWith(system.key(store.root + sep))) return undefined;
   return inTurn(store, async () => {
     const paths: string[] = [];
     let count = 0;
-    if (!await walk(store.root, async (path, size) => { if (size <= sizeLimit) paths.push(path); return ++count <= fileLimit; })) return undefined;
+    const skip = (path: string) => omitted?.add(system.key(path));
+    if (!await walk(store.root, async (path, size) => {
+      if (size <= sizeLimit) paths.push(path); else skip(path);
+      return ++count <= fileLimit;
+    }, skip)) return undefined;
     if (!existsSync(store.gitDir!)) {
       await mkdir(join(store.gitDir!, ".."), { recursive: true, mode: 0o700 });
       await git(store, ["init", "-q", "--template="]);
@@ -94,23 +107,84 @@ export async function forgetOlder(store: VersionStore) {
   if (!store.gitDir || existsSync(store.gitDir)) await inTurn(store, () => letGo(store, 1));
 }
 
-async function compare(store: VersionStore, from: string, to: string) {
-  const fields = (await git(store, ["diff", "--no-renames", "--name-only", "-z", from, to, "--"])).split("\0");
+async function compare(store: VersionStore, from: string, to: string, additionsAndDeletions = false) {
+  const fields = (await git(store, ["diff", "--no-renames", "--name-only", "-z", ...(additionsAndDeletions ? ["--diff-filter=AD"] : []), from, to, "--"])).split("\0");
   return new Set(fields.filter(Boolean));
 }
+/** A directory we couldn't enumerate also makes each file under it unknown. */
+function missingVersion(omitted: Set<string>, path: string) {
+  let part = system.key(path);
+  while (part) {
+    if (omitted.has(part)) return true;
+    part = part.slice(0, Math.max(0, part.lastIndexOf("/")));
+  }
+  return omitted.has("");
+}
+
+type Changes = NonNullable<Message["changes"]>;
+export interface ConcurrentEdits { cwd: string; edited: Set<string>; readonly unscoped: boolean }
+const inside = (path: string, folder: string) => system.key(path).startsWith(system.key(folder).replace(/\/+$/, "") + "/");
+export const overlapping = (a: string, b: string) => system.key(a) === system.key(b) || inside(a, b) || inside(b, a);
+
+/** Keep the full diff for review. Only a completed edit attributable to this turn alone is selected
+ * by default in a shared directory. Keep no names of unrelated files skipped by the two scans. */
+export async function turnChanges(store: VersionStore, before: string, after: string, omitted: Set<string>,
+  { cwd, peers = [], edited = [], handEdits }: { cwd: string; peers?: ConcurrentEdits[]; edited?: string[]; handEdits?: Set<string> }): Promise<Changes> {
+  const changes: Changes = { before, after, ...(store.gitDir && { outside: true }) };
+  if (!system.turnReview) return changes;
+  if (store.gitDir) changes.unavailable = [];
+  if (before === after || (!omitted.size && !peers.length && !handEdits?.size)) return changes;
+  const paths = [...await compare(store, before, after)];
+  const unavailable = paths.filter((path) => missingVersion(omitted, path));
+  if (unavailable.length) changes.unavailable = unavailable;
+  if (!peers.length && !handEdits?.size) return changes;
+  const mine = new Set(edited.map((path) => system.key(join(cwd, path))));
+  const others = new Set(peers.flatMap((peer) => [...peer.edited].map((path) => system.key(join(peer.cwd, path)))));
+  const uncertain = paths.filter((path) => {
+    const file = join(store.root, path);
+    const key = system.key(file);
+    return handEdits?.has(key) || peers.some((peer) => inside(file, peer.cwd) && (peer.unscoped || !mine.has(key) || others.has(key)));
+  });
+  if (uncertain.length) changes.uncertain = uncertain;
+  return changes;
+}
+
 export class VersionsGone extends Error {}
 /** What going from version `from` to `to` would touch; `later`: files changed again since `from`. */
-export async function plan(store: VersionStore, from: string, to: string) {
+export async function plan(store: VersionStore, from: string, to: string, changes: Changes, cwd = store.root, undonePaths?: string[]) {
   for (const tree of [from, to]) await git(store, ["cat-file", "-e", tree + "^{tree}"]).catch(() => { throw new VersionsGone(`这一轮的旧版本已经清理（只留最近 ${keptTurns} 轮）`); });
-  const now = await snapshot(store);
+  const omitted = new Set<string>();
+  const now = await snapshot(store, system.turnReview ? omitted : undefined);
   if (!now) throw new VersionsGone("这个文件夹太大，没有保存旧版本");
   const [turn, since, left] = await Promise.all([compare(store, from, to), compare(store, from, now), compare(store, now, to)]);
-  const paths = [...turn].filter((path) => left.has(path));
-  return { now, paths, later: paths.filter((path) => since.has(path)) };
+  // Older folder snapshots cannot distinguish a missing file from one over the limit. Both
+  // versions of an ordinary modification are still available, so it remains reversible.
+  const unavailable = system.turnReview && store.gitDir && !changes.unavailable
+    ? await compare(store, from, to, true) : new Set(system.turnReview ? changes.unavailable : []);
+  // Undoing .gitignore can reveal unrelated files in the next tree. Redo only what we actually undid.
+  const selected = system.turnReview && undonePaths && new Set(undonePaths);
+  const paths: string[] = [], blocked: string[] = [];
+  for (const path of turn) {
+    if (selected && !selected.has(path)) continue;
+    if (unavailable.has(path) || (omitted.size && missingVersion(omitted, path))) blocked.push(path);
+    else if (left.has(path)) paths.push(path);
+  }
+  const uncertain = new Set(system.turnReview ? changes.uncertain : []);
+  // A Git snapshot covers the entire repository, even for old turns run in a subfolder.
+  return { now, paths, later: paths.filter((path) => since.has(path)), blocked,
+    uncertain: paths.filter((path) => uncertain.has(path) || (system.turnReview && !inside(join(store.root, path), cwd))) };
 }
 /** Puts `paths` as they are in `to`. Returns the version it leaves. */
-export async function switchTo(store: VersionStore, to: string, paths: string[]) {
+export async function switchTo(store: VersionStore, to: string, paths: string[], expected?: string) {
   const listed = new Set((await git(store, ["ls-tree", "-r", "--name-only", "-z", to])).split("\0"));
+  // Reading the edits can take time. Don't replace a newer file, even when the tree
+  // still looks identical because the new file exceeds the copy limit.
+  if (system.turnReview && expected) {
+    const omitted = new Set<string>();
+    if (await snapshot(store, omitted) !== expected || paths.some((path) => missingVersion(omitted, path))) {
+      throw new VersionsGone("文件在确认后发生变化，请重新查看改动");
+    }
+  }
   const present = paths.filter((path) => listed.has(path));
   const restore = (files: string[]) => git(store, ["restore", "--source=" + to, "--worktree", "--pathspec-from-file=-", "--pathspec-file-nul"], files.join("\0") + "\0");
   // Rymoux's own store never converts anything.

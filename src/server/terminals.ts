@@ -39,6 +39,7 @@ export class Terminals {
       cancel() { readers.delete(mine); },
     });
   }
+  opened(session: string) { return this.shells.has(session); }
   write(session: string, text: string) { this.shells.get(session)?.pty.write(text); }
   resize(session: string, cols: number, rows: number) { this.shells.get(session)?.pty.resize(cols, rows); }
   close(session: string) { this.shells.get(session)?.pty.kill(); }

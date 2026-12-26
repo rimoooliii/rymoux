@@ -9,6 +9,7 @@ import { HistorySearch } from "./HistorySearch.js";
 import { api, type SessionView, type Status } from "./api.js";
 import { Icon } from "./Icon.js";
 import { desktopHandlers } from "./desktop.js";
+import { useStable } from "./hooks.js";
 import { collectProjects, ProjectList, type SidebarActions, type SidebarProject } from "./ProjectList.js";
 import { runtimeColor } from "./ModelPicker.js";
 import { Commands, navigateList } from "./Commands.js";
@@ -22,14 +23,14 @@ import { readPreference, writePreference } from "./preferences.js";
 import { RoleEditor } from "./RoleEditor.js";
 import { SessionPane, type DraftQuote } from "./SessionPane.js";
 import { unqueue } from "./queued.js";
-import { placeOf, keepPlace, forgetPlace, rememberSideDraft, type SideTab } from "./places.js";
+import { conversationTabs, placeOf, keepPlace, forgetPlace, rememberSideDraft, type SideTab } from "./places.js";
 import { dropDrafts, loadDrafts, saveDraft } from "./drafts.js";
 import { MemoryPanel } from "./MemoryPanel.js";
 import { SettingsPanel } from "./SettingsPanel.js";
 import { NebulaView, nextNebula } from "./Nebula.js";
 import type { Nebula } from "./nebulae/list.js";
 import { askConfirm, askText, DialogHost } from "./ui.js";
-import type { CodeRef } from "./codeLink.js";
+import { changeCodeFolders, type CodeRef } from "./codeLink.js";
 import type { Quoted } from "./quoted.js";
 import type { CodeQuote } from "./CodePane.js";
 import { inLanguage, say, titled } from "../i18n/index.js";
@@ -439,14 +440,24 @@ export function App() {
   /** Opens the code column, at a file and a line when given. */
   function openCode(path?: string, line?: number) {
     if (!selected) return;
-    updateCode(selected, (state) => ({ open: true, parked: false, ...(path && { files: state.files.includes(path) ? state.files : [...state.files, path], active: path }),
+    openInCode(selected, path, line);
+  }
+  function openInCode(session: string, path?: string, line?: number) {
+    updateCode(session, (state) => ({ open: true, parked: false, ...(path && { files: state.files.includes(path) ? state.files : [...state.files, path], active: path }),
       line: line ? { number: line, token: ++lineToken.current } : undefined }));
     if (codeLayout !== "side") return;
-    const existing = sideState?.tabs.find((tab) => tab.code), key = existing?.key ?? ++tabKey.current;
-    if (!sideState) void refreshSide(selected).catch(report);
-    setSides((previous) => { const tabs = previous[selected]?.tabs ?? []; return { ...previous, [selected]: { parent: selected, tabs: existing ? tabs : [...tabs, { key, code: true }], active: key } }; });
+    const existing = sides[session]?.tabs.find((tab) => tab.code), key = existing?.key ?? ++tabKey.current;
+    if (!sides[session]) void refreshSide(session).catch(report);
+    setSides((previous) => { const tabs = previous[session]?.tabs ?? []; return { ...previous, [session]: { parent: session, tabs: existing ? tabs : [...tabs, { key, code: true }], active: key } }; });
     setSideVisible(true);
   }
+  const showUnsaved = useStable((event: Event) => {
+    const { session, path, message } = (event as CustomEvent<{ session: string; path: string; message: string }>).detail;
+    select(session);
+    setMainFolded(false);
+    openInCode(session, path);
+    setError(message);
+  });
   async function closeCodeFile(path: string) {
     if (!selected) return;
     const id = selected;
@@ -498,8 +509,9 @@ export function App() {
   const setTerminal = (id: string, on: boolean) => updateCode(id, () => ({ terminal: on }));
   /** The code on screen, for the side conversations beside it: in its column, or in a tab of theirs. */
   const codeOnScreen = codeOpen || (codeLayout === "side" && sideState?.tabs.some((tab) => tab.code)) ? { files: codeState.files, active: codeState.active } : undefined;
+  const codeFolder = sessions.find(({ id }) => id === selected)?.cwd;
   const codePane = (tabs?: ReactNode, close?: () => void) => selected && <Suspense fallback={<div className="code-empty">{say("正在打开…")}</div>}>
-    <CodePane key={selected} session={selected} cwd={sessions.find(({ id }) => id === selected)?.cwd} files={codeState.files} active={codeState.active} line={codeState.line} locked={editing} revision={codeState.revision}
+    <CodePane key={pageSystem.command ? selected + ":" + codeFolder : selected} session={selected} cwd={codeFolder} files={codeState.files} active={codeState.active} line={codeState.line} locked={editing} revision={codeState.revision}
       pending={pendingCode} done={() => setPendingCode(undefined)} blank={() => updateCode(selected, () => ({active: undefined, line: undefined}))}
       quote={codeQuote} select={(path) => openCode(path)} closeFile={(path) => void closeCodeFile(path).catch(report)} close={close ?? (() => closeCode(selected))} tabs={tabs}
       terminal={Boolean(codeState.terminal)} setTerminal={(on) => setTerminal(selected, on)} folded={full} fold={tabs ? undefined : () => setMainFolded(!mainFolded)} leading={full && !leftOpen ? sidebarButton : undefined}
@@ -771,6 +783,42 @@ export function App() {
   }
   const [pendingCode, setPendingCode] = useState<"focusCode" | "tree" | "blank">();
   useEffect(() => {
+    if (!pageSystem.command) return;
+    function changed(event: Event) {
+      const ids = (event as CustomEvent<string[]>).detail;
+      for (const id of ids) {
+        const side = conversationTabs(placeOf(id).side);
+        keepPlace(id, { code: undefined, side });
+        for (const tab of side?.tabs ?? []) if (tab.id) window.dispatchEvent(new CustomEvent("rymoux:reload", { detail: tab.id }));
+      }
+      setCodes(previous => {
+        const next = { ...previous };
+        for (const id of ids) delete next[id];
+        return next;
+      });
+      setSides(previous => {
+        const next = { ...previous };
+        for (const id of ids) {
+          const side = conversationTabs(previous[id]);
+          if (side) next[id] = side;
+          else delete next[id];
+        }
+        return next;
+      });
+      if (selected && ids.includes(selected)) {
+        setPendingCode(undefined);
+        setClosing(undefined);
+        setMainFolded(false);
+      }
+    }
+    window.addEventListener("rymoux:folders", changed);
+    window.addEventListener("rymoux:unsaved", showUnsaved);
+    return () => {
+      window.removeEventListener("rymoux:folders", changed);
+      window.removeEventListener("rymoux:unsaved", showUnsaved);
+    };
+  }, [selected, showUnsaved]);
+  useEffect(() => {
     const toggle = () => execute("side");
     function shortcut(event: KeyboardEvent) {
       if (event.isComposing || event.keyCode === 229 || event.defaultPrevented) return;
@@ -804,7 +852,9 @@ export function App() {
 
   const projects = collectProjects(sessions, projectSettings);
   async function patchSession(id: string, fields: object) {
-    await api("/sessions/" + id, "PATCH", fields);
+    const save = () => api("/sessions/" + id, "PATCH", fields);
+    if ("cwd" in fields) await changeCodeFolders([id], save);
+    else await save();
     window.dispatchEvent(new CustomEvent("rymoux:reload", { detail: id }));
     await refreshSessions();
   }
@@ -839,15 +889,18 @@ export function App() {
         <label><input type="checkbox" onChange={e => { trash = e.currentTarget.checked; }} />{" "}{say("同时将整个文件夹移到废纸篓")}</label></>,
     })) return;
     if (action === "move" && !await askConfirm({ title: say("更换项目文件夹？"), confirm: say("更换"),
-      message: <>{say("{count}将关联到下列目录，已有项目会合并。只复制会话附件和插图，原文件夹保留。", { count })}<div style={{ overflowWrap: "anywhere" }}>{destination}</div></> })) return;
+      message: <>{pageSystem.command
+        ? say("{count}将关联到下列目录。会话文件夹核对后移入新项目，旧版会话只复制附件和插图。原项目的其他文件保留。", { count })
+        : say("{count}将关联到下列目录，已有项目会合并。只复制会话附件和插图，原文件夹保留。", { count })}<div style={{ overflowWrap: "anywhere" }}>{destination}</div></> })) return;
     if (action === "detach" && !await askConfirm({ title: say("解除项目文件夹关联？"), confirm: say("解除关联"),
       message: sayWith("{count}将移至未分组。项目从列表移除，原文件夹和文件保留。{location}", { count, location }) })) return;
     if (trash && !await askConfirm({ title: say("将整个文件夹移到废纸篓？"), danger: true, confirm: say("移到废纸篓"),
-      message: sayWith("{location}包括所有子目录和与会话无关的文件。{count}{value}", { location, count, value: action === "delete" ? say("将永久删除。") : say("将保留并移至未分组。") }) })) return;
-    setProjectSettings(await api<Record<string, ProjectDisplay>>("/projects/folder", "POST", {
+      message: sayWith("{location}包括所有子目录和与会话无关的文件。{count}{value}", { location, count, value: action === "delete" ? say("将永久删除。")
+        : pageSystem.command ? say("将移至未分组。先保留会话文件夹，旧版会话只复制附件和插图。") : say("将保留并移至未分组。") }) })) return;
+    setProjectSettings(await changeCodeFolders(members, () => api<Record<string, ProjectDisplay>>("/projects/folder", "POST", {
       path: source, action: action === "delete" && trash ? "deleteAndTrash" : action,
       destination, members, sessionId: session?.id, confirmPath: trash ? source : undefined,
-    }));
+    })));
     if (action === "delete") {
       for (const id of members) forgetPlace(id);
       if (selected && members.includes(selected)) select();
@@ -878,7 +931,7 @@ export function App() {
             {" "}{say("同时将本会话的文件夹移到废纸篓")}<br /><small>{session.fileArea}</small></label>}</>,
         danger: true, confirm: say("删除") }).then(async ok => {
           if (!ok) return;
-          await api("/sessions/" + session.id + (trashFiles ? "?trashFiles=1" : ""), "DELETE");
+          await changeCodeFolders([session.id], () => api("/sessions/" + session.id + (trashFiles ? "?trashFiles=1" : ""), "DELETE"));
           forgetPlace(session.id);
           if (session.id === selected) select();
           await refreshSessions();

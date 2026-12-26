@@ -62,18 +62,22 @@ export function loadDrafts() {
 /** Merges `part` into the draft of `key`; an empty draft is removed. Writes keep their order. */
 export function saveDraft(key: string, part: Partial<Draft>) {
   const cleared = pageSystem.command && part.text !== undefined && localStorage.getItem(clearedKey(key));
-  return queue((store) => new Promise<void>((resolve) => {
+  // A successful request can still belong to an aborted transaction when the window closes.
+  const commit = Boolean(pageSystem.command);
+  return queue((store) => new Promise<boolean>((resolve) => {
+    if (commit) store.transaction.onabort = () => resolve(false);
     const request = store.get(key);
     request.onsuccess = () => {
       const next: Draft = { text: "", files: [], quotes: [], ...(request.result as Draft | undefined), ...part };
       const write = !next.text && !next.files.length && !next.quotes.length ? store.delete(key) : store.put(next, key);
-      if (cleared) store.transaction.oncomplete = () => {
-        if (localStorage.getItem(clearedKey(key)) === cleared) localStorage.removeItem(clearedKey(key));
+      if (cleared || commit) store.transaction.oncomplete = () => {
+        if (cleared && localStorage.getItem(clearedKey(key)) === cleared) localStorage.removeItem(clearedKey(key));
+        resolve(true);
       };
-      write.onsuccess = () => resolve();
-      write.onerror = () => resolve();
+      if (!commit) write.onsuccess = () => resolve(true);
+      write.onerror = () => resolve(false);
     };
-    request.onerror = () => resolve();
+    request.onerror = () => resolve(false);
   }));
 }
 export function dropDrafts(match: (key: string) => boolean) {

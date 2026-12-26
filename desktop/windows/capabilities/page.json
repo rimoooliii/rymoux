@@ -4,5 +4,5 @@
   "windows": ["main"],
   "local": true,
   "remote": { "urls": ["http://127.0.0.1:4317/*", "http://127.0.0.1:4337/*"] },
-  "permissions": ["allow-choose-workspace", "allow-companion", "allow-language", "allow-window-button", "allow-drag-header", "allow-zoom", "allow-shortcuts"]
+  "permissions": ["allow-choose-workspace", "allow-language", "allow-window-button", "allow-drag-header", "allow-zoom", "allow-shortcuts"]
 }

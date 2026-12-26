@@ -1,11 +1,11 @@
 import { mkdir, readFile, stat, symlink, writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import { expect, onTestFinished, test, vi } from "vitest";
+import { expect, onTestFinished, test } from "vitest";
 import { AcpRuntime } from "../src/server/acp.js";
 import { createApp } from "../src/server/index.js";
 import { record, Store } from "../src/server/store.js";
 import { repository } from "./git/fixture.js";
-import { repository as own } from "./here.js";
+import { repository as own, waitForAgent } from "./here.js";
 
 async function family() {
   const { root, cwd, write } = await repository();
@@ -80,7 +80,8 @@ test("refuses an active child, then cancels the main and removes exactly its fam
   for (const item of [main, side, other]) await writeFile(path(item.id), "legacy transcript");
   const start = async (id: string) => {
     expect((await request(id + "/turns", "POST", { text: "cancel" })).status).toBe(202);
-    await vi.waitFor(() => expect(runner.snapshot(id)?.text).toContain("native-"));
+    await waitForAgent(runner, id, "text");
+    expect(runner.snapshot(id)?.text).toContain("native-");
   };
   await start(side.id);
   expect((await request(main.id, "DELETE")).status).toBe(409);

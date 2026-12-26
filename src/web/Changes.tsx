@@ -2,6 +2,8 @@
 // Scope is the whole working state (against HEAD, or against the worktree's starting commit), or one turn.
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { api } from "./api.js";
+import { changeCodeFolders } from "./codeLink.js";
+import { pageSystem } from "../system/page.js";
 import { Icon } from "./Icon.js";
 import { askConfirm } from "./ui.js";
 import type { UserEdit } from "../server/types.js";
@@ -40,7 +42,7 @@ export function EditNote({ edits }: { edits: UserEdit[] }) {
   const names = [...new Set(edits.map(({ path }) => path.slice(path.lastIndexOf("/") + 1)))];
   return <details className="spec-note edit-note">
     <summary title={say("AI 会知道这些是你改的")}><Icon name="edit" size={13} /><span>{say("附上你的改动：{value}{count}", { value: names.slice(0, 3).join(say("、")), count: names.length > 3 ? say(" 等 {count} 个文件", { count: names.length }) : "" })}</span><Icon name="chevron" size={12} /></summary>
-    <div className="edit-note-body">{edits.map((edit, index) => <div key={index}><p>{edit.undo ? say("撤回了 {path}", { path: edit.path }) : edit.path}</p>{edit.patch ? <DiffLines lines={parsePatch(edit.patch)} /> : <p>{say("改动较多，AI 会重新读取这个文件。")}</p>}</div>)}</div>
+    <div className="edit-note-body">{edits.map((edit, index) => <div key={index}><p>{edit.undo ? say("撤回了 {path}", { path: edit.path }) : edit.path}</p>{edit.patch ? <DiffLines lines={parsePatch(edit.patch)} /> : <p>{pageSystem.command ? say("未附上差异，AI 会重新读取这个文件。") : say("改动较多，AI 会重新读取这个文件。")}</p>}</div>)}</div>
   </details>;
 }
 const DiffLines = ({ lines }: { lines: Line[] }) => <>{lines.map((line, index) => line.kind === "hunk"
@@ -87,14 +89,14 @@ export function ChangesPanel({ sessionId, message, repoRoot, header, hide, onRem
 }) {
   const base = "/sessions/" + sessionId;
   const query = message ? "&message=" + encodeURIComponent(message) : "";
-  const [summary, setSummary] = useState<ChangeSummary | string>();
+  const [summary, setSummary] = useState<ChangeSummary & { version: number } | string>();
   const [open, setOpen] = useState<Set<string>>(new Set());
   const [version, setVersion] = useState(0);
   const [note, setNote] = useState("");
   useEffect(() => {
     let live = true;
     api<ChangeSummary>(base + "/changes" + (message ? "?message=" + encodeURIComponent(message) : ""))
-      .then((next) => { if (!live) return; setSummary(next); if (next.files.length <= 3) setOpen(new Set(next.files.map(({ path }) => path))); })
+      .then((next) => { if (!live) return; setSummary({ ...next, version }); if (next.files.length <= 3) setOpen(new Set(next.files.map(({ path }) => path))); })
       .catch((reason: Error) => { if (live) setSummary(reason.message); });
     return () => { live = false; };
   }, [base, message, version]);
@@ -104,13 +106,20 @@ export function ChangesPanel({ sessionId, message, repoRoot, header, hide, onRem
 
   async function remove(branch: string) {
     if (!await askConfirm({ title: say("移除工作树？"), message: say("删除工作树目录，保留分支 {branch} 和其中的全部提交。之后会话回到原仓库目录。", { branch }), confirm: say("移除") })) return;
-    const response = await fetch(`/api${base}/worktree/remove`, { method: "POST" });
-    const result = await response.json().catch(() => ({})) as { error?: string; status?: { changes: { path: string }[]; ignored: string[] } };
-    if (!response.ok) {
+    async function removeTree() {
+      const response = await fetch(`/api${base}/worktree/remove`, { method: "POST" });
+      const result = await response.json().catch(() => ({})) as { error?: string; status?: { changes: { path: string }[]; ignored: string[] } };
+      if (response.ok) return true;
       const files = [...(result.status?.changes ?? []).map(({ path }) => path), ...(result.status?.ignored ?? [])];
-      setNote((result.error ?? say("移除失败")) + (files.length ? say("：{value}{count}。请先提交或清理。", { value: files.slice(0, 6).join(say("、")), count: (files.length > 6 ? say(" 等 {count} 项", { count: files.length }) : "") }) : ""));
-      return;
+      const message = (result.error ?? say("移除失败")) + (files.length ? say("：{value}{count}。请先提交或清理。", { value: files.slice(0, 6).join(say("、")), count: (files.length > 6 ? say(" 等 {count} 项", { count: files.length }) : "") }) : "");
+      if (pageSystem.command) throw new Error(message);
+      setNote(message);
+      return false;
     }
+    if (pageSystem.command) {
+      try { await changeCodeFolders([sessionId], removeTree); }
+      catch (error) { setNote(error instanceof Error ? error.message : String(error)); return; }
+    } else if (!await removeTree()) return;
     setNote(""); onRemoved?.(); setVersion((value) => value + 1);
   }
   // "restore:2": everything changed in the working folder since the 2nd delegation began; restoring needs a confirmation.
@@ -159,7 +168,7 @@ export function ChangesPanel({ sessionId, message, repoRoot, header, hide, onRem
                   </span>
                   <Counts file={file} />
                 </button>
-                {expanded && <FileDiff base={base} file={file} query={query} />}
+                {expanded && <FileDiff key={pageSystem.command ? summary.version : undefined} base={base} file={file} query={query} />}
               </li>;
             })}
           </ul>

@@ -2,12 +2,12 @@ import { system } from "../../src/system/index.js";
 import { createHash } from "node:crypto";
 import { mkdir, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import { expect, onTestFinished, test, vi } from "vitest";
+import { expect, onTestFinished, test } from "vitest";
 import { AcpRuntime } from "../../src/server/acp.js";
 import { createApp } from "../../src/server/index.js";
 import { record, Store } from "../../src/server/store.js";
 import { repository } from "./fixture.js";
-import { repository as repositoryFile, onWindows } from "../here.js";
+import { repository as repositoryFile, onWindows, waitForAgent } from "../here.js";
 
 async function project() {
   const repo = await repository();
@@ -121,7 +121,8 @@ test("snapshots isolate one turn from prior staging and later edits, preserving 
   const index = join(cwd, ".git", "index");
   const bytes = await readFile(index);
   expect((await call("/turns", { text: "permission" })).status).toBe(202);
-  await vi.waitFor(() => expect(runner.snapshot(session.id)?.permissions).toHaveLength(1));
+  await waitForAgent(runner, session.id, "permission");
+  expect(runner.snapshot(session.id)?.permissions).toHaveLength(1);
   expect((await call("/worktree", {})).status).toBe(409);
   await write("notes.md", "after\n");
   await write("binary.bin", "\0bytes");

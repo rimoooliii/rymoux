@@ -5,10 +5,9 @@ import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import type { SessionUpdate } from "@agentclientprotocol/sdk";
 import { AcpRuntime, mapUpdate } from "../src/server/acp.js";
 import { createApp, watchNotices } from "../src/server/index.js";
-import { watchCompanion } from "../src/server/companion.js";
 import { Conflict, Runner } from "../src/server/runner.js";
 import { record, Store } from "../src/server/store.js";
-import { repository, remove } from "./here.js";
+import { repository, remove, waitForAgent } from "./here.js";
 
 const config = { id: "google", label: "Fake", kind: "acp" as const,
   command: process.execPath, args: ["--import", import.meta.resolve("tsx"), repository("tests/fake-agent.ts")] };
@@ -33,6 +32,7 @@ test("native notices distinguish waiting, resolution, completion, failure and ca
   const labels: string[] = [];
   const stop = watchNotices(runner, store, (id, state, label) => { expect(id).toBe(session.id); states.push(state); labels.push(label); });
   await runner.start(session, "permission", config);
+  await waitForAgent(runner, session.id, "permission");
   await vi.waitFor(() => expect(states).toEqual(["start", "permission"]));
   expect(labels[1]).toBe((await store.get(session.id))!.title);
   runner.respond(session.id, runner.snapshot(session.id)!.permissions[0].requestId, "a");
@@ -40,7 +40,8 @@ test("native notices distinguish waiting, resolution, completion, failure and ca
   await vi.waitFor(() => expect(states).toEqual(["start", "permission", "clear", "complete"]));
   await store.save({ ...(await store.get(session.id))!, title: "量子线路与容错复习", titleLocked: true });
   await runner.start(session, "cancel", config);
-  await vi.waitFor(() => expect(runner.snapshot(session.id)?.text).toContain("native-"));
+  await waitForAgent(runner, session.id, "text");
+  expect(runner.snapshot(session.id)?.text).toContain("native-");
   await runner.stopAndWait(session.id);
   await vi.waitFor(() => expect(states.slice(4)).toEqual(["start", "clear"]));
   await runner.start(session, "exit", config);
@@ -57,6 +58,7 @@ test("notices use the session title, which a first question already provides", a
   process.env.RYMOUX_FAKE_BEHAVIOR = "permission";
   try {
     await runner.start(session, "请用九比特  Shor 码解释比特翻转和相位翻转如何同时被纠正，并画出线路图", config);
+    await waitForAgent(runner, session.id, "permission");
     await vi.waitFor(() => expect(labels).toHaveLength(1));
   } finally { delete process.env.RYMOUX_FAKE_BEHAVIOR; }
   const { title } = (await store.get(session.id))!;
@@ -68,28 +70,23 @@ test("notices use the session title, which a first question already provides", a
   stop();
 });
 
-test("Mya keeps pending approvals visible across main and side turns, and ignores cancelled results", async () => {
+test("a pending main approval stays visible while a side turn runs independently", async () => {
   const main = await store.create({}, config.id);
   const side = await store.create({ parentId: main.id }, config.id);
-  const states: string[] = [];
-  const stop = watchCompanion(runner, value => states.push(value));
   await runner.start(main, "permission", config);
-  await vi.waitFor(() => expect(states).toEqual(["thinking", "working", "waiting"]));
+  await waitForAgent(runner, main.id, "permission");
+  expect(runner.activity()[main.id]?.state).toBe("permission");
   await runner.start(side, "cancel", config);
-  await vi.waitFor(() => expect(runner.snapshot(side.id)?.text).toContain("native-"));
-  expect(states).toEqual(["thinking", "working", "waiting"]);
+  await waitForAgent(runner, side.id, "text");
+  expect(runner.snapshot(side.id)?.text).toContain("native-");
+  expect(runner.activity()).toMatchObject({ [main.id]: { state: "permission" }, [side.id]: { state: "running", parentId: main.id } });
   runner.respond(main.id, runner.snapshot(main.id)!.permissions[0].requestId, "r");
-  await vi.waitFor(() => expect(runner.snapshot(main.id)).toBeUndefined());
-  expect(states.at(-1)).toBe("working");
+  await runner.finished(main.id);
+  expect(runner.snapshot(main.id)).toBeUndefined();
+  expect(runner.activity()[side.id]?.state).toBe("running");
   await runner.stopAndWait(side.id);
-  expect(states).toEqual(["thinking", "working", "waiting", "working", "idle"]);
-  await runner.start(main, "normal", config);
-  await runner.settle();
-  expect(states.slice(-3)).toEqual(["thinking", "working", "done"]);
-  await runner.start(main, "exit", config);
-  await runner.settle();
-  expect(states.at(-1)).toBe("failed");
-  stop();
+  expect(runner.activity()).toEqual({});
+  expect((await store.messages(side.id)).at(-1)?.status).toBe("cancelled");
 });
 
 test("maps unmodified Antigravity ACP replay messages", async () => {
@@ -122,7 +119,8 @@ test("streams, denies and allows permission, and reuses the same native session"
   for (const choice of ["r", "a"]) {
     await runner.start(session, "permission", config);
     await expect(runner.start(session, "other", config)).rejects.toBeInstanceOf(Conflict);
-    await vi.waitFor(() => expect(runner.snapshot(session.id)?.permissions).toHaveLength(1));
+    await waitForAgent(runner, session.id, "permission");
+    expect(runner.snapshot(session.id)?.permissions).toHaveLength(1);
     const request = runner.snapshot(session.id)!.permissions[0];
     expect(runner.respond(session.id, request.requestId, "invalid")).toBe(false);
     expect(runner.respond(session.id, request.requestId, choice)).toBe(true);
@@ -134,7 +132,8 @@ test("streams, denies and allows permission, and reuses the same native session"
 test("confirmed cancellation keeps the running native session", async () => {
   const session = await store.create({}, "google");
   await runner.start(session, "cancel", config);
-  await vi.waitFor(() => expect(runner.snapshot(session.id)?.text).toBe("native-1:"));
+  await waitForAgent(runner, session.id, "text");
+  expect(runner.snapshot(session.id)?.text).toBe("native-1:");
   await runner.stop(session.id);
   await runner.settle();
   const before = (await store.messages(session.id)).at(-1);
@@ -148,9 +147,11 @@ test("two main chats on the same Agent keep permissions, streams and cancellatio
   const a = await store.create({}, config.id);
   const b = await store.create({}, config.id);
   await runner.start(a, "permission", config);
-  await vi.waitFor(() => expect(runner.snapshot(a.id)?.permissions).toHaveLength(1));
+  await waitForAgent(runner, a.id, "permission");
+  expect(runner.snapshot(a.id)?.permissions).toHaveLength(1);
   await runner.start(b, "cancel", config);
-  await vi.waitFor(() => expect(runner.snapshot(b.id)?.text).toContain("native-"));
+  await waitForAgent(runner, b.id, "text");
+  expect(runner.snapshot(b.id)?.text).toContain("native-");
   expect(runner.activity()).toMatchObject({ [a.id]: { state: "permission" }, [b.id]: { state: "running" } });
   const request = runner.snapshot(a.id)!.permissions[0];
   expect(runner.respond(b.id, request.requestId, "a")).toBe(false);
@@ -174,9 +175,11 @@ test("writable main sessions share one folder (also through a path alias); the s
   const warnings: string[] = [];
   const stop = runner.subscribe(b.id, (event) => { if (event.type === "warning") warnings.push(event.message); });
   await runner.start(a, "cancel", config);
-  await vi.waitFor(() => expect(runner.snapshot(a.id)?.text).toContain("native-"));
+  await waitForAgent(runner, a.id, "text");
+  expect(runner.snapshot(a.id)?.text).toContain("native-");
   await runner.start(b, "normal", config);
-  await vi.waitFor(() => expect(runner.isRunning(b.id)).toBe(false));
+  await runner.finished(b.id);
+  expect(runner.isRunning(b.id)).toBe(false);
   expect((await store.messages(b.id)).at(-1)?.status).toBe("complete");
   expect(warnings.some((message) => message.includes("「甲」也在修改这个目录"))).toBe(true);
   stop();
@@ -185,21 +188,19 @@ test("writable main sessions share one folder (also through a path alias); the s
 
 test("kills an unresponsive Agent and reconnects after an unexpected exit", async () => {
   const session = await store.create({}, "google");
-  const states: string[] = [];
-  const stop = watchCompanion(runner, value => states.push(value));
   await runner.start(session, "hang", config);
-  await vi.waitFor(() => expect(runner.snapshot(session.id)?.text).toBe("native-1:"));
+  await waitForAgent(runner, session.id, "text");
+  expect(runner.snapshot(session.id)?.text).toBe("native-1:");
   await runner.stop(session.id);
   await runner.settle();
   expect((await store.messages(session.id)).at(-1)).toMatchObject({ status: "cancelled", error: expect.stringContaining("已强制终止") });
-  expect(states.at(-1)).toBe("idle");
+  expect(runner.activity()[session.id]).toBeUndefined();
   await runner.start(session, "exit", config);
   await runner.settle();
   expect((await store.messages(session.id)).at(-1)?.status).toBe("failed");
   await runner.start(session, "normal", config);
   await runner.settle();
   expect((await store.messages(session.id)).at(-1)).toMatchObject({ content: "native-1:done", status: "complete" });
-  stop();
 });
 
 test("marks one interrupted message on restart", async () => {

@@ -7,15 +7,10 @@ use std::{fs, path::PathBuf, sync::Mutex};
 pub struct Values {
     pub language: String,
     pub zoom: f64,
-    pub mya_visible: bool,
-    pub mya_floating: bool,
-    pub mya_pass_through: bool,
-    pub mya_height: f64,
-    pub mya_place: Option<(i32, i32)>,
 }
 impl Default for Values {
     fn default() -> Self {
-        Values { language: "zh".into(), zoom: 1.0, mya_visible: true, mya_floating: true, mya_pass_through: false, mya_height: 396.0, mya_place: None }
+        Values { language: "zh".into(), zoom: 1.0 }
     }
 }
 
@@ -33,5 +28,14 @@ impl Settings {
         if self.file.parent().is_some_and(|folder| folder.exists()) {
             let _ = fs::write(&self.file, serde_json::to_vec_pretty(&*values).unwrap());
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn obsolete_keys_do_not_reset_language_or_zoom() {
+        let values: super::Values = serde_json::from_str(r#"{"language":"en","zoom":1.2,"retired":true}"#).unwrap();
+        assert_eq!(serde_json::to_value(values).unwrap(), serde_json::json!({"language": "en", "zoom": 1.2}));
     }
 }

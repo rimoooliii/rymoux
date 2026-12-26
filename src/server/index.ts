@@ -30,7 +30,6 @@ import { secretReads } from "./agents/claude.js";
 import { modelEffort } from "./modes.js";
 import { pruneCopies, toPosix } from "./workspace.js";
 import { AcpRuntime, agentEnv } from "./acp.js";
-import { watchCompanion } from "./companion.js";
 import { CodexRuntime, coldCodexOptions } from "./codex.js";
 import { DeepSeekRuntime, deepSeekKey, desktopDeepSeekKey, setDesktopDeepSeekKey } from "./deepseek.js";
 import { exportFormats, exportSession, type ExportFormat } from "./export.js";
@@ -52,7 +51,7 @@ import { accessibleFile, FileError, resolveWithin, maxSvgBytes, openWorkspaceIte
 import { library, libraryRoot, picture, removeCard, writeCard, type CardInput } from "./knowledge.js";
 import { changeMemory, inspectMemory, type MemoryAction } from "./memory.js";
 import { academicWriting, loadProject, projectMacros } from "./project.js";
-import type { AgentHost, Attachment, ConfigOption, ProjectDisplay, Role, RuntimeConfig, RuntimeFactory, SessionMeta, Settings } from "./types.js";
+import type { AgentHost, Attachment, ConfigOption, McpApproval, ProjectDisplay, Role, RuntimeConfig, RuntimeFactory, SessionMeta, Settings } from "./types.js";
 import { sayIn, type Language } from "../i18n/index.js";
 import { system } from "../system/index.js";
 
@@ -80,8 +79,10 @@ async function refreshModels(store: Store, runtimeId: string) {
     await runtime.start(cwd);
     const options = runtime.options ?? [];
     if (!options.length) return false;
-    const current = await store.settings();
-    await store.saveSettings({ ...current, configCache: { ...current.configCache, [runtimeId]: options }, cliVersions: { ...current.cliVersions, [runtimeId]: version } });
+    await store.updateSettings(current => {
+      current.configCache[runtimeId] = options;
+      current.cliVersions = { ...current.cliVersions, [runtimeId]: version };
+    });
     return true;
   } finally { runtime.kill(); await system.removeFolder(cwd); }
 }
@@ -196,7 +197,7 @@ export async function createApp(opts: { store: Store; port: number; token: strin
   runner.closing = () => { runs.close(); terminals.closeAll(); };
   await pruneCopies(join(store.root, "snapshots"));
   runner.watch((id, event) => { if (event.type === "error") errors.add("回合", event.message); });
-  await delegations.loadApprovals();
+  delegations.setApprovals(settings.mcpApprovals ?? []);
   await delegations.init();
   const app = new Hono<{ Variables: { session: SessionMeta } }>();
   const assetRoot = fileURLToPath(new URL("../../dist/", import.meta.url));
@@ -224,20 +225,22 @@ export async function createApp(opts: { store: Store; port: number; token: strin
     await next();
   });
   async function sessionFor(id: string) { return validSession(id) ? store.get(id) : undefined; }
-  const changing = new Map<string, Set<string>>();
+  const changing = new Map<string, Set<string | symbol>>();
+  const outsideUpdate = (path: string) => /\/(stop|permission|close-side|open|terminal\/\w+)$/.test(path)
+    || (!system.turnReview && /\/(code|terminal)$/.test(path));
   // A project change spans multiple families. Guard the snapshot from concurrent creates and edits.
   let projectChange = false;
   let mutations = 0;
   app.use("/api/*", async (c, next) => {
-    if (c.req.method === "GET" || !/^\/api\/(sessions|projects)(\/|$)/.test(c.req.path) || /\/(stop|permission|close-side|open|code|terminal|terminal\/\w+)$/.test(c.req.path)) return next();
+    if (c.req.method === "GET" || !/^\/api\/(sessions|projects)(\/|$)/.test(c.req.path) || outsideUpdate(c.req.path)) return next();
     const bulk = c.req.path === "/api/projects/folder" || c.req.path === "/api/projects/memory";
     if (projectChange || (bulk && mutations)) throw new Conflict("项目正在更新，请稍后再试");
     if (bulk) projectChange = true;
     mutations++;
     try { await next(); } finally { mutations--; if (bulk) projectChange = false; }
   });
-  async function duringUpdate<T>(group: string, key: string, action: () => Promise<T>) {
-    const pending = changing.get(group) ?? new Set<string>();
+  async function duringUpdate<T>(group: string, key: string | symbol, action: () => Promise<T>) {
+    const pending = changing.get(group) ?? new Set<string | symbol>();
     if (pending.has("family") || pending.has(key) || (key === "family" && pending.size)) throw new Conflict("会话正在更新，请稍后再试");
     pending.add(key);
     changing.set(group, pending);
@@ -259,8 +262,10 @@ export async function createApp(opts: { store: Store; port: number; token: strin
       if (!session) return c.json({ error: "会话不存在" }, 404);
       c.set("session", session);
       // Keep turn startup and file writes out of a move/delete. Stop and permission must stay reachable.
-      if (c.req.method === "GET" || /\/(stop|permission|close-side|open|code|terminal|terminal\/\w+)$/.test(c.req.path)) return next();
+      if (c.req.method === "GET" || outsideUpdate(c.req.path)) return next();
       const group = session.parentId ?? session.id;
+      // Multiple saves may queue for a file, but none may overlap a folder change.
+      if (c.req.path.endsWith("/code")) return duringUpdate(group, Symbol(), next);
       const family = c.req.method === "PATCH" || c.req.method === "DELETE" || c.req.path.includes("/worktree");
       return duringUpdate(group, family ? "family" : session.id, next);
     });
@@ -466,47 +471,57 @@ export async function createApp(opts: { store: Store; port: number; token: strin
     return c.json({ activeRuntimeId, debugProtocolLog, handoff, proactiveFigures, autoApproveFigures, inkColors, layeredReplies, delegation, mcpApprovals });
   });
   app.patch("/api/settings", async (c) => {
-    settings = await store.settings();
-    const body = await c.req.json<Partial<Pick<Settings, "activeRuntimeId" | "debugProtocolLog" | "handoff" | "proactiveFigures" | "autoApproveFigures" | "inkColors" | "layeredReplies" | "delegation" | "mcpApprovals">>>();
-    // Tiers and remembered MCP approvals can change while turns and workers run: they reach only later work.
-    if (body.delegation !== undefined || body.mcpApprovals !== undefined) {
-      const keys = Object.keys(body).filter((key) => key !== "delegation" && key !== "mcpApprovals");
-      if (keys.length) throw new InputError("档次和其他设置请分开保存");
-      if (body.delegation !== undefined) {
-        const delegation = normalizeDelegation(body.delegation);
-        if (!delegation.tiers.every((tier) => tier.name.trim() && settings.runtimes.some(({ id, kind }) => id === tier.runtimeId && kind !== "openai-chat"))
-          || new Set(delegation.tiers.map(({ name }) => name.trim())).size !== delegation.tiers.length
-          || new Set(delegation.tiers.map(({ id }) => id)).size !== delegation.tiers.length) throw new InputError("档次无效：名称不能为空或重复，运行时必须能读写文件");
-        settings = { ...settings, delegation: { ...delegation, tiers: delegation.tiers.map((tier) => ({ ...tier, name: tier.name.trim() })) } };
+    const body = await c.req.json<Partial<Pick<Settings, "activeRuntimeId" | "debugProtocolLog" | "handoff" | "proactiveFigures" | "autoApproveFigures" | "inkColors" | "layeredReplies" | "delegation" | "mcpApprovals">> & { revoke?: McpApproval }>();
+    settings = await store.updateSettings(current => {
+      if (system.projectCommand && body.revoke) {
+        const entry = body.revoke;
+        // The settings page may predate other grants. Only remove the selected one.
+        current.mcpApprovals = current.mcpApprovals?.filter(item => item.project !== entry.project || item.runtimeId !== entry.runtimeId
+          || item.server !== entry.server || item.tool !== entry.tool || item.at !== entry.at);
+        return;
       }
-      if (body.mcpApprovals !== undefined) {
-        // Only revoking happens here; approvals are added from a permission card.
-        if (!Array.isArray(body.mcpApprovals)) throw new InputError("设置无效");
-        const keep = (entry: { project: string; runtimeId: string; server: string; tool: string }) => body.mcpApprovals!.some((item) =>
-          item.project === entry.project && item.runtimeId === entry.runtimeId && item.server === entry.server && item.tool === entry.tool);
-        settings = { ...settings, mcpApprovals: (settings.mcpApprovals ?? []).filter(keep) };
+      // Tiers and remembered MCP approvals can change while turns and workers run: they reach only later work.
+      if (body.delegation !== undefined || body.mcpApprovals !== undefined) {
+        const keys = Object.keys(body).filter(key => key !== "delegation" && key !== "mcpApprovals");
+        if (keys.length) throw new InputError("档次和其他设置请分开保存");
+        if (body.delegation !== undefined) {
+          const delegation = normalizeDelegation(body.delegation);
+          if (!delegation.tiers.every(tier => tier.name.trim() && current.runtimes.some(({ id, kind }) => id === tier.runtimeId && kind !== "openai-chat"))
+            || new Set(delegation.tiers.map(tier => tier.name.trim())).size !== delegation.tiers.length
+            || new Set(delegation.tiers.map(tier => tier.id)).size !== delegation.tiers.length) throw new InputError("档次无效：名称不能为空或重复，运行时必须能读写文件");
+          current.delegation = { ...delegation, tiers: delegation.tiers.map(tier => ({ ...tier, name: tier.name.trim() })) };
+        }
+        if (body.mcpApprovals !== undefined) {
+          // Only revoking happens here; approvals are added from a permission card.
+          if (!Array.isArray(body.mcpApprovals)) throw new InputError("设置无效");
+          current.mcpApprovals = (current.mcpApprovals ?? []).filter(entry => body.mcpApprovals!.some(item =>
+            item.project === entry.project && item.runtimeId === entry.runtimeId && item.server === entry.server && item.tool === entry.tool));
+        }
+        return;
       }
-      await store.saveSettings(settings);
-      await delegations.loadApprovals();
-      return c.json({ ok: true });
+      if (runner.busy) throw new Conflict("请等待当前轮次结束");
+      const next = { ...current, ...body };
+      if (!current.runtimes.some(({ id }) => id === next.activeRuntimeId) || typeof next.debugProtocolLog !== "boolean" ||
+        (next.proactiveFigures !== undefined && typeof next.proactiveFigures !== "boolean") ||
+        (next.autoApproveFigures !== undefined && typeof next.autoApproveFigures !== "boolean") ||
+        (next.inkColors !== undefined && typeof next.inkColors !== "boolean") ||
+        (next.layeredReplies !== undefined && typeof next.layeredReplies !== "boolean") ||
+        !next.handoff || ![next.handoff.maxChars, next.handoff.memoryMaxChars, next.handoff.recentTurns]
+          .every(value => Number.isSafeInteger(value) && value >= 0)) throw new InputError("设置无效");
+      current.activeRuntimeId = next.activeRuntimeId;
+      current.debugProtocolLog = next.debugProtocolLog;
+      current.proactiveFigures = next.proactiveFigures;
+      current.autoApproveFigures = next.autoApproveFigures;
+      current.inkColors = next.inkColors;
+      current.layeredReplies = next.layeredReplies;
+      current.handoff = { maxChars: next.handoff.maxChars, memoryMaxChars: next.handoff.memoryMaxChars, recentTurns: next.handoff.recentTurns };
+    });
+    if (!system.projectCommand && (body.delegation !== undefined || body.mcpApprovals !== undefined)) {
+      delegations.setApprovals((await store.settings()).mcpApprovals ?? []);
+    } else if (system.projectCommand && (body.mcpApprovals !== undefined || body.revoke)) {
+      delegations.setApprovals(settings.mcpApprovals ?? []);
     }
-    if (runner.busy) throw new Conflict("请等待当前轮次结束");
-    const next = { ...settings, ...body };
-    if (!settings.runtimes.some(({ id }) => id === next.activeRuntimeId) || typeof next.debugProtocolLog !== "boolean" ||
-      (next.proactiveFigures !== undefined && typeof next.proactiveFigures !== "boolean") ||
-      (next.autoApproveFigures !== undefined && typeof next.autoApproveFigures !== "boolean") ||
-      (next.inkColors !== undefined && typeof next.inkColors !== "boolean") ||
-      (next.layeredReplies !== undefined && typeof next.layeredReplies !== "boolean") ||
-      !next.handoff || ![next.handoff.maxChars, next.handoff.memoryMaxChars, next.handoff.recentTurns]
-        .every((value) => Number.isSafeInteger(value) && value >= 0)) throw new InputError("设置无效");
-    settings = { ...settings, activeRuntimeId: next.activeRuntimeId, debugProtocolLog: next.debugProtocolLog,
-      proactiveFigures: next.proactiveFigures ?? settings.proactiveFigures,
-      autoApproveFigures: next.autoApproveFigures ?? settings.autoApproveFigures,
-      inkColors: next.inkColors ?? settings.inkColors,
-      layeredReplies: next.layeredReplies ?? settings.layeredReplies,
-      handoff: { maxChars: next.handoff.maxChars, memoryMaxChars: next.handoff.memoryMaxChars, recentTurns: next.handoff.recentTurns } };
-    await store.saveSettings(settings);
-    return c.json({ ok: true });
+    return c.json(system.projectCommand && body.revoke ? { ok: true, mcpApprovals: settings.mcpApprovals ?? [] } : { ok: true });
   });
   app.get("/api/roles", async (c) => c.json(await store.roles()));
   app.post("/api/roles", async (c) => {
@@ -656,6 +671,23 @@ export async function createApp(opts: { store: Store; port: number; token: strin
     await openWorkspaceItem(root, name);
     return c.json({ ok: true });
   });
+  const inside = (file: string, root: string) => system.key(file) === system.key(root) || system.key(file).startsWith(system.key(root + sep));
+  // A conversation's output folder may itself be the workspace of a different project.
+  // Protect it even when recycling only the conversation folder, not the whole project.
+  async function checkNested(folders: string[], owners: Set<string>, all: SessionMeta[], projects: Record<string, ProjectDisplay>, ownProject?: string) {
+    if (!folders.length) return;
+    const others = all.filter(s => s.cwd && !owners.has(s.parentId ?? s.id));
+    const paths = await Promise.all(others.map(s => realpath(s.cwd!).catch(() => s.cwd!)));
+    paths.push(...Object.keys(projects).filter(path => path !== ownProject));
+    if (paths.some(path => folders.some(folder => inside(path, folder))))
+      throw new Conflict("文件夹内还有其他项目或会话，请先解除关联");
+  }
+  async function checkAreaUse(areas: SessionMeta[], all?: SessionMeta[], projects?: Record<string, ProjectDisplay>) {
+    if (!system.turnReview) return;
+    const owners = areas.filter(item => item.fileArea && !item.parentId);
+    const folders = (await Promise.all(owners.map(item => areaDirectory(store, item)))).filter((area): area is string => !!area);
+    if (folders.length) await checkNested(folders, new Set(owners.map(item => item.id)), all ?? await store.list(), projects ?? await store.projects());
+  }
   app.post("/api/projects/folder", async (c) => {
     if (!c.req.header("content-type")?.startsWith("application/json")) throw new InputError("需要 JSON");
     const { path, action, destination, members, sessionId, confirmPath } = await c.req.json<{
@@ -689,34 +721,37 @@ export async function createApp(opts: { store: Store; port: number; token: strin
       if (!folder) throw new InputError("请选择目标文件夹");
       target = await realpath(folder);
       if (path === target) return c.json(projects);
+      await checkAreaUse(affected, all, projects);
     }
     if (trash) {
       if (confirmPath !== path) throw new InputError("需要确认完整文件夹路径");
       const home = homedir();
       const data = await realpath(store.root);
-      const inside = (file: string, root: string) => system.key(file) === system.key(root) || system.key(file).startsWith(system.key(root + sep));
       if (!process.env.RYMOUX_EXECUTABLE) throw new Conflict("请在 Mac 版 Rymoux 中使用废纸篓");
       if (system.protectedFolder(path, home) || inside(data, path) || inside(path, data))
         throw new Conflict("无法移走系统目录、个人主目录或应用数据目录");
-      const other = all.filter(s => s.cwd && !ids.has(s.parentId ?? s.id));
-      const paths = await Promise.all(other.map(s => realpath(s.cwd!).catch(() => s.cwd!)));
-      if (paths.some(p => inside(p, path)) || Object.keys(projects).some(p => p !== path && inside(p, path)))
-        throw new Conflict("文件夹内还有其他项目或会话，请先解除关联");
+      await checkNested([path], ids, all, projects, path);
     }
-    if (!deleting) await copySessionFiles(store, affected.filter(s => !s.fileArea), target);
-    if (trash) {
-      // Never fall back to permanent removal. Leave the sessions intact if Finder cannot trash the folder.
+    if (!deleting) {
+      checkFolderChange(affected);
+      await copySessionFiles(store, affected.filter(s => !s.fileArea), target);
+    }
+    const recycle = async () => {
       await vacate(path, affected);
       await system.trashFolder(path);
-    }
+    };
+    const keepFiles = trash && !deleting && system.turnReview;
+    if (trash && !keepFiles) await recycle();
     if (deleting) {
       await removeSessions(affected.sort((a, b) => Number(!!b.parentId) - Number(!!a.parentId)), !trash);
     } else {
+      const updated = affected.map(session => ({ ...session, cwd: target }));
+      if (system.turnReview) await relocate(store, affected, updated, keepFiles ? recycle : undefined);
       if (target && !projects[target]) {
         const display = projects[path];
         await store.saveProject(target, display ? { ...display, name: display.name === basename(path) ? basename(target) : display.name } : {});
       }
-      await relocate(store, affected, affected.map(session => ({ ...session, cwd: target })));
+      if (!system.turnReview) await relocate(store, affected, updated);
     }
     return c.json(await store.removeProject(path));
   });
@@ -793,6 +828,7 @@ export async function createApp(opts: { store: Store; port: number; token: strin
   app.delete("/api/sessions/:id", async (c) => {
     const session = c.var.session;
     const sides = await childrenOf(session);
+    if (c.req.query("trashFiles") === "1") await checkAreaUse([session]);
     await runner.stopAndWait(session.id);
     if (session.fileArea && !session.parentId && c.req.query("trashFiles") === "1") {
       const area = await areaDirectory(store, session);
@@ -802,6 +838,10 @@ export async function createApp(opts: { store: Store; port: number; token: strin
     await removeSessions([...sides, session], true);
     return c.json({ ok: true });
   });
+  function checkFolderChange(sessions: SessionMeta[]) {
+    if (system.turnReview && sessions.some(({ id }) => terminals.opened(id) || runs.running(id)))
+      throw new Conflict("请先结束相关会话的终端和运行中的脚本，再更换文件夹");
+  }
   /** Before a folder goes away: what of Rymoux works in it leaves, where the system asks for that. */
   async function vacate(folder: string, sessions: SessionMeta[]) {
     if (!system.holdsFolders) return;
@@ -826,6 +866,7 @@ export async function createApp(opts: { store: Store; port: number; token: strin
     const repoRoot = await repositoryRoot(meta.cwd);
     if (!repoRoot) throw new InputError("工作目录不在 Git 仓库内");
     const sides = await childrenOf(meta);
+    checkFolderChange([meta, ...sides]);
     const hash = createHash("sha256").update(repoRoot).digest("hex").slice(0, 8);
     const directory = join(store.root, "worktrees", basename(repoRoot) + "-" + hash);
     await mkdir(directory, { recursive: true, mode: 0o700 });
@@ -847,6 +888,7 @@ export async function createApp(opts: { store: Store; port: number; token: strin
     if (!current || current.branch !== tree.branch) throw new Conflict("工作树不存在或分支已变化");
     const status = await getWorktreeStatus(tree.path);
     if (status.changes.length || status.ignored.length) return c.json({ error: "工作树中还有改动或被忽略的文件", status }, 409);
+    checkFolderChange([meta, ...sides]);
     await vacate(tree.path, [meta, ...sides]);
     await removeWorktree(tree.repoRoot, current).catch((error) => { throw new Conflict(errorMessage(error)); });
     const updated = { ...meta, cwd: tree.repoRoot, worktree: { ...tree, removed: true } };
@@ -1000,14 +1042,24 @@ export async function createApp(opts: { store: Store; port: number; token: strin
     const folder = c.req.query("path") ?? "", records = recordsOf(c.var.session);
     return c.json((await listFolder(sessionRoot(c.var.session), folder)).filter(({ name }) => folder || !records(name)));
   });
+  // A prompt can outlive the folder shown when it opened. The page's cwd only vetoes an operation.
+  const folderChanged = (meta: SessionMeta, cwd?: string) => system.turnReview && cwd !== undefined && cwd !== (meta.cwd ?? "");
+  function checkCodeFolder(meta: SessionMeta, cwd?: string) {
+    if (folderChanged(meta, cwd)) throw new Conflict("项目目录已变化，请重新选择");
+  }
   app.post("/api/sessions/:id/new-file", async c => {
-    const { path } = await c.req.json<{path?: string}>();
+    const { path, cwd } = await c.req.json<{ path?: string; cwd?: string }>();
+    checkCodeFolder(c.var.session, cwd);
     if (!path || typeof path !== "string" || !system.plain(path)) throw new InputError("无效的文件路径");
     const meta = c.var.session, root = sessionRoot(meta);
     const name = await insideFolder(root, path);
     if (!name || recordsOf(meta)(name) || name.split("/").some(part => part === ".." || !part)) throw new FileError("文件路径必须位于会话工作目录中");
     const directory = dirname(name) === "." ? await realpath(root) : await resolveWithin(root, toPosix(dirname(name)));
-    try { await writeFile(join(directory, basename(name)), "", { flag: "wx" }); }
+    try {
+      const file = join(directory, basename(name));
+      await writeFile(file, "", { flag: "wx" });
+      runner.userEdited(file);
+    }
     catch (error) {
       if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error;
       if (!(await stat(await resolveWithin(root, name))).isFile()) throw new FileError("无效的文件路径");
@@ -1016,14 +1068,18 @@ export async function createApp(opts: { store: Store; port: number; token: strin
   });
   app.get("/api/sessions/:id/code", async (c) => {
     const { root, inside, name } = await place(c.var.session, c.req.query("path"));
-    return c.json({ ...await readCode(root, inside), path: name });
+    return c.json({ ...await readCode(root, inside), path: name, ...(system.turnReview && { cwd: c.var.session.cwd ?? "" }) });
   });
   app.put("/api/sessions/:id/code", bodyLimit({ maxSize: 8 * 1024 * 1024, onError: (c) => c.json({ error: "文件超过 2 MB，请用本机程序编辑" }, 413) }), async (c) => {
-    const { path, text, hash } = await c.req.json<{ path?: string; text?: string; hash?: string }>();
+    const { path, text, hash, cwd } = await c.req.json<{ path?: string; text?: string; hash?: string; cwd?: string }>();
     if (typeof text !== "string" || typeof hash !== "string") throw new InputError("无效的保存请求");
+    const moved = () => c.json({ error: "工作目录已更换，未保存。请先复制你的改动，再重新打开文件", moved: true }, 409);
+    if (folderChanged(c.var.session, cwd)) return moved();
     const { root, inside, name } = await place(c.var.session, path);
     const saved = await writeCode(root, inside, text, hash);
+    if ("moved" in saved) return moved();
     if ("stale" in saved) return c.json({ error: "文件在别处被改过", file: saved.stale }, 409);
+    if (system.turnReview) runner.userEdited(join(await realpath(root), inside));
     await folders.edited(await realpath(sessionRoot(c.var.session)), name, saved.before, text);
     return c.json({ hash: saved.hash });
   });
@@ -1034,7 +1090,8 @@ export async function createApp(opts: { store: Store; port: number; token: strin
     return c.json({ command: confirmed ?? suggestCommand(await store.messages(c.var.session.parentId ?? c.var.session.id), root, path), confirmed: confirmed !== undefined });
   });
   app.post("/api/sessions/:id/run", async (c) => {
-    const { path, command } = await c.req.json<{ path?: string; command?: string }>();
+    const { path, command, cwd } = await c.req.json<{ path?: string; command?: string; cwd?: string }>();
+    checkCodeFolder(c.var.session, cwd);
     if (typeof command !== "string" || !command.trim() || command.length > 4000) throw new InputError("请填写要运行的命令");
     const meta = c.var.session, root = await realpath(sessionRoot(meta)), script = await codePath(meta, path);
     await folders.setCommand(root, script, command.trim());
@@ -1084,39 +1141,55 @@ export async function createApp(opts: { store: Store; port: number; token: strin
   // The results of the working folder: which are the latest, which are left from before, and clearing those away.
   app.get("/api/sessions/:id/results", async (c) => c.json(await folders.results(await realpath(sessionRoot(c.var.session)))));
   app.post("/api/sessions/:id/results", async (c) => {
-    const { remove } = await c.req.json<{ remove?: string[] }>();
+    const { remove, cwd } = await c.req.json<{ remove?: string[]; cwd?: string }>();
+    checkCodeFolder(c.var.session, cwd);
     const meta = c.var.session, root = await realpath(sessionRoot(meta));
     const old = new Set((await folders.results(root)).old.map(({ path }) => path));
     if (!Array.isArray(remove) || remove.some((path) => !old.has(path))) throw new InputError("只能清理旧的结果文件");
     await trashFiles(root, remove);
+    for (const path of remove) runner.userEdited(join(root, path));
     await folders.settled(root, remove);
     if (meta.cwd) await forgetOlder(await versionStore(meta.cwd, store.root));
     return c.json(await folders.results(root));
   });
   app.post("/api/sessions/:id/trash", async (c) => {
-    const { root, inside } = await place(c.var.session, (await c.req.json<{ path?: string }>()).path);
+    const { path, cwd } = await c.req.json<{ path?: string; cwd?: string }>();
+    checkCodeFolder(c.var.session, cwd);
+    const { root, inside } = await place(c.var.session, path);
     await trashFiles(root, [inside]);
+    if (system.turnReview) runner.userEdited(join(await realpath(root), inside));
     return c.json({ ok: true });
   });
   // Taking a turn's changes back, or bringing them forward again. Without `choice`: only what it would touch.
   app.post("/api/sessions/:id/undo", async (c) => {
-    const { message, redo, choice } = await c.req.json<{ message?: string; redo?: boolean; choice?: "all" | "untouched" }>();
+    const { message, redo, choice, review } = await c.req.json<{ message?: string; redo?: boolean; choice?: "all" | "untouched"; review?: true | string }>();
     const meta = c.var.session;
     const changes = (await store.messages(meta.id, true)).find(({ id }) => id === message)?.changes;
     if (!message || !changes || !meta.cwd) return c.json({ error: "找不到这一轮的改动记录" }, 404);
     const folder = await realpath(meta.cwd);
-    if (runner.sessionsIn(folder).length) throw new Conflict("这个文件夹里还有回合在运行，请先等它结束或停止");
+    const requireIdle = (path: string) => {
+      if (runner.sessionsIn(path).length) throw new Conflict("这个文件夹里还有回合在运行，请先等它结束或停止");
+    };
+    requireIdle(folder);
     const undone = (await folders.undone(folder))[message];
     if (Boolean(undone) !== Boolean(redo)) throw new Conflict(redo ? "这一轮没有撤回过" : "这一轮已经撤回");
     const versions = changes.outside ? await folderStore(meta.cwd, store.root) : { root: (await repositoryRoot(meta.cwd))! };
+    if (system.turnReview && !versions.root) throw new VersionsGone("找不到这一轮的改动记录");
     const [from, to] = undone ? [undone.to, undone.from] : [changes.after, changes.before];
-    const { now, paths, later } = await plan(versions, from, to);
-    if (!choice) return c.json({ paths, later });
-    const chosen = choice === "all" ? paths : paths.filter((path) => !later.includes(path));
+    const { now, paths, later, blocked, uncertain } = await plan(versions, from, to, changes, folder, undone?.paths);
+    const version = system.turnReview && review && createHash("sha256")
+      .update(JSON.stringify([system.key(folder), from, to, now, paths, later, blocked, uncertain])).digest("hex");
+    if (version && choice && review !== version) throw new Conflict("文件在确认后发生变化，请重新查看改动");
+    const protectedFiles = new Set([...later, ...uncertain]);
+    const chosen = choice === "all" ? paths : paths.filter((path) => !protectedFiles.has(path));
+    if (system.turnReview && choice === "all") for (const path of uncertain) requireIdle(join(versions.root, path));
+    if (!choice || (system.turnReview && !chosen.length)) {
+      return c.json({ paths: choice ? [] : paths, later, ...(blocked.length && { blocked }), ...(uncertain.length && { uncertain }), ...(version && { version }) });
+    }
     const texts = await Promise.all(chosen.map(async (path) => ({ path: toPosix(relative(folder, join(versions.root, path))), before: await currentText(versions, path), after: await textIn(versions, to, path) })));
-    const next = await switchTo(versions, to, chosen);
+    const next = await switchTo(versions, to, chosen, now);
     await keep(versions, message, now, next);
-    await folders.setUndone(folder, message, redo ? undefined : { from: now, to: next });
+    await folders.setUndone(folder, message, redo ? undefined : { from: now, to: next, ...(system.turnReview && { paths: chosen }) });
     for (const { path, before, after } of texts) if (after !== undefined && !path.startsWith("..") && codeFile.test(path)) await folders.edited(folder, path, before, after, true);
     return c.json({ paths: chosen, later: [] });
   });
@@ -1135,6 +1208,7 @@ export async function createApp(opts: { store: Store; port: number; token: strin
   });
   app.patch("/api/sessions/:id", async (c) => {
     const meta = c.var.session;
+    const beforeEdit = system.turnReview ? { ...meta } : undefined;
     if (runner.isRunning(meta.id)) throw new Conflict("请先停止当前轮次");
     const { title, cwd, runtimeId, roleId, option, pin, sharedParent, pinned, specs, requirements } = await c.req.json<{
       title?: string; cwd?: string; runtimeId?: string; roleId?: string; option?: { id: string; value: string | boolean }; pin?: string; sharedParent?: boolean;
@@ -1156,7 +1230,7 @@ export async function createApp(opts: { store: Store; port: number; token: strin
     }
     if (title !== undefined && (typeof title !== "string" || !title.trim())) throw new InputError("标题不能为空");
     if (title !== undefined) { meta.title = title.trim(); meta.titleLocked = true; }
-    const original = { ...meta };
+    const original = beforeEdit ?? { ...meta };
     if (cwd !== undefined) meta.cwd = await workspace(cwd);
     if (sharedParent !== undefined) {
       if (meta.kind !== "side" || typeof sharedParent !== "boolean") throw new InputError("只有侧栏会话可更改共享");
@@ -1187,6 +1261,8 @@ export async function createApp(opts: { store: Store; port: number; token: strin
       if ([original, ...sides].some((item) => item.worktree && !item.worktree.removed)) throw new Conflict("请先移除会话工作树");
       if (meta.fileArea && meta.parentId) throw new Conflict("请在主会话中移动文件夹");
       if (sides.some(s => runner.isRunning(s.id) || s.inFlight)) throw new Conflict("请先停止正在运行的侧栏会话");
+      checkFolderChange([original, ...sides]);
+      if (meta.cwd) await checkAreaUse([original]);
       if (!meta.fileArea) await copySessionFiles(store, [original, ...sides], meta.cwd);
       await relocate(store, [original, ...sides], [meta, ...sides.map(side => ({ ...side, cwd: meta.cwd }))]);
     } else await store.save(meta);
@@ -1307,8 +1383,15 @@ export function watchNotices(runner: Runner, store: Store, send: (id: string, st
     return first.length > 24 ? first.slice(0, 24) + "…" : first || title;
   }
   return runner.watch((id, event) => {
-    if (event.type === "done" && event.stopReason !== "cancelled" && !results.has(id)) results.set(id, "complete");
-    if (event.type === "error" && runner.isRunning(id) && !runner.isForceStopping(id)) results.set(id, "failed");
+    // A recorded outcome supersedes the earlier runtime events, including a successful response that failed to save.
+    if (event.type === "turn_ended" && event.ended) {
+      const { status } = event.ended;
+      if (status === "complete" || status === "failed") results.set(id, status);
+      else results.delete(id);
+    } else if (!system.turnReview) {
+      if (event.type === "done" && event.stopReason !== "cancelled" && !results.has(id)) results.set(id, "complete");
+      if (event.type === "error" && runner.isRunning(id) && !runner.isForceStopping(id)) results.set(id, "failed");
+    }
     const state = event.type === "turn_started" ? (results.delete(id), "start")
       : event.type === "permission" && runner.snapshot(id)?.permissions.length === 1 ? "permission"
       : event.type === "permission_resolved" && !runner.snapshot(id)?.permissions.length ? "clear"
@@ -1316,7 +1399,12 @@ export function watchNotices(runner: Runner, store: Store, send: (id: string, st
     if (event.type === "turn_ended") results.delete(id);
     if (!state) return;
     // Keep each session's notices in order while titles are read.
-    queue = queue.then(async () => send(id, state, state === "permission" || state === "complete" || state === "failed" ? await label(id) : ""));
+    queue = queue.then(async () => {
+      const needsLabel = state === "permission" || state === "complete" || state === "failed";
+      const title = needsLabel ? label(id) : Promise.resolve("");
+      send(id, state, await (system.turnReview ? title.catch(() => "会话") : title));
+    });
+    if (system.turnReview) queue = queue.catch(() => console.error("未能发送桌面通知"));
   });
 }
 
@@ -1336,9 +1424,6 @@ if (process.argv[1] && system.key(fileURLToPath(import.meta.url)) === system.key
   if (process.env.RYMOUX_EXECUTABLE) onDelegationNotice((id) => {
     void store.get(id).then((meta) => process.stdout.write("notice " + JSON.stringify({ id, state: "delegations", title: meta?.title ?? "下派" }) + "\n"));
   });
-  if (process.env.RYMOUX_EXECUTABLE) watchCompanion(runner, state => {
-    process.stdout.write("companion " + state + "\n");
-  });
   if (process.env.RYMOUX_EXECUTABLE) watchNotices(runner, store, (id, state, title) => {
     process.stdout.write("notice " + JSON.stringify({ id, state, title }) + "\n");
   });
@@ -1352,7 +1437,10 @@ if (process.argv[1] && system.key(fileURLToPath(import.meta.url)) === system.key
   process.on("exit", () => runner.close());
   for (const signal of ["SIGINT", "SIGTERM"] as const) process.once(signal, () => {
     runner.close();
-    server.close(() => process.exit(0));
+    server.close(async () => {
+      if (system.turnReview) await runner.settle().catch(error => console.error("未能保存本轮回复：" + errorMessage(error)));
+      process.exit(0);
+    });
     if ("closeAllConnections" in server) server.closeAllConnections();
   });
 }
