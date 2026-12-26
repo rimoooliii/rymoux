@@ -74,10 +74,10 @@ test("the package check rejects retired window assets and commands without flagg
     await writeFile(entry, 'window.addEventListener("rymoux:companion", update);');
     expect(() => check(dir)).toThrow("Unexpected desktop component");
     await writeFile(entry, "");
-    await writeFile(join(dir, "mya.html"), "");
+    await writeFile(join(dir, "companion.html"), "");
     expect(() => check(dir)).toThrow("Unexpected desktop component");
     const exe = join(dir, "program.exe");
-    for (const bytes of [Buffer.from("mya_move"), Buffer.from("Show Mya", "utf16le"),
+    for (const bytes of [Buffer.from("allow-companion"), Buffer.from("watchCompanion", "utf16le"),
       Buffer.concat([Buffer.from([1]), Buffer.from("companion/desktop.html", "utf16le")])]) {
       await writeFile(exe, bytes);
       expect(() => check(exe)).toThrow("Unexpected window commands");

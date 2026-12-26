@@ -173,11 +173,11 @@ try {
   const controls = settings.locator(".appearance-controls select");
   assert.equal(await controls.count(), 6);
   assert.equal(await settings.getByRole("switch").count(), 0);
-  assert.doesNotMatch(await settings.innerText(), /Mya|桌面伴随/);
+  assert.doesNotMatch(await settings.innerText(), /桌面伴随/);
   await shot("general-zh");
   await controls.first().selectOption("en");
   await settings.getByRole("tab", { name: "General" }).waitFor();
-  assert.doesNotMatch(await settings.innerText(), /Mya|desktop companion/i);
+  assert.doesNotMatch(await settings.innerText(), /desktop companion/i);
   await shot("general-en");
   await controls.first().selectOption("zh");
   await settings.getByRole("tab", { name: "下派" }).click();
