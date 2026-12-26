@@ -7,7 +7,7 @@ Mac 0.0.1 · Apple 芯片 · macOS 13 及以上
 Rymoux 是一个 agent 工作台：在一个窗口里使用 Codex、Claude Code、Antigravity（Gemini）和 DeepSeek Harness，做研究、写代码、读书写作。
 
 这是 Mac 版的开发分支。Windows 版在 [windows 分支](https://github.com/rimoooliii/rymoux/tree/windows) 单独维护，两边的版本号各自计算。
-OpenAI Codex 参与了 Windows 版的开发与测试。
+<a href="https://github.com/codex"><img src="https://avatars.githubusercontent.com/u/267193182?s=48&amp;v=4" width="24" height="24" align="middle" alt="@codex"></a> OpenAI Codex 参与了 Windows 版的开发与测试。
 
 ## 安装
 
