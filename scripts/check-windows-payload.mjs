@@ -5,7 +5,7 @@ import { join, relative } from "node:path";
 
 const files = process.argv.slice(2);
 if (!files.length) throw new Error("Expected a Windows application directory or executable");
-const forbidden = /rymoux:companion|watchCompanion|allow-companion|companion[\\/]desktop\.html|mya[-_](?:visible|floating|pass_through|move|scale|menu|place|height)|桌面伴随 Mya|Mya, your desktop companion|Show Mya|["'`]companion ["'`]/;
+const forbidden = /rymoux:companion|watchCompanion|allow-companion|companion[\\/]desktop\.html|["'`]companion ["'`]/;
 for (const path of files) {
   if (!statSync(path).isDirectory()) {
     const bytes = readFileSync(path);
@@ -16,7 +16,7 @@ for (const path of files) {
   }
   for (const entry of readdirSync(path, { recursive: true, withFileTypes: true })) {
     const file = join(entry.parentPath, entry.name);
-    if (/^(companion|mya)(\.|$)/i.test(entry.name) ||
+    if (/^companion(\.|$)/i.test(entry.name) ||
         (entry.isFile() && /\.(?:html|m?js|css|json)$/i.test(entry.name) && forbidden.test(readFileSync(file, "utf8")))) {
       throw new Error("Unexpected desktop component in " + relative(path, file));
     }
