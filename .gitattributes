@@ -2,3 +2,14 @@
 * text=auto eol=lf
 *.cmd text eol=crlf
 *.ps1 text eol=crlf
+
+# Windows release source archives keep the shared app icon, not the other desktop shell.
+/companion export-ignore
+/desktop/macos/* export-ignore
+/desktop/macos/AppIcon.png -export-ignore
+/desktop/windows/src/platform/other.rs export-ignore
+/scripts/*-macos.sh export-ignore
+/scripts/release-demo.sh export-ignore
+/docs/archive export-ignore
+/docs/demo export-ignore
+/docs/backlog.md export-ignore

@@ -1,10 +1,11 @@
 # Windows 版
 
-一份代码，两个系统：界面（`src/web`）和服务端（`src/server`）共用，系统差异只在 `src/system` 和外壳（`desktop/macos`、`desktop/windows`）。设计见 [现行设计](design.md)。
+Windows 发布分支包含界面（`src/web`）、服务端（`src/server`）、系统接口（`src/system`）和原生窗口（`desktop/windows`）。设计见 [现行设计](design.md)。
 
 - 系统要求：Windows 10 1809 或更高、64 位（x64）。
 - 程序在 `%LOCALAPPDATA%\Programs\Rymoux`，数据在 `%LOCALAPPDATA%\Rymoux`。早期版本在凭据管理器保存的直连密钥不再读取或改写。卸载不删数据。
-- Windows 0.0.1 使用独立的发布标签 windows-v0.0.1。请在对应的 GitHub Release 下载 x64 安装程序，校验同名 .sha256 文件。
+- 正式版 [Windows 0.0.2](https://github.com/rimoooliii/rymoux/releases/tag/windows-v0.0.2) 使用独立标签 `windows-v0.0.2`。Intel 和 AMD 的 x64 电脑使用同一个安装包。下载后核对同名的 `.sha256` 文件。
+- 升级后仅启动主窗口。旧版的语言、缩放和会话数据保留。托盘菜单提供打开窗口、新会话、设置、快捷键和退出。
 
 ## 功能对照表
 
@@ -12,6 +13,10 @@
 
 | 功能 | 状态 | 说明 |
 |---|---|---|
+| 保存、切目录、退出 | 服务端、WebKit、Rust 及 Windows WebView2 实窗测试 | 退出等待代码、草稿及迁移完成。关闭按钮遇到冲突会保留窗口。系统关闭消息测试后重开能恢复代码、标签和主会话及侧栏草稿。实体 Alt+F4 和托盘菜单待实测 |
+| 撤回、恢复和刷新差异 | 临时项目及 WebKit 测试 | 缺少完整版本时跳过。手动编辑过、归属不明或之后改过的文件默认保留。恢复只处理实际撤回的文件 |
+| 保留会话并回收项目 | 模拟回收及 WebKit 测试 | 先保存会话文件夹，主会话和侧栏保持可读。解除关联保留项目原件 |
+| 回复收尾与查询历史 | 模拟运行时 | 异常结束或保存失败不发送排队草稿。侧栏恢复失败时重新交接。长消息可分段续读，规范完整读回 |
 | 会话要求、排队和阅读恢复 | 示例窗口及定向测试 | 切换会话时保留阅读位置、代码标签和侧栏。排队只在当前轮成功结束后发送 |
 | 项目授权范围、命令结果 | 模拟数据 | 展示操作、项目和期限。Codex 提供退出码时显示数字，缺失时不推断执行成功 |
 | 安装、开始菜单、卸载后保留数据 | 已自动测试 | 静默安装；安装向导的界面只能在真机看 |
@@ -46,8 +51,7 @@
 | 只运行一个、链接已登记 | 已自动测试 | 点链接回到那条消息只能在真机看 |
 | 窗口按钮不遮挡、拖动、缩放、最大化 | 只能在真机测 | 云主机截图里正常 |
 | 托盘菜单 | 只能在真机测 | |
-| Mya：显示、动作 | 只能在真机测 | 云主机截图里正常，背景透明 |
-| Mya：拖动、滚轮缩放、右键菜单、置顶、鼠标穿透 | 只能在真机测 | |
+| 启动和重开 | 临时配置和 Windows 实窗检查 | 仅主窗口，旧配置保留语言和缩放 |
 | 快捷键（⌘ 换成 Ctrl）、中英文用词 | 已自动测试 | |
 | 界面与正文字体 | Windows 实窗已检查 | 安装包附带 Inter、Source Serif 4、思源黑体和思源宋体及许可证 |
 | 诊断信息 | 已自动测试 | |
@@ -116,10 +120,10 @@ Codex 可直接使用商店版桌面应用附带的 CLI。Antigravity 需要 agy
 发一条消息后切到别的窗口，等回复完成。
 应该看到：右下角弹出通知，标题是会话名；点它回到 Rymoux 的那个会话。
 
-### 12. Mya
-<!-- 涉及：desktop/windows/src/mya.rs, desktop/windows/shell/mya.js, companion -->
-在任务栏和托盘查看图标，确认大小与相邻图标接近。看右下角的 Mya：拖动、滚轮缩放、点头发、点右键；在任务栏托盘的 Rymoux 图标上点右键，试“鼠标穿透”“窗口置顶”“移回右下角”。
-应该看到：背景完全透明，没有黑底或白边；拖动跟手；连续滚动缩放以脚下为中心，无闪白或抖动，小尺寸清晰；不会抢走输入焦点；重启后位置和大小不变。
+### 12. 单窗口和旧设置
+<!-- 涉及：desktop/windows/src/main.rs, desktop/windows/src/settings.rs, desktop/windows/build.rs, desktop/windows/capabilities, desktop/windows/shell, src/web/SettingsPanel.tsx, src/web/desktop.ts, scripts/build-windows.mjs -->
+在全新配置和旧版临时配置下分别打开应用。检查桌面、任务栏、托盘右键菜单和设置页。更换语言和缩放，退出再重开。
+应该看到：只有主窗口，托盘的五项操作可用，语言和缩放都已保存。退出后没有额外窗口或进程。
 
 ### 13. 托盘和快捷键
 <!-- 涉及：desktop/windows, src/web/shortcuts.ts, src/system/page.ts -->
@@ -162,6 +166,18 @@ Codex 可直接使用商店版桌面应用附带的 CLI。Antigravity 需要 agy
 <!-- 涉及：src/web/App.tsx, src/web/places.ts, src/web/ReadingRail.tsx, src/web/SettingsPanel.tsx, desktop/windows/tauri.conf.json -->
 用两个虚构会话打开不同标签，滚到长文中段，切换并重新打开。核对各自的文件、侧栏、滚动位置及设置页版本。确认不会自动运行上次的命令。
 
+### 22. 保存冲突和退出
+<!-- 涉及：desktop/windows/src/main.rs, desktop/windows/src/platform/windows.rs, desktop/windows/shell/page.js, src/web/desktop.ts, src/web/drafts.ts, src/web/places.ts, src/web/CodePane.tsx, src/web/codeDocs.ts, src/web/codeLink.ts, src/web/codeRuns.ts, src/server/code.ts, src/server/terminals.ts, src/server/index.ts -->
+在两个临时项目里创建同名脚本。修改后立刻换目录，只有原项目应收到改动。用另一窗口改同一文件，确认未处理冲突时运行、发送和退出都受阻。处理冲突后，主会话和新侧栏各输入一份虚构草稿，分别用窗口关闭按钮、Alt+F4 和托盘退出，重新打开核对内容。测试终端和脚本仍开着时换目录的提示。
+
+### 23. 受保护的撤回与会话文件
+<!-- 涉及：src/server/versions.ts, src/server/workspace.ts, src/server/sessionArea.ts, src/server/folders.ts, src/server/runner.ts, src/server/index.ts, src/web/SessionPane.tsx, src/web/Changes.tsx, src/web/App.tsx -->
+让模拟 Agent 修改一个普通文件和一个原先大于 8 MiB 的文件，另一会话同时修改第三个文件。核对撤回预览，按默认选择撤回再恢复，只应改变普通文件。展开 Git 差异后再编辑、刷新，核对补丁。只在临时项目测试解除关联、移动和回收，重新打开后核对主会话、侧栏的附件与交付物。
+
+### 24. 异常回复、授权与续读
+<!-- 涉及：src/server/delegate.ts, src/server/runner.ts, src/server/handoff.ts, src/server/historyTools.ts, src/server/specs.ts, src/server/store.ts, src/server/types.ts, src/web/queued.ts, src/web/DelegationSettings.tsx, src/web/SessionPane.tsx -->
+用模拟 Agent 覆盖输出触顶、请求次数触顶、拒答、取消以及写入失败。检查通知、排队草稿与重开记录。并发记住两条示例授权，只撤销一条，重启后复查。在共享侧栏模拟恢复失败，核对背景。继续读取长回复并检查完整规范的末尾。
+
 ## 在 Windows 上搭建开发环境
 
 1. 安装 [Git](https://git-scm.com/download/win)、[Node.js 26](https://nodejs.org)（x64）、[Rust](https://rustup.rs)（默认的 MSVC 工具链）和 Visual Studio 生成工具里的“使用 C++ 的桌面开发”。WebView2 在 Windows 11 上自带。
@@ -190,13 +206,23 @@ Codex 可直接使用商店版桌面应用附带的 CLI。Antigravity 需要 agy
 
    本地试用运行 `npm run build:windows -- local`，输出到 `dist/windows-dev/<版本号>`，不触发上传。
 
+   验收保存、撤回、项目切换和退出时，先构建页面，再依次运行以下三个测试。前两个需要本地已有 Playwright WebKit。最后一个使用外壳已允许的本机测试端口 4337，直接启动刚编译的程序，检测到正在运行的 Rymoux 或端口占用时停止。会话、窗口位置和 WebView2 数据均使用临时目录，截图保存在 `tasks/evidence/WIN6/`。
+
+   ```powershell
+   npm run build -- --mode windows --emptyOutDir false
+   node --import tsx tests/windows-save-webkit.ts
+   node --import tsx tests/windows-projects-webkit.ts
+   node --import tsx tests/windows-local.ts
+   ```
+
 6. 改外壳时不必每次打包：先 `node scripts/build-windows.mjs stage`，再在 `desktop\windows` 里运行 `cargo run`。用环境变量把它和你正在用的 Rymoux 分开：`RYMOUX_SHELL_APP`（`stage\app` 的完整路径）、`RYMOUX_SHELL_DATA`（另一个数据文件夹）、`RYMOUX_SHELL_PORT`（`4337`）。同一时间只能运行一个外壳，先退出正在用的 Rymoux。
 
 **在 Mac 上试外壳：** 步骤 6 同样可用，不设置变量时自动用端口 4337 和临时数据文件夹。通知只打印在终端里。Windows 专用的代码（`src/platform/windows.rs`）只能在 Windows 上运行。
 
 ## 已知问题
 
-
+- 撤回前会再次核对文件。外部程序仍可能在最后一次核对和写入之间修改同一文件。
+- 解除关联会保留原件并复制会话目录，占用额外空间。两份内容不同会阻止重新关联。缺少 Git 时仍可发送消息，但生成差异和按轮撤回需要 Git。
 - **没有代码签名**：安装时 SmartScreen 会警告，少数杀毒软件可能误报。本版本未签名。
 - **Claude Code 没有沙盒**：原生 Windows 上它的命令能访问你能访问的一切（[官方说明](https://code.claude.com/docs/en/setup)）。所以它那一档的 worker 默认只读，设置里有说明。
 - **命令审查偏严**：分不清一行命令是给 PowerShell、cmd 还是 Git Bash 的，所以变量、括号、反引号、重定向一律拒绝。worker 会被告知可以用哪些命令。

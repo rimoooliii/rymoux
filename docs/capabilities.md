@@ -1,6 +1,13 @@
 # Rymoux 运行时能力
 
-> Windows 0.0.1 提供 Claude Code、Codex、Antigravity 和 DeepSeek Harness 入口，实际可用性取决于已安装的工具及登录状态。Codex 支持按模型选择推理档次。命令退出码只反映工具返回值。参见 [Windows 功能表](windows.md)。
+> Windows 提供 Claude Code、Codex、Antigravity 和 DeepSeek Harness 入口，实际可用性取决于已安装的工具及登录状态。Codex 支持按模型选择推理档次。命令退出码只反映工具返回值。参见 [Windows 功能表](windows.md)。
+
+## Windows 0.0.2
+
+- ACP 和 Codex app-server 的回归使用模拟进程。没有对下表的真实账号能力重新评级。
+- 保留运行时报告的结束原因。正常结束且回复与会话记录都写成功才自动发送排队消息。输出触顶、请求次数触顶、拒答、取消和保存失败都不续发。
+- 共享侧栏恢复失败时重新附带主会话内容。停止共享不会清除原生会话已读内容。侧栏和下派任务仍可用已提供的历史工具。
+- 续读历史时偏移从指定消息开始计算。规范完整读取上限为 40,000 个字符。缺少 Git 时，手动编辑提示要求模型重新读取文件，无法生成版本快照。
 
 > 适用版本：2026-12-10 的 S1 实测（claude-agent-acp 0.116.0、codex-acp 0.16.0、Antigravity ACP 1.5.28），对应 rymoux 0.1.x。之后各运行时的能力结论见 [旧设计](archive/design-before-WIN3.md) §21（DLG1 探路）和 §23（0.5.13 现行规则）；Codex 已改用 app-server，DeepSeek Harness 已接入。
 

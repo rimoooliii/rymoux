@@ -4,7 +4,9 @@
 
 ## 1. 范围
 
-开发使用任务分支。Windows 版本号在 package.json、package-lock.json 和 desktop/windows/tauri.conf.json 保持一致。Windows 发布使用 windows-v<版本号> 标签。不向 main 或 mac 合并 Windows 发布快照。
+仅在用户明确要求修改或发布 Windows 发布版时使用本分支。日常开发另有独立工作区，功能和版本号各自维护。发布版只包含主窗口，不引入桌宠功能、开关或资源。不要把本分支合并到开发版、main 或 mac。
+
+从 windows 分支另开任务分支。上传前先告知用户改动范围、目标分支和发布文件。发布版本号在 package.json、package-lock.json 和 desktop/windows/tauri.conf.json 保持一致，使用 windows-v<版本号> 标签。
 
 ## 2. 数据
 
