@@ -169,6 +169,8 @@ export const english = {
   "调整右侧栏宽度": "Resize the side panel",
   "拖动调整宽度，双击恢复": "Drag to resize, double-click to reset",
   "正在打开…": "Opening…",
+  "代码栏未能显示。可以返回文件列表，或继续对话。": "The code pane couldn’t be displayed. You can return to your files or continue the conversation.",
+  "重新打开代码栏": "Reopen code pane",
   "只能打开文件，不能打开文件夹": "Only files can be opened, not folders",
   "原消息已移除": "The original message has been removed",
   "文件夹路径": "Folder path",

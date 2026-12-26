@@ -230,3 +230,7 @@ Codex 可直接使用商店版桌面应用附带的 CLI。Antigravity 需要 agy
 - **运行按钮用系统自带的 PowerShell 5.1 时**不认识 `&&`，用 `;` 代替，或安装 PowerShell 7。
 - **DeepSeek Harness**：它在 Windows 上的安装方式和沙盒没有验证过；按名字 `dsh` 在 PATH 里找。
 - **Codex 的沙盒**：Windows 上由 Codex 自己实现，第一次用可能要求管理员权限做设置，没有验证过。
+
+### 0.0.2 同版本更新检查（src/server/index.ts、src/web/App.tsx）
+
+退出旧版并覆盖安装。新建会话，发出首条消息后立即打开代码栏，确认聊天仍可见，关闭代码栏后草稿仍在。有、无工作目录各测一次。有目录时检查文件列表。启动入口不缓存，代码栏与主页面一起加载。

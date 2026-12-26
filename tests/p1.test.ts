@@ -218,6 +218,13 @@ test("rejects the wrong Host or missing token, and leaves protocol logs off", as
   expect((await app.request("/api/status", { headers: { host: "127.0.0.1:4317" } })).status).toBe(401);
   const landing = await app.request("/?token=fixture-token", { headers: { host: "127.0.0.1:4317" } });
   expect(landing.headers.get("set-cookie")).toMatch(/HttpOnly.*SameSite=Strict/);
+  expect(landing.headers.get("cache-control")).toBe("no-store");
+  const location = landing.headers.get("location")!;
+  expect(location).toMatch(/^\/\?launch=[a-f0-9-]{36}$/);
+  const again = await app.request("/?token=fixture-token", { headers: { host: "127.0.0.1:4317" } });
+  expect(again.headers.get("location")).not.toBe(location);
+  const entry = await app.request(location, { headers: { host: "127.0.0.1:4317" } });
+  expect(entry.headers.get("cache-control")).toBe("no-store");
   const headers = { host: "127.0.0.1:4317", cookie: "rymoux=fixture-token", "content-type": "application/json" };
   const created = await app.request("/api/sessions", { method: "POST", headers, body: "{}" });
   expect(created.status).toBe(201);

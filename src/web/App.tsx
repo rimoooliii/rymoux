@@ -1,4 +1,4 @@
-import { lazy, Suspense, useEffect, useLayoutEffect, useRef, useState, type PointerEvent as ReactPointerEvent, type ReactNode, startTransition } from "react";
+import { Component, useEffect, useLayoutEffect, useRef, useState, type PointerEvent as ReactPointerEvent, type ReactNode, startTransition } from "react";
 import appIcon from "../../desktop/macos/AppIcon.png";
 import type { ProjectDisplay, Role, SessionSummary } from "../server/types.js";
 import type { CardInput } from "../server/knowledge.js";
@@ -32,13 +32,26 @@ import type { Nebula } from "./nebulae/list.js";
 import { askConfirm, askText, DialogHost } from "./ui.js";
 import { changeCodeFolders, type CodeRef } from "./codeLink.js";
 import type { Quoted } from "./quoted.js";
-import type { CodeQuote } from "./CodePane.js";
+import { CodePane, type CodeQuote } from "./CodePane.js";
+import { closeDoc, refreshDocs } from "./codeDocs.js";
 import { inLanguage, say, titled } from "../i18n/index.js";
 import { sayWith, useLanguage } from "./language.js";
 
-// The editor loads when the first file is opened.
-const CodePane = lazy(() => import("./CodePane.js").then(({ CodePane }) => ({ default: CodePane })));
-const codeDocs = () => import("./codeDocs.js");
+// A failing preview or terminal must not unmount the conversation and its drafts.
+class CodePaneBoundary extends Component<{ children: ReactNode; recover: () => void }> {
+  state = { failed: false };
+  static getDerivedStateFromError() { return { failed: true }; }
+  render() {
+    if (!this.state.failed) return this.props.children;
+    return <div role="alert" className="code-empty code-start">
+      <p>{say("代码栏未能显示。可以返回文件列表，或继续对话。")}</p>
+      <button type="button" className="button" onClick={() => {
+        this.props.recover();
+        this.setState({ failed: false });
+      }}>{say("重新打开代码栏")}</button>
+    </div>;
+  }
+}
 
 type SideState = { parent: string; tabs: SideTab[]; active: number };
 /** The code column of one main session. `parked`: put away because an agent changes files; it comes back afterwards. */
@@ -461,7 +474,7 @@ export function App() {
   async function closeCodeFile(path: string) {
     if (!selected) return;
     const id = selected;
-    if (!await (await codeDocs()).closeDoc(id, path)) { updateCode(id, () => ({ active: path })); return; }
+    if (!await closeDoc(id, path)) { updateCode(id, () => ({ active: path })); return; }
     updateCode(id, (state) => {
       const at = state.files.indexOf(path), files = state.files.filter((item) => item !== path);
       return { files, line: undefined, active: state.active === path ? files[Math.max(0, at - 1)] : state.active };
@@ -482,7 +495,7 @@ export function App() {
     else if (codeState.parked || (!switched && before.editing)) void reread(selected, true).catch(report);
   }, [editing, selected]);
   async function reread(id: string, back: boolean) {
-    const change = codes[id]?.files.length ? await (await codeDocs()).refreshDocs(id) : undefined;
+    const change = codes[id]?.files.length ? await refreshDocs(id) : undefined;
     updateCode(id, (state) => ({ revision: state.revision + 1, ...(back && state.parked && { open: true, parked: false }),
       ...(change && back && { active: change.path, line: { number: change.line, token: ++lineToken.current } }) }));
   }
@@ -510,15 +523,16 @@ export function App() {
   /** The code on screen, for the side conversations beside it: in its column, or in a tab of theirs. */
   const codeOnScreen = codeOpen || (codeLayout === "side" && sideState?.tabs.some((tab) => tab.code)) ? { files: codeState.files, active: codeState.active } : undefined;
   const codeFolder = sessions.find(({ id }) => id === selected)?.cwd;
-  const codePane = (tabs?: ReactNode, close?: () => void) => selected && <Suspense fallback={<div className="code-empty">{say("正在打开…")}</div>}>
-    <CodePane key={pageSystem.command ? selected + ":" + codeFolder : selected} session={selected} cwd={codeFolder} files={codeState.files} active={codeState.active} line={codeState.line} locked={editing} revision={codeState.revision}
+  const codePane = (tabs?: ReactNode, close?: () => void) => selected && <CodePaneBoundary key={pageSystem.command ? selected + ":" + codeFolder : selected}
+    recover={() => updateCode(selected, state => state.terminal ? { terminal: false } : { active: undefined, line: undefined })}>
+    <CodePane session={selected} cwd={codeFolder} files={codeState.files} active={codeState.active} line={codeState.line} locked={editing} revision={codeState.revision}
       pending={pendingCode} done={() => setPendingCode(undefined)} blank={() => updateCode(selected, () => ({active: undefined, line: undefined}))}
       quote={codeQuote} select={(path) => openCode(path)} closeFile={(path) => void closeCodeFile(path).catch(report)} close={close ?? (() => closeCode(selected))} tabs={tabs}
       terminal={Boolean(codeState.terminal)} setTerminal={(on) => setTerminal(selected, on)} folded={full} fold={tabs ? undefined : () => setMainFolded(!mainFolded)} leading={full && !leftOpen ? sidebarButton : undefined}
       drop={(paths) => void api<string[]>("/sessions/" + selected + "/dropped", "POST", { paths }).then((names) => { if (names.length) for (const name of names) openCode(name); else setError(say("只能打开文件，不能打开文件夹")); }).catch(report)}
       ask={(text) => { setMainFolded(false); void api("/sessions/" + selected + "/turns", "POST", { text }).catch(report); }} report={report}
       system={(path, how) => void api("/sessions/" + selected + "/open", "POST", { path, reveal: how?.reveal, app: how?.app }).catch(report)} />
-  </Suspense>;
+  </CodePaneBoundary>;
   function newTab() {
     if (!selected) return;
     const key = ++tabKey.current;

@@ -117,6 +117,23 @@ try {
   const line = (page: Page) => page.locator(".code-pane .cm-content .cm-line").first();
   await exercise(async page => {
     await page.locator('.nav-main[title="镜片焦距"]').click();
+    await page.evaluate(() => {
+      localStorage.setItem("rymoux.appearance", "dark");
+      localStorage.setItem("rymoux.density", "compact");
+      localStorage.setItem("rymoux.leftWidth", "238");
+    });
+    await draft(page).fill(draftText);
+    await page.getByRole("button", { name: "代码", exact: true }).click();
+    await page.locator(".code-tree button", { hasText: "lens.js" }).waitFor();
+    await page.waitForFunction(key => JSON.parse(localStorage.getItem(key) ?? "{}").code?.open, "rymoux.place." + session.id);
+  });
+  await exercise(async page => {
+    await page.locator(".code-pane .code-start").waitFor();
+    assert.equal(await draft(page).inputValue(), draftText);
+    await mkdir("tasks/evidence/WIN8", { recursive: true });
+    await page.screenshot({ path: "tasks/evidence/WIN8/restored-empty.png", animations: "disabled" });
+    await page.keyboard.press("Control+j");
+    await page.locator(".code-pane").waitFor({ state: "hidden" });
     await page.locator(".file-row", { hasText: "lens.js" }).click();
     await line(page).click();
     await page.keyboard.press("End");

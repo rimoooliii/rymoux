@@ -211,9 +211,12 @@ export async function createApp(opts: { store: Store; port: number; token: strin
   });
 
   app.get("/", (c, next) => {
+    // WebView2 keeps this origin across upgrades. An old HTML entry can reference
+    // editor chunks that no longer exist, even after replacing the installer.
+    c.header("Cache-Control", "no-store");
     if (c.req.query("token") !== token) return next();
     setCookie(c, "rymoux", token, { path: "/", httpOnly: true, sameSite: "Strict" });
-    return c.redirect("/");
+    return c.redirect("/?launch=" + randomUUID());
   });
   app.use("/api/*", async (c, next) => {
     if (getCookie(c, "rymoux") !== token) return c.json({ error: "未授权" }, 401);
