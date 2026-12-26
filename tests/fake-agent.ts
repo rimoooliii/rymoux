@@ -20,6 +20,7 @@ const connection = new AgentSideConnection((client) => ({
     }
     await send(sessionId + ":");
     if (scenario === "exit") process.exit(17);
+    if (scenario === "max_tokens" || scenario === "max_turn_requests" || scenario === "refusal") return { stopReason: scenario } as const;
     if (scenario === "permission") {
       const result = await client.requestPermission({
         sessionId, toolCall: { toolCallId: "file", title: "Write fixture", rawInput: { name: "test.txt" } },

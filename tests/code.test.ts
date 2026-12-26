@@ -38,9 +38,11 @@ async function setup(work: (text: string, emit: (event: RunEvent) => void) => Pr
   };
   const turn = async (id: string, text: string) => {
     // The turn before is saved a moment before it counts as over.
-    await vi.waitFor(() => expect(runner.isRunning(id)).toBe(false));
+    await runner.finished(id);
+    expect(runner.isRunning(id)).toBe(false);
     expect((await call(id + "/turns", "POST", { text })).status).toBe(202);
-    await vi.waitFor(() => expect(runner.isRunning(id)).toBe(false));
+    await runner.finished(id);
+    expect(runner.isRunning(id)).toBe(false);
   };
   return { store, runner, call, turn, prompts };
 }
@@ -264,20 +266,21 @@ test("a message taken back for editing has its quotes again, and resending keeps
   const back = splitQuoted([...quotes.map(quotedText), "为什么？\n\n> 后面的引用留在正文"].join("\n\n"));
   expect(back).toEqual({ quotes, text: "为什么？\n\n> 后面的引用留在正文" });
   expect([...back.quotes.map(quotedText)].join("\n\n")).toBe(sent.split("\n\n> 不是引用")[0]);
-  const { store, call, turn, prompts } = await setup();
+  const { store, runner, call, turn, prompts } = await setup();
   await writeFile(join(project, "a.pdf"), "%PDF"); await writeFile(join(project, "b.pdf"), "%PDF");
   const { id } = await store.create({ cwd: project }, "claude");
   const file = (name: string) => ({ path: name, name, kind: "file", mimeType: "application/pdf", size: 4 });
   expect((await call(id + "/turns", "POST", { text: "看看", attachments: [file("a.pdf")] })).status).toBe(202);
-  await vi.waitFor(async () => expect((await store.messages(id)).length).toBe(2));
-  await vi.waitFor(async () => expect((await store.get(id))?.inFlight).toBe(false));
+  await runner.finished(id);
+  expect((await store.messages(id)).length).toBe(2);
+  expect((await store.get(id))?.inFlight).toBe(false);
   const [first] = await store.messages(id);
-  // The turn is saved a moment before it counts as over.
-  await vi.waitFor(async () => expect((await call(id + "/revise", "POST", { messageId: first.id, text: "再看看", attachments: [file("a.pdf"), file("b.pdf")] })).status).toBe(202));
-  await vi.waitFor(async () => expect((await store.messages(id)).map(({ content }) => content)).toEqual(["再看看", "好"]));
+  expect((await call(id + "/revise", "POST", { messageId: first.id, text: "再看看", attachments: [file("a.pdf"), file("b.pdf")] })).status).toBe(202);
+  await runner.finished(id);
+  expect((await store.messages(id)).map(({ content }) => content)).toEqual(["再看看", "好"]);
   expect((await store.messages(id))[0].attachments?.map(({ path }) => path)).toEqual(["a.pdf", "b.pdf"]);
   expect(prompts.at(-1)).toContain("[附件: b.pdf]");
-  await vi.waitFor(async () => expect((await store.get(id))?.inFlight).toBe(false));
+  expect((await store.get(id))?.inFlight).toBe(false);
   await turn(id, "继续");
 });
 
@@ -302,13 +305,14 @@ test("a file outside the folder opens only when dropped on the column or named b
 });
 
 test("a side conversation is told what the code column shows; the same view again is only mentioned", async () => {
-  const { store, call, prompts } = await setup();
+  const { store, runner, call, prompts } = await setup();
   await writeFile(join(project, "long.py"), Array.from({ length: 900 }, (_, i) => "x" + (i + 1)).join("\n") + "\n");
   await writeFile(join(project, "short.py"), "a = 1\nb = 2\n");
   const main = await store.create({ cwd: project }, "claude"), side = await store.create({ cwd: project, parentId: main.id }, "claude");
   const ask = async (id: string, text: string, view: unknown) => {
     expect((await call(id + "/turns", "POST", { text, view })).status).toBe(202);
-    await vi.waitFor(async () => expect((await store.get(id))?.inFlight).toBe(false));
+    await runner.finished(id);
+    expect((await store.get(id))?.inFlight).toBe(false);
     return prompts.at(-1)!.split("<request>").at(-1)!;
   };
   const short = { files: ["long.py", "short.py"], active: "short.py", from: 1, to: 2, selection: { from: 2, to: 2 }, run: { command: "python3 short.py", state: "failed", exit: 1, out: "Boom" } };

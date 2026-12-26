@@ -6,7 +6,7 @@ import { AcpRuntime } from "../src/server/acp.js";
 import { Runner } from "../src/server/runner.js";
 import { Store } from "../src/server/store.js";
 import type { RuntimeConfig } from "../src/server/types.js";
-import { remove, repository } from "./here.js";
+import { remove, repository, waitForAgent } from "./here.js";
 
 let root: string;
 beforeEach(async () => { root = await mkdtemp(join(tmpdir(), "rymoux-leave-")); });
@@ -24,7 +24,9 @@ test("the agents that wait in a folder leave it, others stay, and the conversati
   const [first, second] = [await store.create({ cwd: here }, "google"), await store.create({ cwd: beside }, "google")];
   await runner.start(first, "cancel", config);
   await runner.start(second, "normal", config);
-  await expect.poll(async () => (await store.messages(second.id)).at(-1)?.status).toBe("complete");
+  await waitForAgent(runner, first.id, "text");
+  await runner.finished(second.id);
+  expect((await store.messages(second.id)).at(-1)?.status).toBe("complete");
   // A turn that runs is never cut short.
   await runner.leave(root);
   expect([alive(here), alive(beside)]).toEqual([true, false]);

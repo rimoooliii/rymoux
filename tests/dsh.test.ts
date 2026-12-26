@@ -3,11 +3,11 @@ import { randomBytes } from "node:crypto";
 import { mkdir, mkdtemp, readFile, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { expect, test, vi } from "vitest";
+import { expect, test } from "vitest";
 import { createApp } from "../src/server/index.js";
 import { Store } from "../src/server/store.js";
 import type { Status } from "../src/web/api.js";
-import { repository, remove } from "./here.js";
+import { repository, remove, waitForAgent } from "./here.js";
 
 test("upgrades the existing runtime list without disturbing DeepSeek API or duplicating Harness", async () => {
   const root = await mkdtemp(join(tmpdir(), "rymoux-upgrade-"));
@@ -78,13 +78,16 @@ test("loads ACP options on demand, asks on main, rejects side writes before figu
     const main = await create(), side = await create(main);
     const send = async (id: string) => runner.start((await store.get(id))!, "copy", config);
     const answer = async (id: string, kind: string, value: string) => {
-      await vi.waitFor(() => expect(runner.snapshot(id)?.permissions[0]?.kind).toBe(kind));
+      await waitForAgent(runner, id, "permission");
+      expect(runner.snapshot(id)?.permissions[0]?.kind).toBe(kind);
       expect(runner.respond(id, runner.snapshot(id)!.permissions[0].requestId, value)).toBe(true);
     };
     await send(main);
-    await vi.waitFor(() => expect(runner.snapshot(main)?.permissions[0]?.kind).toBe("edit"));
+    await waitForAgent(runner, main, "permission");
+    expect(runner.snapshot(main)?.permissions[0]?.kind).toBe("edit");
     await send(side);
-    await vi.waitFor(() => expect(runner.isRunning(side)).toBe(false));
+    await runner.finished(side);
+    expect(runner.isRunning(side)).toBe(false);
     expect((await store.messages(side)).at(-1)?.content).toBe("本轮只读|" + text + "|other|high|no|no|no");
     await expect(readFile(output)).rejects.toMatchObject({ code: "ENOENT" });
     await answer(main, "edit", "yes");
