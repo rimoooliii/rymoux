@@ -25,6 +25,7 @@ rmSync(stage, { recursive: true, force: true });
 for (const folder of [join(app, "bin"), pages]) mkdirSync(folder, { recursive: true });
 node("node_modules/vite/bin/vite.js", "build", "--mode", "windows", "--outDir", join(app, "dist"), "--emptyOutDir");
 node("scripts/bundle-server.mjs", join(app, "src", "server"));
+cpSync(join(root, "LICENSE"), join(app, "LICENSE.txt"));
 
 // Keep the variable fonts and their OFL notices together in the offline installer.
 for (const file of readdirSync(join(shell, "fonts"))) {
