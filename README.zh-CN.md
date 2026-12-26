@@ -8,6 +8,16 @@ Codex、Claude Code、Antigravity（Gemini）和 DeepSeek Harness，一个界面
 
 这是 Mac 版的开发分支。Windows 版在 [windows 分支](https://github.com/rimoooliii/rymoux/tree/windows) 单独维护，两边的版本号各自计算。
 
+![会话列表、对话、代码栏里的太阳系网页和独立核对的侧栏，同时打开](https://rimoooliii.github.io/rymoux/img/workspace-zh.jpg)
+
+## 亮点
+
+- **换 agent，上下文不断。** Codex、Claude Code、Antigravity（Gemini）和 DeepSeek Harness 可以在同一个会话里接力。最近几轮原文、涉及的文件和 Git 变动会一起交接，更早的内容随时能查回。
+- **一个作答，另一个核对。** 侧栏里让第二个 agent 独立检查，两份结果并排看。
+- **为科研，也为工程。** 公式排得像书，图画在回答里，PDF 在旁边看，写完可以导出 PDF 和 LaTeX。代码、终端和网页预览，就在对话旁边。
+- **轻巧。** 不用 Electron，外壳用 Swift 写成。它不带模型，也不捆绑任何 agent，只做好界面这一件事。
+- **边界清楚。** 不提取登录令牌，服务只在本机监听。删除、安装、下载和推送，每次先问你。
+
 ## 安装
 
 1. 从 [发布页](https://github.com/rimoooliii/rymoux/releases/tag/mac-v0.0.1) 下载 `Rymoux_0.0.1_arm64.dmg`，可以用同名的 `.sha256` 文件核对。

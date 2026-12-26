@@ -8,6 +8,16 @@ Codex, Claude Code, Antigravity (Gemini) and DeepSeek Harness in one interface. 
 
 This is the development branch of the Mac version. The Windows version is maintained in the [windows branch](https://github.com/rimoooliii/rymoux/tree/windows); each has its own version numbers.
 
+![The list of conversations, a conversation, a solar system page in the code column and an independent check in the side panel, all open](https://rimoooliii.github.io/rymoux/img/workspace-en.jpg)
+
+## Highlights
+
+- **Switch agents without losing the thread.** Codex, Claude Code, Antigravity (Gemini) and DeepSeek Harness can take over from one another in the same conversation. The last few rounds, the files involved and the Git changes are handed over, and anything earlier can be looked up.
+- **One answers, another checks.** A second agent reviews the result independently in the side panel, side by side with the first.
+- **For research as well as engineering.** Formulas set like a book, figures inside the answer, PDFs beside it, and export to PDF and LaTeX. Code, terminal and web preview sit next to the conversation.
+- **Light.** No Electron; the app is written in Swift. No model and no agent is bundled; the interface is all it brings.
+- **Clear boundaries.** Login tokens are never extracted, and the service listens on your computer only. Deleting, installing, downloading and pushing always ask first.
+
 ## Install
 
 1. Download `Rymoux_0.0.1_arm64.dmg` from the [release page](https://github.com/rimoooliii/rymoux/releases/tag/mac-v0.0.1). The `.sha256` file of the same name is there to check it against.
