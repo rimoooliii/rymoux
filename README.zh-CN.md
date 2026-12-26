@@ -6,6 +6,16 @@
 
 **[下载 Windows 0.0.2 · x64](https://github.com/rimoooliii/rymoux/releases/download/windows-v0.0.2/Rymoux_0.0.2_x64-setup.exe)** · [SHA-256](https://github.com/rimoooliii/rymoux/releases/download/windows-v0.0.2/Rymoux_0.0.2_x64-setup.exe.sha256) · [发布说明](https://github.com/rimoooliii/rymoux/releases/tag/windows-v0.0.2) · [反馈问题](https://github.com/rimoooliii/rymoux/issues)
 
+![会话列表、对话、代码栏里的太阳系网页和独立核对的侧栏，同时打开](https://rimoooliii.github.io/rymoux/img/workspace-win-zh.jpg)
+
+## 亮点
+
+- **换 agent，上下文不断。** Codex、Claude Code、Antigravity（Gemini）和 DeepSeek Harness 可以在同一个会话里接力。最近几轮原文、涉及的文件和 Git 变动会一起交接，更早的内容随时能查回。
+- **一个作答，另一个核对。** 侧栏里让第二个 agent 独立检查，两份结果并排看。
+- **为科研，也为工程。** 公式排得像书，图画在回答里，PDF 在旁边看，写完可以导出 PDF 和 LaTeX。代码、终端和网页预览，就在对话旁边。
+- **轻巧。** 不用 Electron，外壳用 Rust 和 Tauri 写成。它不带模型，也不捆绑任何 agent，只做好界面这一件事。
+- **边界清楚。** 不提取登录令牌，服务只在本机监听。删除、安装、下载和推送，每次先问你。
+
 ## 功能
 
 - **项目对话**　为会话选择工作目录，随时补充要求。回复中按 Enter 可排队发送下一条消息。本轮未正常结束时，消息保留为草稿。
