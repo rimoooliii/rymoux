@@ -13,7 +13,7 @@ This is the development branch of the Mac version. The Windows version is mainta
 1. Download `Rymoux_0.0.1_arm64.dmg` from the [release page](https://github.com/rimoooliii/rymoux/releases/tag/mac-v0.0.1). The `.sha256` file of the same name is there to check it against.
 2. Open the disk image and drag Rymoux to Applications.
 3. The app is not notarised by Apple. If macOS stops it the first time, go to System Settings → Privacy & Security and click Open Anyway.
-4. The first start opens Settings → Runtimes. Use the commands there to install and sign in to at least one agent.
+4. The first start opens Settings → Runtime. Use the commands there to install and sign in to at least one agent.
 
 To update, let running replies finish, quit Rymoux and replace it with the new version. Conversations and settings are in `~/.local-ai-client` and stay as they are.
 
