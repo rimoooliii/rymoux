@@ -130,6 +130,9 @@ Before sending code, read `AGENTS.md` and `docs/design.md` in the branch concern
 
 ## Credits
 
+- <a href="https://github.com/claude"><img src="https://avatars.githubusercontent.com/u/81847?s=48&amp;v=4" width="24" height="24" align="middle" alt="@claude"></a> Claude took part in developing and testing the Mac and Windows versions.
+- <a href="https://github.com/codex"><img src="https://avatars.githubusercontent.com/u/267193182?s=48&amp;v=4" width="24" height="24" align="middle" alt="@codex"></a> OpenAI Codex took part in developing and testing the Windows version.
+
 The nebula images are from NASA, ESA, CSA, STScI and others, used under CC BY 4.0 and rendered as particles by Rymoux. The credit for each is shown in the app and on the website.
 
 Rymoux is a personal project. It is not affiliated with OpenAI, Anthropic, Google or DeepSeek. Product names belong to their owners.

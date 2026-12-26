@@ -129,7 +129,9 @@ Mac 外壳用 Swift，Windows 外壳用 Rust 和 Tauri；界面用 React，本�
 - 第三方组件按各自的许可证使用。
 
 ## 致谢
-<a href="https://github.com/codex"><img src="https://avatars.githubusercontent.com/u/267193182?s=48&amp;v=4" width="24" height="24" align="middle" alt="@codex"></a> OpenAI Codex 参与了 Windows 版的开发与测试。
+
+- <a href="https://github.com/claude"><img src="https://avatars.githubusercontent.com/u/81847?s=48&amp;v=4" width="24" height="24" align="middle" alt="@claude"></a> Claude 参与了 Mac 版和 Windows 版的开发与测试。
+- <a href="https://github.com/codex"><img src="https://avatars.githubusercontent.com/u/267193182?s=48&amp;v=4" width="24" height="24" align="middle" alt="@codex"></a> OpenAI Codex 参与了 Windows 版的开发与测试。
 
 星云影像来自 NASA、ESA、CSA、STScI 等机构，按 CC BY 4.0 使用，由 Rymoux 做粒子化处理，每张的署名见应用和网站。
 
