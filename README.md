@@ -6,6 +6,16 @@ Talk to AI, edit project files and read PDFs in one interface, then check line b
 
 **[Download Windows 0.0.2 · x64](https://github.com/rimoooliii/rymoux/releases/download/windows-v0.0.2/Rymoux_0.0.2_x64-setup.exe)** · [SHA-256](https://github.com/rimoooliii/rymoux/releases/download/windows-v0.0.2/Rymoux_0.0.2_x64-setup.exe.sha256) · [Release notes](https://github.com/rimoooliii/rymoux/releases/tag/windows-v0.0.2) · [Report a problem](https://github.com/rimoooliii/rymoux/issues)
 
+![The list of conversations, a conversation, a solar system page in the code column and an independent check in the side panel, all open](https://rimoooliii.github.io/rymoux/img/workspace-win-en.jpg)
+
+## Highlights
+
+- **Switch agents without losing the thread.** Codex, Claude Code, Antigravity (Gemini) and DeepSeek Harness can take over from one another in the same conversation. The last few rounds, the files involved and the Git changes are handed over, and anything earlier can be looked up.
+- **One answers, another checks.** A second agent reviews the result independently in the side panel, side by side with the first.
+- **For research as well as engineering.** Formulas set like a book, figures inside the answer, PDFs beside it, and export to PDF and LaTeX. Code, terminal and web preview sit next to the conversation.
+- **Light.** No Electron; the app is written in Rust with Tauri. No model and no agent is bundled; the interface is all it brings.
+- **Clear boundaries.** Login tokens are never extracted, and the service listens on your computer only. Deleting, installing, downloading and pushing always ask first.
+
 ## Features
 
 - **Project conversations**: choose a working folder for each conversation and add requirements at any time. Press Enter during a reply to queue the next message. If the round does not end normally, the message stays as a draft.
