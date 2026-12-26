@@ -3,7 +3,7 @@ const REPO = "https://github.com/rimoooliii/rymoux";
 const $ = (s, r = document) => r.querySelector(s), $$ = (s, r = document) => [...r.querySelectorAll(s)];
 const calm = matchMedia("(prefers-reduced-motion: reduce)");
 const wait = (ms) => new Promise((done) => setTimeout(done, ms));
-const src = (name) => `img/${name}.webp`;
+const src = (name) => `img/${name}.${name.startsWith("sky-") ? "avif" : "webp"}`;
 
 /* What each picture shows: Chinese, English */
 const ALT = {
@@ -25,7 +25,7 @@ const ALT = {
   "nebula-3": ["新会话，背后是创生之柱", "A new conversation, the Pillars of Creation behind it"],
   "nebula-4": ["新会话，背后是疏散星团 Pismis 24", "A new conversation, the cluster Pismis 24 behind it"],
   "nebula-5": ["新会话，背后是船底座星云的宇宙悬崖", "A new conversation, the Cosmic Cliffs of the Carina Nebula behind it"],
-  "nebula-only": ["只剩星云：船底座星云的宇宙悬崖", "Only the nebula: the Cosmic Cliffs of the Carina Nebula"],
+  "sky-1": ["原恒星 LDN 1527", "Protostar LDN 1527"], "sky-2": ["气泡星云", "The Bubble Nebula"], "sky-3": ["创生之柱", "The Pillars of Creation"], "sky-4": ["疏散星团 Pismis 24", "The cluster Pismis 24"], "sky-5": ["船底座星云的宇宙悬崖", "The Cosmic Cliffs of the Carina Nebula"],
   "home-zh": ["新会话，中文界面，背后是猎户座星云", "A new conversation in Chinese, the Orion Nebula behind it"],
   "home-en": ["新会话，英文界面，背后是猎户座星云", "A new conversation in English, the Orion Nebula behind it"],
   "home-light": ["新会话，浅色，背后是猎户座星云", "A new conversation in light, the Orion Nebula behind it"],
@@ -42,21 +42,19 @@ const nearby = new IntersectionObserver((list) => list.forEach(({ isIntersecting
   target.dispatchEvent(new Event("nearby"));
 }), { rootMargin: "900px 0px" });
 
-/* Something that plays by itself while it is on screen, until somebody takes over. */
-function plays(box, seen, every, next, on = true) {
-  let visible = false, timer;
+/* Plays by itself while it is on screen. Once somebody chooses, it waits until they have moved on. */
+function plays(box, seen, every, next) {
+  let visible = false, chosen = false, timer;
   box.style.setProperty("--every", every + "ms");
   const set = () => {
     clearTimeout(timer);
-    const go = visible && on && !calm.matches;
+    const go = visible && !chosen && !calm.matches;
     box.classList.toggle("playing", go);
     if (go) timer = setTimeout(() => { if (!document.hidden) next(); set(); }, every);
   };
-  new IntersectionObserver(([x]) => { visible = x.isIntersecting; set(); }, { threshold: .45 }).observe(seen);
-  const button = $(".play", box);
-  button?.addEventListener("click", () => { on = !on; if (on) next(); set(); });
-  if (calm.matches) button?.remove();
-  return { stop() { on = false; set(); }, get visible() { return visible; } };
+  new IntersectionObserver(([x]) => { visible = x.isIntersecting; if (!visible) chosen = false; set(); }, { threshold: .45 }).observe(seen);
+  calm.addEventListener("change", set);
+  return { stop() { chosen = true; set(); }, get visible() { return visible; } };
 }
 
 /* Puts a picture into a window. `from`: the part that comes in, in percent, as a panel does in the app. */
@@ -146,7 +144,7 @@ stage("code", [["solar", { from: [45, 0, 55, 100] }], ["evidence"], ["code-tests
   const box = $("[data-show=keys]"), win = $(".win", box), dock = $(".dock", box), ring = $(".ring", box);
   const keys = [["n", "⌘ N", "新会话", "New conversation", "home-zh", [21.7, 40.8, 56.6, 13]], ["i", "⌘ ⇧ I", "换 agent", "Switch agent", "agent-menu", [55, 9, 19.8, 83.6]], ["j", "⌘ J", "代码栏", "Code column", "solar", [45.3, .5, 54.3, 99]],
     ["r", "⌘ R", "运行", "Run", "code-full", [.4, 56.4, 99.2, 39]], [".", "⌘ .", "协作侧栏", "Side panel", "side-check", [62.7, .5, 36.9, 99]], ["k", "⌘ K", "搜索全部对话", "Search", "search", [.4, 9.6, 17.4, 55.6]],
-    ["d", "⌘ ⇧ D", "看改动", "Changes", "changes", [62.7, .5, 36.9, 99]], ["b", "⌘ ⇧ B", "只看星云", "Only the nebula", "nebula-only"], ["/", "⌘ /", "全部操作", "All commands", "commands", [30.4, 11.7, 39.1, 72.6]]];
+    ["d", "⌘ ⇧ D", "看改动", "Changes", "changes", [62.7, .5, 36.9, 99]], ["b", "⌘ ⇧ B", "只看星云", "Only the nebula", "sky-5"], ["/", "⌘ /", "全部操作", "All commands", "commands", [30.4, 11.7, 39.1, 72.6]]];
   dock.innerHTML = keys.map(([, caps]) => `<button type="button"><b>${caps.split(" ").map((cap) => `<kbd>${cap}</kbd>`).join("")}</b><span></span></button>`).join("");
   const tabs = $$("button", dock); let at = -1;
   const show = (i) => {
@@ -169,15 +167,29 @@ stage("code", [["solar", { from: [45, 0, 55, 100] }], ["evidence"], ["code-tests
   box.addEventListener("nearby", () => { show(0); keys.slice(1).forEach(([, , , , name]) => picture(name)); }); nearby.observe(box);
 }
 
-/* Dark to light: a large circle rolls over the page. Only two movements, which cancel each other for what is inside. */
+/* Night and day: a large circle of light rolls over the page from the right, and on to the left. Only two movements, which
+   cancel each other for what is inside. */
 {
-  const box = $(".turn"), [dark, light] = $$(".pick button", box); let touched = false;
-  const measure = () => { const w = box.clientWidth, h = box.clientHeight, d = Math.hypot(w, h) * 1.9; for (const [name, value] of Object.entries({ w, h, d, x0: w + 2, x1: (w - d) / 2 })) box.style.setProperty("--" + name, value + "px"); };
-  const set = (on) => { box.classList.toggle("lit", on); dark.setAttribute("aria-pressed", !on); light.setAttribute("aria-pressed", on); };
-  new ResizeObserver(measure).observe(box); measure();
-  dark.addEventListener("click", () => { touched = true; set(false); }); light.addEventListener("click", () => { touched = true; set(true); });
-  const once = new IntersectionObserver(([x]) => { if (!x.isIntersecting) return; once.disconnect(); wait(900).then(() => { if (!touched) set(true); }); }, { threshold: .7 });
-  if (!calm.matches) once.observe(box);
+  const box = $(".turn"), circle = $(".reveal", box), [dark, light] = $$(".pick button", box); let at = "right", lit = false, places;
+  const put = (where, quick) => {
+    at = where; box.classList.toggle("jump", Boolean(quick));
+    box.style.setProperty("--at", places[where] + "px");
+    if (quick) { void circle.offsetWidth; box.classList.remove("jump"); }
+  };
+  const measure = () => {
+    const w = box.clientWidth, h = box.clientHeight, d = Math.hypot(w, h) * 1.9; places = { right: w + 2, over: (w - d) / 2, left: -d - 2 };
+    for (const [name, value] of Object.entries({ w, h, d })) box.style.setProperty("--" + name, value + "px");
+    put(at, true);
+  };
+  const set = (on) => {
+    if (on === lit) return;
+    lit = on; dark.setAttribute("aria-pressed", !on); light.setAttribute("aria-pressed", on);
+    if (on && at === "left" && !circle.getAnimations().length) put("right", true);
+    put(on ? "over" : "left");
+  };
+  measure(); new ResizeObserver(measure).observe(box);
+  const player = plays(box, box, 3400, () => set(!lit));
+  dark.addEventListener("click", () => { player.stop(); set(false); }); light.addEventListener("click", () => { player.stop(); set(true); });
 }
 
 /* The humanities: the window, the text, the map */
@@ -194,18 +206,33 @@ stage("code", [["solar", { from: [45, 0, 55, 100] }], ["evidence"], ["code-tests
   tabs.forEach((tab, i) => tab.addEventListener("click", () => { player.stop(); show(i); })); show(0); nearby.observe(box);
 }
 
-/* The nebulae */
+/* The nebulae: each behind a new conversation, then alone. The button opens the one on show across the page. */
 {
-  const box = $(".sky"), space = $(".space", box), sights = $$("img", space), thumbs = $$(".thumb", box), only = $(".choose .go", box), back = $(".back .go", box); let at = 0;
-  const show = (i) => { at = i; sights.forEach((node, n) => node.classList.toggle("on", n === i)); thumbs.forEach((node, n) => node.setAttribute("aria-pressed", n === Math.min(i, 4))); box.classList.toggle("only", i === 5); };
+  const NEBULAE = [["原恒星", "Protostar", "LDN 1527", "NASA, ESA, CSA, and STScI, J. DePasquale (STScI)"], ["气泡星云", "Bubble Nebula", "NGC 7635", "NASA, ESA, Hubble Heritage Team"], ["创生之柱", "Pillars of Creation", "M16", "NASA, ESA/Hubble and the Hubble Heritage Team"],
+    ["疏散星团", "Open Cluster", "Pismis 24", "NASA, ESA, CSA, and STScI, A. Pagan (STScI)"], ["船底座星云的宇宙悬崖", "Cosmic Cliffs, Carina Nebula", "NGC 3324", "NASA, ESA, CSA, and STScI"]];
+  const box = $(".sky"), space = $(".space", box), sights = $$(".sight", space), thumbs = $$(".thumb", box), open = $(".choose .go", box), [title, credit] = $(".name", box).children; let at = 0, alone = false, wide = false;
+  const label = () => {
+    const [zh, en, number, by] = NEBULAE[at], own = lang === "zh";
+    title.textContent = own ? zh : en; credit.textContent = `${number} · ${by} · CC BY 4.0 · ${own ? "由 Rymoux 做粒子化处理" : "rendered as particles by Rymoux"}`;
+    thumbs.forEach((node, i) => { node.ariaLabel = node.title = NEBULAE[i][own ? 0 : 1]; });
+  };
+  const show = (i, only) => {
+    at = (i + 5) % 5; alone = only;
+    sights.forEach((node, n) => { node.classList.toggle("on", n === at); node.classList.toggle("bare", n === at && alone); });
+    thumbs.forEach((node, n) => node.setAttribute("aria-pressed", n === at)); box.classList.toggle("alone", alone); label();
+  };
+  const spread = (on) => { wide = on; player.stop(); box.classList.toggle("wide", on); show(at, on); };
   const measure = () => box.style.setProperty("--cover", Math.max(box.clientWidth / space.offsetWidth, box.clientHeight / space.offsetHeight) * 1.01);
   new ResizeObserver(measure).observe(box);
-  const player = plays(box, box, 3600, () => show((at + 1) % 6));
-  thumbs.forEach((node, i) => node.addEventListener("click", () => { player.stop(); show(i); }));
-  only.addEventListener("click", () => { player.stop(); show(5); back.focus({ preventScroll: true }); });
-  back.addEventListener("click", () => { player.stop(); show(4); only.focus({ preventScroll: true }); });
-  addEventListener("keydown", (event) => { if (event.key === "Escape" && at === 5) { player.stop(); show(4); } });
-  nearby.observe(box);
+  const player = plays(box, box, 2800, () => wide ? show(at + 1, true) : alone ? show(at + 1, false) : show(at, true));
+  thumbs.forEach((node, i) => node.addEventListener("click", () => { player.stop(); show(i, wide); }));
+  open.addEventListener("click", () => spread(!wide));
+  addEventListener("keydown", (event) => {
+    if (!wide || !player.visible) return;
+    if (event.key === "Escape") spread(false);
+    if (event.key === "ArrowRight" || event.key === "ArrowLeft") { event.preventDefault(); player.stop(); show(at + (event.key === "ArrowRight" ? 1 : -1), true); }
+  });
+  addEventListener("spoken", label); label(); nearby.observe(box);
 }
 
 /* Language */
@@ -245,3 +272,10 @@ $$(".turn, .steps li").forEach((node) => nearby.observe(node));
 
 /* The top bar leaves while reading on and returns on the way back. */
 { const bar = $("nav"); let last = scrollY; addEventListener("scroll", () => { const y = scrollY; if (Math.abs(y - last) < 8) return; bar.classList.toggle("away", y > last && y > innerHeight * .6); last = y; }, { passive: true }); }
+
+/* What comes into view for the first time rises a little, one after another. */
+if (!calm.matches) {
+  const rises = $$(".show > .head, .show > .win, .views, .dock, .caps, .lens, .tongue h2, .tongue .win, .facts li, .setup > div, .note, .steps li, .faq details, .inner > h2, .end > *");
+  const seen = new IntersectionObserver((list) => list.filter((x) => x.isIntersecting).forEach(({ target }, i) => { seen.unobserve(target); target.style.transitionDelay = Math.min(i, 5) * 80 + "ms"; target.classList.remove("below"); setTimeout(() => { target.classList.remove("rises"); target.style.transitionDelay = ""; }, 1500); }));
+  rises.forEach((node) => { if (node.getBoundingClientRect().top < innerHeight) return; node.classList.add("rises", "below"); seen.observe(node); });
+}

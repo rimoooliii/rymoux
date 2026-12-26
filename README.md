@@ -1,91 +1,91 @@
 # Rymoux
 
-**Codex、Claude Code、Gemini，一个窗口。**
+**Codex, Claude Code, Gemini. One interface.**
 
-Rymoux 是 Mac 和 Windows 上的 agent 工作台，用来做研究、写代码、读书写作。
+A workbench for agents on Mac and Windows. For research, code, reading and writing.
 
-[English](README.en.md) · [网站](https://rimoooliii.github.io/rymoux/) · [下载](https://github.com/rimoooliii/rymoux/releases) · [反馈问题](https://github.com/rimoooliii/rymoux/issues) · [许可证](LICENSE)
+English · [中文](README.zh-CN.md) · [Website](https://rimoooliii.github.io/rymoux/) · [Download](https://github.com/rimoooliii/rymoux/releases) · [Report a problem](https://github.com/rimoooliii/rymoux/issues) · [Licence](LICENSE)
 
-![深色界面：一个物理问题，和带公式、表格、图的回答](site/img/science-dark.webp)
+![Dark: a physics question and its answer with formulas, a table and figures](site/img/science-dark.webp)
 
-## 目录
+## Contents
 
-- [功能](#功能)
-- [下载安装](#下载安装)
-- [开始使用](#开始使用)
-- [数据和隐私](#数据和隐私)
-- [从源码构建](#从源码构建)
-- [分支](#分支)
-- [参与](#参与)
-- [许可证](#许可证)
-- [致谢](#致谢)
+- [Features](#features)
+- [Download and install](#download-and-install)
+- [Getting started](#getting-started)
+- [Data and privacy](#data-and-privacy)
+- [Building from source](#building-from-source)
+- [Branches](#branches)
+- [Contributing](#contributing)
+- [Licence](#licence)
+- [Image credits](#image-credits)
 
-## 功能
+## Features
 
-- **换 agent，不换对话。** 四个 agent 和它们的模型在同一张菜单里。换过去时，最近的对话和涉及的文件一起交接，不用重讲。
-- **对话旁边就是代码栏。** 看文件、编辑、运行、测试，预览网页和 PDF。
-- **另一个 agent 独立核对。** 侧栏里可以再开一个会话，单独检查结果。
-- **改动看得见，也能撤回。** 每一轮改了哪些文件，逐行列出。
-- **有风险的才问你。** 只查看项目文件的命令直接放行；删除、安装、联网下载和推送，每次都由你决定。
-- **适合长文和公式。** 数学公式、图表、折叠的论证，排版清楚；可以导出 Markdown、JSONL、HTML、PDF 和 LaTeX。
-- **中文英文，深色浅色，** 随时切换。每个新会话的背景是一片真实的星云。
+- **Switch agents, keep the conversation.** Four agents and their models are in one menu. The recent conversation and the files involved are handed over, so nothing has to be explained again.
+- **Code beside the conversation.** Read, edit, run and test files; preview web pages and PDFs.
+- **A second agent checks.** Open another conversation in the side panel to review a result independently.
+- **Changes you can see and undo.** Every round lists its changes line by line.
+- **It asks when it matters.** Commands that only read the project go through. Deleting, installing, downloading and pushing are your decision, every time.
+- **Made for long answers and formulas.** Mathematics, figures and arguments that fold away. Export to Markdown, JSONL, HTML, PDF and LaTeX.
+- **Chinese or English, dark or light,** at any time. Behind every new conversation is a real nebula.
 
-![对话旁边的代码栏里预览太阳系网页](site/img/solar.webp)
+![The solar system page previewed beside the conversation](site/img/solar.webp)
 
-### 支持的 agent
+### Agents
 
-Rymoux 不带模型，它调用你电脑上装好并登录的 agent，用量算在你自己的账号里。
+Rymoux brings no model. It runs the agents installed and signed in on your computer, and usage counts on your own accounts.
 
-| Agent | 需要的命令 |
+| Agent | Commands it needs |
 |---|---|
 | Codex | `codex` |
-| Claude Code | `claude` 和 `claude-agent-acp` |
-| Antigravity（Gemini） | `agy` |
+| Claude Code | `claude` and `claude-agent-acp` |
+| Antigravity (Gemini) | `agy` |
 | DeepSeek Harness | `dsh` |
 
-安装和登录的命令在 Rymoux 的“设置 → 运行时”里。
+The commands to install and sign in are in Rymoux under Settings → Runtimes.
 
-## 下载安装
+## Download and install
 
-| 系统 | 要求 | 下载 |
+| System | Requirements | Download |
 |---|---|---|
-| Mac | macOS 13 或更高，Apple 芯片 | [Mac 0.0.1](https://github.com/rimoooliii/rymoux/releases/tag/mac-v0.0.1) |
-| Windows | Windows 10 1809 或更高，64 位（x64） | [Windows 0.0.2](https://github.com/rimoooliii/rymoux/releases/tag/windows-v0.0.2) |
+| Mac | macOS 13 or later, Apple silicon | [Mac 0.0.1](https://github.com/rimoooliii/rymoux/releases/tag/mac-v0.0.1) |
+| Windows | Windows 10 1809 or later, 64-bit (x64) | [Windows 0.0.2](https://github.com/rimoooliii/rymoux/releases/tag/windows-v0.0.2) |
 
-**Mac**：打开 dmg，把 Rymoux 拖进 Applications（应用程序）。安装包没有经过 Apple 公证，第一次打开被拦住时，到“系统设置 → 隐私与安全性”，点“仍要打开”。
+**Mac**: open the disk image and drag Rymoux to Applications. The app is not notarised by Apple. If macOS stops it the first time, go to System Settings → Privacy & Security and click Open Anyway.
 
-**Windows**：运行安装程序，不需要管理员权限。安装包没有签名，出现 SmartScreen 提示时，点“更多信息 → 仍要运行”。
+**Windows**: run the installer; it needs no administrator rights. The installer is not signed. If SmartScreen appears, choose More info → Run anyway.
 
-每个安装包都有同名的 `.sha256` 文件，可以用来核对。更新时先等正在进行的回复结束，退出 Rymoux，再装上新的安装包，对话和设置会保留。
+Each download has a `.sha256` file of the same name to check it against. To update, let running replies finish, quit Rymoux and install the new version. Conversations and settings stay.
 
-## 开始使用
+## Getting started
 
-1. 第一次打开时，在“设置 → 运行时”确认至少一个 agent 显示“已连接”。
-2. 选一个文件夹作为工作目录，agent 在里面读写文件。
-3. 提问，可以一次写完，也可以边做边问。
+1. The first time, look at Settings → Runtimes and make sure at least one agent is connected.
+2. Choose a working folder. The agent reads and writes files in it.
+3. Ask, all at once or step by step.
 
-| 操作 | Mac | Windows |
+| Action | Mac | Windows |
 |---|---|---|
-| 新会话 | <kbd>⌘</kbd> <kbd>N</kbd> | <kbd>Ctrl</kbd> <kbd>N</kbd> |
-| 换 agent 和模型 | <kbd>⌘</kbd> <kbd>⇧</kbd> <kbd>I</kbd> | <kbd>Ctrl</kbd> <kbd>Shift</kbd> <kbd>I</kbd> |
-| 代码栏 | <kbd>⌘</kbd> <kbd>J</kbd> | <kbd>Ctrl</kbd> <kbd>J</kbd> |
-| 协作侧栏 | <kbd>⌘</kbd> <kbd>.</kbd> | <kbd>Ctrl</kbd> <kbd>.</kbd> |
-| 看改动 | <kbd>⌘</kbd> <kbd>⇧</kbd> <kbd>D</kbd> | <kbd>Ctrl</kbd> <kbd>Shift</kbd> <kbd>D</kbd> |
-| 搜索全部对话 | <kbd>⌘</kbd> <kbd>K</kbd> | <kbd>Ctrl</kbd> <kbd>K</kbd> |
-| 全部操作 | <kbd>⌘</kbd> <kbd>/</kbd> | <kbd>Ctrl</kbd> <kbd>/</kbd> |
+| New conversation | <kbd>⌘</kbd> <kbd>N</kbd> | <kbd>Ctrl</kbd> <kbd>N</kbd> |
+| Switch agent and model | <kbd>⌘</kbd> <kbd>⇧</kbd> <kbd>I</kbd> | <kbd>Ctrl</kbd> <kbd>Shift</kbd> <kbd>I</kbd> |
+| Code column | <kbd>⌘</kbd> <kbd>J</kbd> | <kbd>Ctrl</kbd> <kbd>J</kbd> |
+| Side panel | <kbd>⌘</kbd> <kbd>.</kbd> | <kbd>Ctrl</kbd> <kbd>Shift</kbd> <kbd>A</kbd> |
+| Changes | <kbd>⌘</kbd> <kbd>⇧</kbd> <kbd>D</kbd> | <kbd>Ctrl</kbd> <kbd>Shift</kbd> <kbd>D</kbd> |
+| Search every conversation | <kbd>⌘</kbd> <kbd>K</kbd> | <kbd>Ctrl</kbd> <kbd>K</kbd> |
+| All commands | <kbd>⌘</kbd> <kbd>/</kbd> | <kbd>Ctrl</kbd> <kbd>/</kbd> |
 
-## 数据和隐私
+## Data and privacy
 
-- 对话和设置是你电脑上的文件：Mac 在 `~/.local-ai-client`，Windows 在 `%LOCALAPPDATA%\Rymoux`。没有 Rymoux 账号，也没有云端服务器。
-- 你发出的内容会交给所选模型的服务商，按它们的条款处理。
-- Rymoux 不提取登录令牌，不改 `~/.claude` 和 `~/.codex`。
-- 本地服务只在 `127.0.0.1` 上监听。
+- Conversations and settings are files on your computer: in `~/.local-ai-client` on the Mac, in `%LOCALAPPDATA%\Rymoux` on Windows. There is no Rymoux account and no cloud server.
+- What you send goes to the provider of the model you choose, under its terms.
+- Rymoux never extracts login tokens and writes nothing to `~/.claude` or `~/.codex`.
+- The local service listens on `127.0.0.1` only.
 
-## 从源码构建
+## Building from source
 
-需要 Node.js 22.15 或更高。源码按系统分在两个分支里，克隆时要指定分支。
+You need Node.js 22.15 or later. Each system has its own branch, so name the branch when cloning.
 
-**Mac**，还需要 Xcode 命令行工具（`xcode-select --install`）：
+**Mac**, with the Xcode command line tools (`xcode-select --install`):
 
 ```bash
 git clone -b mac https://github.com/rimoooliii/rymoux.git
@@ -93,7 +93,7 @@ cd rymoux
 npm run install:mac
 ```
 
-**Windows**，还需要 Rust（MSVC）和 Visual Studio C++ 生成工具，详见 [Windows 说明](https://github.com/rimoooliii/rymoux/blob/windows/docs/windows.md)：
+**Windows**, with Rust (MSVC) and the Visual Studio C++ build tools; see the [Windows guide](https://github.com/rimoooliii/rymoux/blob/windows/docs/windows.md) (in Chinese):
 
 ```powershell
 git clone -b windows https://github.com/rimoooliii/rymoux.git
@@ -102,36 +102,34 @@ npm ci
 npm run build:windows
 ```
 
-Mac 外壳用 Swift，Windows 外壳用 Rust 和 Tauri；界面用 React，本地服务用 Node.js 和 Hono。
+The Mac app is written in Swift, the Windows app in Rust with Tauri. The interface is React, the local service Node.js with Hono.
 
-## 分支
+## Branches
 
-| 分支 | 内容 |
+| Branch | Contents |
 |---|---|
-| [`mac`](https://github.com/rimoooliii/rymoux/tree/mac) | Mac 版的开发，标签 `mac-v*` |
-| [`windows`](https://github.com/rimoooliii/rymoux/tree/windows) | Windows 版的开发，标签 `windows-v*` |
-| `main` | 项目介绍和网站（`site/`）。这里的代码是 Mac 0.0.1 时的一份存档，开发和构建请用上面两个分支 |
+| [`mac`](https://github.com/rimoooliii/rymoux/tree/mac) | Development of the Mac version, tags `mac-v*` |
+| [`windows`](https://github.com/rimoooliii/rymoux/tree/windows) | Development of the Windows version, tags `windows-v*` |
+| `main` | This introduction and the website (`site/`). The code here is a snapshot from Mac 0.0.1; to develop or build, use the branches above |
 
-两个版本分开开发，版本号各自计算，主要功能相同，细节会有差别。
+The two versions are developed separately and numbered separately. The main features are the same; some details differ.
 
-## 参与
+## Contributing
 
-发现问题或有建议，请到 [Issues](https://github.com/rimoooliii/rymoux/issues) 说明系统、Rymoux 版本和重现的步骤。“设置 → 高级”可以导出诊断信息，里面不含对话内容。
+For problems and suggestions, open an [issue](https://github.com/rimoooliii/rymoux/issues) with your system, the Rymoux version and the steps to reproduce it. Settings → Advanced exports diagnostics, which contain no conversations.
 
-提交代码前，请先读对应分支的 `AGENTS.md` 和 `docs/design.md`，并把 Pull Request 指向 `mac` 或 `windows`。
+Before sending code, read `AGENTS.md` and `docs/design.md` in the branch concerned (in Chinese), and open the pull request against `mac` or `windows`.
 
-## 许可证
+## Licence
 
-[PolyForm Noncommercial 1.0.0](LICENSE)，源码公开，不可商用。
+[PolyForm Noncommercial 1.0.0](LICENSE). The source is available; commercial use is not permitted.
 
-- 个人学习、研究和兴趣项目，以及学校、公共研究机构、公益组织和政府机构，可以免费使用、修改和分享。
-- 商业用途不在许可范围内。
-- 第三方组件按各自的许可证使用。
+- Personal study, research and hobby projects, as well as schools, public research organisations, charities and government institutions, may use, change and share it free of charge.
+- Commercial use is not covered.
+- Third-party components are under their own licences.
 
-## 致谢
+Rymoux is a personal project. It is not affiliated with OpenAI, Anthropic, Google or DeepSeek. Product names belong to their owners.
 
-- <a href="https://github.com/claude"><img src="https://avatars.githubusercontent.com/u/81847?s=48&amp;v=4" width="24" height="24" align="middle" alt="@claude"></a> Claude 参与了 Mac 版和 Windows 版的开发与测试。
+## Image credits
 
-星云影像来自 NASA、ESA、CSA、STScI 等机构，按 CC BY 4.0 使用，由 Rymoux 做粒子化处理，每张的署名见应用和网站。
-
-Rymoux 是个人项目，与 OpenAI、Anthropic、Google、DeepSeek 没有隶属关系，产品名称归各自所有。
+The nebula images are from NASA, ESA, CSA, STScI and others, used under CC BY 4.0 and rendered as particles by Rymoux. The credit for each is shown in the app and on the website.
