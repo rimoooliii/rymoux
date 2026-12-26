@@ -224,7 +224,7 @@ nav .home svg { width: 22px; height: 22px; }
 @media (max-width: 760px) {
   nav .far { display: none; }
   .hero { height: auto; min-height: 100svh; display: grid; grid-template-rows: minmax(0, 1fr) auto; gap: 22px; padding: 78px var(--gap) 30px; }
-  .disc { --s: max(120px, min(76vw, 100svh - 500px, 400px)); position: relative; left: auto; top: auto; margin: 0 -8vw 0 0; justify-self: end; align-self: center; }
+  .disc { --s: max(120px, min(70vw, 100svh - 560px, 380px)); position: relative; left: auto; top: auto; margin: 0 -8vw 0 0; justify-self: end; align-self: center; }
   .hero div.words { position: static; gap: 14px; }
   .hero h1 { font-size: min(12.4vw, 8.2svh); }
   /* A square part of each window, large enough to read. */

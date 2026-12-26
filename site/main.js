@@ -275,6 +275,9 @@ $$(".turn, .steps li").forEach((node) => nearby.observe(node));
   });
 }
 
+/* The download for this computer stands out. */
+if (/\bWindows\b/.test(navigator.userAgent)) $$("[data-for]").forEach((link) => link.classList.toggle("full", link.dataset.for === "windows"));
+
 /* The top bar leaves while reading on and returns on the way back. */
 { const bar = $("nav"); let last = scrollY; addEventListener("scroll", () => { const y = scrollY; if (Math.abs(y - last) < 8) return; bar.classList.toggle("away", y > last && y > innerHeight * .6); last = y; }, { passive: true }); }
 
