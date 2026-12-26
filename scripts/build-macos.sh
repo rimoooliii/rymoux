@@ -3,12 +3,13 @@ set -euo pipefail
 
 app=${1:-}
 variant=${2:-}
-if [[ "$app" != /*.app || -e "$app" || -L "$app" || ( -n "$variant" && "$variant" != demo ) ]]; then
-    printf '用法: bash scripts/build-macos.sh /绝对路径/rymoux.app（新路径） [demo]\n' >&2
+if [[ "$app" != /*.app || -e "$app" || -L "$app" || ! "$variant" =~ ^(demo|release)?$ ]]; then
+    printf '用法: bash scripts/build-macos.sh /绝对路径/rymoux.app（新路径） [demo|release]\n' >&2
     exit 1
 fi
 arch=$(uname -m)
-[[ "$variant" == demo ]] && arch=arm64
+# Both variants are for other people's Macs: "release" is Rymoux itself, "demo" has its own identity.
+[[ -n "$variant" ]] && arch=arm64
 
 cd "$(dirname "$0")/.."
 node=$(command -v node)
@@ -17,9 +18,14 @@ bin="$resources/bin"
 mkdir -p "$bin" "$app/Contents/MacOS"
 
 cp desktop/macos/Info.plist "$app/Contents/Info.plist"
+plist() { /usr/libexec/PlistBuddy -c "$1" "$app/Contents/Info.plist"; }
+if [[ -n "$variant" ]]; then
+    # Agents may be anywhere on another Mac: the terminal's own PATH finds them.
+    plist 'Add :RymouxLoginPath string true'
+    plist "Add :RymouxBase string ${RYMOUX_BASE:-未记录}"
+fi
 if [[ "$variant" == demo ]]; then
     # Rymoux Demo: its own identity, data and port (desktop/macos/Variant.swift reads the Rymoux* keys).
-    plist() { /usr/libexec/PlistBuddy -c "$1" "$app/Contents/Info.plist"; }
     plist 'Set :CFBundleDisplayName Rymoux Demo'
     plist 'Set :CFBundleName Rymoux Demo'
     plist 'Set :CFBundleIdentifier local.rymoux.demo'
@@ -30,14 +36,12 @@ if [[ "$variant" == demo ]]; then
     plist 'Add :RymouxURLScheme string rymoux-demo'
     plist 'Add :RymouxPort string 4327'
     plist 'Add :RymouxDataFolder string .rymoux-demo'
-    plist 'Add :RymouxLoginPath string true'
     plist "Add :RymouxContact string ${RYMOUX_CONTACT_MAIL:-}"
-    plist "Add :RymouxBase string ${RYMOUX_BASE:-未记录}"
 fi
 cp desktop/macos/parent-lifetime.mjs "$resources/"
 mkdir -p "$resources/companion"
 cp companion/{desktop.html,desktop.js,original.js,eyes.js,rig.js,motion.js,performance.js,magic.js,dial.js} "$resources/companion/"
-if [[ "$variant" == demo ]]; then
+if [[ -n "$variant" ]]; then
     if /usr/bin/lipo -info "$node" | grep -q 'Non-fat'; then cp "$node" "$bin/node"; else /usr/bin/lipo "$node" -thin arm64 -output "$bin/node"; fi
     chmod 755 "$bin/node"
     # A Homebrew node links Homebrew's libraries, which other Macs do not have.
@@ -107,12 +111,12 @@ chmod 755 "$resources/node-pty/$pty/spawn-helper"
 
 # No agent program comes with the app (they are several hundred MB, and agy and Anthropic's Agent SDK may not be passed
 # on): the user's own copies are found on the PATH that Rymoux.swift sets; the runtime check shows how to install one.
-[[ "$variant" == demo ]] && "$node" scripts/third-party-notices.mjs > "$resources/THIRD-PARTY-NOTICES.txt"
+[[ -n "$variant" ]] && "$node" scripts/third-party-notices.mjs > "$resources/THIRD-PARTY-NOTICES.txt"
 
 /usr/bin/xcrun swiftc -target "$arch-apple-macos13.0" -parse-as-library -enable-bare-slash-regex -O \
     -framework AppKit -framework WebKit \
     desktop/macos/Rymoux.swift desktop/macos/Variant.swift desktop/macos/Language.swift desktop/macos/Companion.swift desktop/macos/SVGPrint.swift desktop/macos/PDFPages.swift -o "$app/Contents/MacOS/rymoux"
-if [[ "$variant" == demo ]]; then
+if [[ -n "$variant" ]]; then
     # Ad-hoc, and every executable: Rymoux's own certificate stays out of it.
     /usr/bin/codesign --force --sign - "$bin/node" "$resources/node-pty/$pty/spawn-helper" "$resources/node-pty/$pty/pty.node"
     /usr/bin/codesign --force --sign - "$app"
