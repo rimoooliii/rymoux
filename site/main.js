@@ -240,11 +240,12 @@ stage("code", [["solar", { from: [45, 0, 55, 100] }], ["evidence"], ["code-tests
 }
 
 /* Language */
+const titles = { zh: document.title, en: "Rymoux: Codex, Claude Code and Gemini in one interface" };
 const words = $$("[data-en]"); words.forEach((node) => { node.dataset.zh = node.innerHTML; });
 function speak(to, quiet) {
   if (to === lang && !quiet) return;
   const change = () => {
-    lang = to; document.documentElement.lang = to === "zh" ? "zh-CN" : "en";
+    lang = to; document.documentElement.lang = to === "zh" ? "zh-CN" : "en"; document.title = titles[to];
     words.forEach((node) => { node.innerHTML = node.dataset[to]; });
     $$("button[value]").forEach((button) => button.setAttribute("aria-pressed", button.value === to));
     $$("img[data-pic]").forEach((img) => { img.alt = alt(img.dataset.pic); });
