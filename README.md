@@ -28,4 +28,4 @@ Rymoux’s own work is licensed under [PolyForm Noncommercial 1.0.0](LICENSE). C
 
 项目作者 / Project author · **rimoooliii**
 
-Windows 开发与测试协助 / Windows development and testing assistance · **OpenAI Codex**
+<a href="https://github.com/codex"><img src="https://avatars.githubusercontent.com/u/267193182?s=48&amp;v=4" width="24" height="24" align="middle" alt="@codex"></a> Windows 开发与测试协助 / Windows development and testing assistance · **OpenAI Codex**
