@@ -78,6 +78,8 @@ npm run build:windows
 
 Rymoux 的自有部分采用 [PolyForm Noncommercial 1.0.0](LICENSE)。商业用途须另获授权。分发时请保留规定的声明。第三方组件、字体和天文图片适用各自的许可，星云图片的来源及署名见应用内。
 
+<a href="https://github.com/claude"><img src="https://avatars.githubusercontent.com/u/81847?s=48&amp;v=4" width="24" height="24" align="middle" alt="@claude"></a> Claude 参与了 Windows 版的开发与测试。
+
 <details>
 <summary>English quick start</summary>
 
