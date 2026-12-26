@@ -111,7 +111,10 @@ chmod 755 "$resources/node-pty/$pty/spawn-helper"
 
 # No agent program comes with the app (they are several hundred MB, and agy and Anthropic's Agent SDK may not be passed
 # on): the user's own copies are found on the PATH that Rymoux.swift sets; the runtime check shows how to install one.
-[[ -n "$variant" ]] && "$node" scripts/third-party-notices.mjs > "$resources/THIRD-PARTY-NOTICES.txt"
+if [[ -n "$variant" ]]; then
+    cp LICENSE "$resources/LICENSE.txt"
+    "$node" scripts/third-party-notices.mjs > "$resources/THIRD-PARTY-NOTICES.txt"
+fi
 
 /usr/bin/xcrun swiftc -target "$arch-apple-macos13.0" -parse-as-library -enable-bare-slash-regex -O \
     -framework AppKit -framework WebKit \
