@@ -43,7 +43,7 @@ Rymoux brings no model. It runs the agents installed and signed in on your compu
 | Antigravity (Gemini) | `agy` |
 | DeepSeek Harness | `dsh` |
 
-The commands to install and sign in are in Rymoux under Settings → Runtimes.
+The commands to install and sign in are in Rymoux under Settings → Runtime.
 
 ## Download and install
 
@@ -60,7 +60,7 @@ Each download has a `.sha256` file of the same name to check it against. To upda
 
 ## Getting started
 
-1. The first time, look at Settings → Runtimes and make sure at least one agent is connected.
+1. The first time, look at Settings → Runtime and make sure at least one agent is connected.
 2. Choose a working folder. The agent reads and writes files in it.
 3. Ask, all at once or step by step.
 
