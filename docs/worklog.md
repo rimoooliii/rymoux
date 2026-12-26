@@ -29,6 +29,6 @@
 
 - 日期　2026-12-26
 - 任务　沿用 PolyForm Noncommercial 1.0.0 标准文本，说明第三方许可。
-- 结果　保留 rimoooliii 的版权声明。后续 Windows 构建把许可全文放入 app/LICENSE.txt。协议文件与仓库 main、mac 现有 LICENSE 的 Git 对象一致。构建脚本语法、临时目录中的许可复制及 Tauri 资源映射检查通过。
+- 结果　保留 rimoooliii 的版权声明。README 分列安装、运行时、快捷键、数据位置、构建步骤和许可。后续 Windows 构建把许可全文放入 app/LICENSE.txt。协议文件与仓库 main、mac 现有 LICENSE 的 Git 对象一致。构建脚本语法、临时目录中的许可复制及 Tauri 资源映射检查通过。
 - 偏离　无。未加针对特定公司的条款，未更改版本或重打安装包。
 - 阻塞　无。
