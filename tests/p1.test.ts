@@ -5,7 +5,6 @@ import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import type { SessionUpdate } from "@agentclientprotocol/sdk";
 import { AcpRuntime, mapUpdate } from "../src/server/acp.js";
 import { createApp, watchNotices } from "../src/server/index.js";
-import { watchCompanion } from "../src/server/companion.js";
 import { Conflict, Runner } from "../src/server/runner.js";
 import { record, Store } from "../src/server/store.js";
 
@@ -64,30 +63,6 @@ test("notices use the session title, which a first question already provides", a
   expect(labels[0]).toContain("Shor");
   runner.respond(session.id, runner.snapshot(session.id)!.permissions[0].requestId, "a");
   await runner.settle();
-  stop();
-});
-
-test("Mya keeps pending approvals visible across main and side turns, and ignores cancelled results", async () => {
-  const main = await store.create({}, config.id);
-  const side = await store.create({ parentId: main.id }, config.id);
-  const states: string[] = [];
-  const stop = watchCompanion(runner, value => states.push(value));
-  await runner.start(main, "permission", config);
-  await vi.waitFor(() => expect(states).toEqual(["thinking", "working", "waiting"]));
-  await runner.start(side, "cancel", config);
-  await vi.waitFor(() => expect(runner.snapshot(side.id)?.text).toContain("native-"));
-  expect(states).toEqual(["thinking", "working", "waiting"]);
-  runner.respond(main.id, runner.snapshot(main.id)!.permissions[0].requestId, "r");
-  await vi.waitFor(() => expect(runner.snapshot(main.id)).toBeUndefined());
-  expect(states.at(-1)).toBe("working");
-  await runner.stopAndWait(side.id);
-  expect(states).toEqual(["thinking", "working", "waiting", "working", "idle"]);
-  await runner.start(main, "normal", config);
-  await runner.settle();
-  expect(states.slice(-3)).toEqual(["thinking", "working", "done"]);
-  await runner.start(main, "exit", config);
-  await runner.settle();
-  expect(states.at(-1)).toBe("failed");
   stop();
 });
 
@@ -184,21 +159,17 @@ test("writable main sessions share one folder (also through a path alias); the s
 
 test("kills an unresponsive Agent and reconnects after an unexpected exit", async () => {
   const session = await store.create({}, "google");
-  const states: string[] = [];
-  const stop = watchCompanion(runner, value => states.push(value));
   await runner.start(session, "hang", config);
   await vi.waitFor(() => expect(runner.snapshot(session.id)?.text).toBe("native-1:"));
   await runner.stop(session.id);
   await runner.settle();
   expect((await store.messages(session.id)).at(-1)).toMatchObject({ status: "cancelled", error: expect.stringContaining("已强制终止") });
-  expect(states.at(-1)).toBe("idle");
   await runner.start(session, "exit", config);
   await runner.settle();
   expect((await store.messages(session.id)).at(-1)?.status).toBe("failed");
   await runner.start(session, "normal", config);
   await runner.settle();
   expect((await store.messages(session.id)).at(-1)).toMatchObject({ content: "native-1:done", status: "complete" });
-  stop();
 });
 
 test("marks one interrupted message on restart", async () => {

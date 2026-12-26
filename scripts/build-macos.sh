@@ -39,8 +39,6 @@ if [[ "$variant" == demo ]]; then
     plist "Add :RymouxContact string ${RYMOUX_CONTACT_MAIL:-}"
 fi
 cp desktop/macos/parent-lifetime.mjs "$resources/"
-mkdir -p "$resources/companion"
-cp companion/{desktop.html,desktop.js,original.js,eyes.js,rig.js,motion.js,performance.js,magic.js,dial.js} "$resources/companion/"
 if [[ -n "$variant" ]]; then
     if /usr/bin/lipo -info "$node" | grep -q 'Non-fat'; then cp "$node" "$bin/node"; else /usr/bin/lipo "$node" -thin arm64 -output "$bin/node"; fi
     chmod 755 "$bin/node"
@@ -118,7 +116,7 @@ fi
 
 /usr/bin/xcrun swiftc -target "$arch-apple-macos13.0" -parse-as-library -enable-bare-slash-regex -O \
     -framework AppKit -framework WebKit \
-    desktop/macos/Rymoux.swift desktop/macos/Variant.swift desktop/macos/Language.swift desktop/macos/Companion.swift desktop/macos/SVGPrint.swift desktop/macos/PDFPages.swift -o "$app/Contents/MacOS/rymoux"
+    desktop/macos/Rymoux.swift desktop/macos/Variant.swift desktop/macos/Language.swift desktop/macos/SVGPrint.swift desktop/macos/PDFPages.swift -o "$app/Contents/MacOS/rymoux"
 if [[ -n "$variant" ]]; then
     # Ad-hoc, and every executable: Rymoux's own certificate stays out of it.
     /usr/bin/codesign --force --sign - "$bin/node" "$resources/node-pty/$pty/spawn-helper" "$resources/node-pty/$pty/pty.node"

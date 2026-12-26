@@ -27,7 +27,6 @@ import { createWorktree, getWorktreeStatus, inspectRepository, removeWorktree } 
 import { agents, withModes } from "./agents/index.js";
 import { pruneCopies } from "./workspace.js";
 import { AcpRuntime, agentEnv } from "./acp.js";
-import { watchCompanion } from "./companion.js";
 import { CodexRuntime, coldCodexOptions } from "./codex.js";
 import { exportFormats, exportSession, type ExportFormat } from "./export.js";
 import { Conflict, errorMessage, Runner, type Hosts } from "./runner.js";
@@ -1326,9 +1325,6 @@ if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
   // Automatic continuation stopped: a system notification, so the user knows results are waiting.
   if (process.env.RYMOUX_EXECUTABLE) onDelegationNotice((id) => {
     void store.get(id).then((meta) => process.stdout.write("notice " + JSON.stringify({ id, state: "delegations", title: meta?.title ?? "下派" }) + "\n"));
-  });
-  if (process.env.RYMOUX_EXECUTABLE) watchCompanion(runner, state => {
-    process.stdout.write("companion " + state + "\n");
   });
   if (process.env.RYMOUX_EXECUTABLE) watchNotices(runner, store, (id, state, title) => {
     process.stdout.write("notice " + JSON.stringify({ id, state, title }) + "\n");

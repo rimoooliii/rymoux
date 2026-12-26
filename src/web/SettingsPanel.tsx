@@ -3,7 +3,6 @@ import type { Settings } from "../server/types.js";
 import { useFocusInside } from "./keyboard.js";
 import { Icon } from "./Icon.js";
 import { api, type RuntimeInfo, type Status } from "./api.js";
-import { desktopHandlers } from "./desktop.js";
 import { Approvals } from "./Approvals.js";
 import { DelegationSection } from "./DelegationSettings.js";
 import { readPreference, writePreference, type Appearance, type Density, type Typography } from "./preferences.js";
@@ -32,14 +31,6 @@ export function SettingsPanel({ initialTab, contact, runtimes, busy, close, refr
   const [checks, setChecks] = useState<RuntimeCheck[]>();
   const [exporting, setExporting] = useState(false);
   const [changingFigures, setChangingFigures] = useState(false);
-  const companion = desktopHandlers()?.companion;
-  const [mya, setMya] = useState<boolean>();
-  useEffect(() => {
-    void companion?.postMessage("status").then(setMya).catch(report);
-    const changed = (event: Event) => setMya((event as CustomEvent<boolean>).detail);
-    window.addEventListener("rymoux:companion", changed);
-    return () => window.removeEventListener("rymoux:companion", changed);
-  }, []);
   // GET /settings carries every setting (tiers and MCP approvals too); the advanced form sends back only what it changed.
   const [loaded, setLoaded] = useState<Values>();
   useEffect(() => { void api<Values>("/settings").then((values) => { setSettings(values); setLoaded(values); }).catch(report); }, []);
@@ -127,11 +118,6 @@ export function SettingsPanel({ initialTab, contact, runtimes, busy, close, refr
           .catch(report).finally(() => setChangingFigures(false));
       }} /><span>{say("长回答分层显示")}<small>{say("长回答先列出每一步的结论，推导和计算折叠起来，需要时点开")}</small></span></label>
     <Approvals runtimes={runtimes} report={report} />
-    </>}
-    {tab === "general" && <>
-    {companion && mya !== undefined && <label className="checkbox"><input type="checkbox" role="switch" checked={mya}
-      onChange={(event) => { void companion.postMessage(event.target.checked).then(setMya).catch(report); }} />
-      <span>{say("桌面伴随 Mya")}<small>{say("在桌面上陪你，随会话状态变化。拖动移动，捏合或滚动缩放，右键查看更多选项")}</small></span></label>}
     </>}
     {tab === "delegation" && <DelegationSection runtimes={runtimes} report={report} />}
     {tab === "runtimes" && <>

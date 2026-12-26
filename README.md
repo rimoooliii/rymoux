@@ -1,8 +1,8 @@
 # Rymoux for Mac
 
-Mac 0.0.1 · Apple silicon · macOS 13 or later
+Mac 0.0.2 · Apple silicon · macOS 13 or later
 
-English · [中文](README.zh-CN.md) · [Download Mac 0.0.1](https://github.com/rimoooliii/rymoux/releases/tag/mac-v0.0.1) · [About Rymoux](https://github.com/rimoooliii/rymoux/blob/main/README.md) · [Design (Chinese)](docs/design.md) · [Licence](LICENSE)
+English · [中文](README.zh-CN.md) · [Download Mac 0.0.2](https://github.com/rimoooliii/rymoux/releases/tag/mac-v0.0.2) · [About Rymoux](https://github.com/rimoooliii/rymoux/blob/main/README.md) · [Design (Chinese)](docs/design.md) · [Licence](LICENSE)
 
 Codex, Claude Code, Antigravity (Gemini) and DeepSeek Harness in one interface. For research, code, reading and writing.
 
@@ -21,7 +21,7 @@ This is the development branch of the Mac version. The Windows version is mainta
 
 ## Install
 
-1. Download `Rymoux_0.0.1_arm64.dmg` from the [release page](https://github.com/rimoooliii/rymoux/releases/tag/mac-v0.0.1). The `.sha256` file of the same name is there to check it against.
+1. Download `Rymoux_0.0.2_arm64.dmg` from the [release page](https://github.com/rimoooliii/rymoux/releases/tag/mac-v0.0.2). The `.sha256` file of the same name is there to check it against.
 2. Open the disk image and drag Rymoux to Applications.
 3. The app is not notarised by Apple. If macOS stops it the first time, go to System Settings → Privacy & Security and click Open Anyway.
 4. The first start opens Settings → Runtime. Use the commands there to install and sign in to at least one agent.
@@ -53,11 +53,10 @@ The script installs the dependencies, checks, backs up existing data, builds, pu
 
 | Folder | Contents |
 |---|---|
-| `desktop/macos/` | The Mac app (Swift): window, menus, notifications, Mya |
+| `desktop/macos/` | The Mac app (Swift): window, menus, notifications |
 | `src/web/` | The interface (React) |
-| `src/server/` | The local service (Node.js, Hono), on `127.0.0.1` only |
+| `src/server/` | The local service (Node.js, Hono), on `127.0.0.2` only |
 | `src/server/agents/` | The agents, one file each |
-| `companion/` | Mya, the desktop companion |
 | `templates/` | Templates for new projects |
 | `tests/` | Tests |
 | `docs/` | Design, runtime capabilities and work log (Chinese) |

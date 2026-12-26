@@ -43,9 +43,7 @@ final class Rymoux: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavigat
     private let trafficLightLeading: CGFloat = 18
     private let origin = URL(string: "http://127.0.0.1:\(Variant.port)/")!
     private let workspaceMessage = "chooseWorkspace"
-    private let companionMessage = "companion"
     private let backend = Process()
-    private let companion = Companion()
     private let pdfPages = PDFPages()
     private let lifetime = Pipe()
     private var window: ChatWindow!
@@ -106,9 +104,6 @@ final class Rymoux: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavigat
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         UNUserNotificationCenter.current().delegate = self
-        companion.visibilityChanged = { [weak self] visible in
-            self?.webView?.evaluateJavaScript("window.dispatchEvent(new CustomEvent('rymoux:companion', {detail: \(visible)}))")
-        }
         buildMenus()
 
         window = ChatWindow(contentRect: NSRect(x: 0, y: 0, width: 1160, height: 780),
@@ -175,7 +170,6 @@ final class Rymoux: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavigat
         viewMenu.addItem(withTitle: say("实际大小", "Actual size"), action: #selector(resetZoom), keyEquivalent: "0")
         let fullScreen = viewMenu.addItem(withTitle: say("进入全屏", "Enter full screen"), action: #selector(NSWindow.toggleFullScreen(_:)), keyEquivalent: "f")
         fullScreen.keyEquivalentModifierMask = [.command, .control]
-        companion.install(in: viewMenu)
         let view = NSMenuItem(); view.submenu = viewMenu; menu.addItem(view)
         let windowMenu = NSMenu(title: say("窗口", "Window"))
         windowMenu.addItem(withTitle: say("最小化", "Minimise"), action: #selector(NSWindow.performMiniaturize(_:)), keyEquivalent: "m")
@@ -221,7 +215,6 @@ final class Rymoux: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavigat
     func windowDidExitFullScreen(_ notification: Notification) { positionTrafficLights() }
     func windowDidBecomeKey(_ notification: Notification) { positionTrafficLights() }
     func windowDidResignKey(_ notification: Notification) { positionTrafficLights() }
-    func windowWillClose(_ notification: Notification) { companion.close() }
 
     private func sendMenuAction(_ action: String) {
         webView?.evaluateJavaScript("window.dispatchEvent(new Event('rymoux:\(action)'))")
@@ -284,7 +277,6 @@ final class Rymoux: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavigat
                 guard let self else { return }
                 if self.quitting { NSApp.reply(toApplicationShouldTerminate: true) }
                 else {
-                    self.companion.receive("failed")
                     self.showStatus(say("本地服务已退出（\(result)）。请退出之前启动的 \(Variant.name)，再重新打开应用。", "The local service has ended (\(result)). Quit any \(Variant.name) started earlier, then open the app again."))
                 }
             }
@@ -308,9 +300,7 @@ final class Rymoux: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavigat
     }
 
     private func receiveBackendMessage(_ message: String) {
-        if message.hasPrefix("companion ") {
-            companion.receive(String(message.dropFirst("companion ".count)))
-        } else if message.hasPrefix("notice ") {
+        if message.hasPrefix("notice ") {
             guard let notice = try? JSONDecoder().decode([String: String].self, from: Data(message.dropFirst(7).utf8)),
                   let id = notice["id"], UUID(uuidString: id) != nil, let state = notice["state"] else { return }
             handleNotice(id: id, state: state, title: notice["title"] ?? "")
@@ -394,7 +384,6 @@ final class Rymoux: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavigat
         configuration.userContentController.addUserScript(WKUserScript(source: "document.documentElement.dataset.desktop = 'macos'",
             injectionTime: .atDocumentEnd, forMainFrameOnly: true))
         configuration.userContentController.addScriptMessageHandler(self, contentWorld: .page, name: workspaceMessage)
-        configuration.userContentController.addScriptMessageHandler(self, contentWorld: .page, name: companionMessage)
         configuration.userContentController.addScriptMessageHandler(self, contentWorld: .page, name: "dragHeader")
         configuration.userContentController.addScriptMessageHandler(self, contentWorld: .page, name: "droppedFiles")
         configuration.userContentController.addScriptMessageHandler(self, contentWorld: .page, name: "pdf")
@@ -437,10 +426,8 @@ final class Rymoux: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavigat
     }
 
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { true }
-    func applicationDockMenu(_ sender: NSApplication) -> NSMenu? { companion.dockMenu() }
 
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
-        companion.close()
         guard backend.isRunning else { return .terminateNow }
         quitting = true
         window.contentView = nil
@@ -506,10 +493,6 @@ final class Rymoux: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavigat
         }
         if message.name == "pdf" { return pdfPages.answer(message.body, reply: replyHandler) }
         if message.name == "droppedFiles" { return replyHandler(webView?.dropped ?? [], nil) }
-        if message.name == companionMessage {
-            if let visible = message.body as? Bool { companion.visible = visible }
-            return replyHandler(companion.visible, nil)
-        }
         guard let current = message.body as? String, current.isEmpty || current.hasPrefix("/") else {
             return replyHandler(nil, "无效的工作目录。")
         }
