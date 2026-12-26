@@ -19,3 +19,13 @@ Windows 0.0.2 · Intel / AMD x64 · Windows 10 1809 及以上
 ## 构建
 
 安装 Node.js、Rust MSVC 和 Visual Studio C++ 生成工具，按 [Windows 开发说明](docs/windows.md) 准备环境。在仓库根目录依次运行 npm ci、npm run check、npm run build:windows。安装包和校验文件输出到 dist/windows。
+
+## 许可与署名 / License and credits
+
+Rymoux 的自有部分采用 [PolyForm Noncommercial 1.0.0](LICENSE)。商业用途须另获授权。第三方组件、字体和天文图片保留各自的许可。分发时请保留许可要求的声明。
+
+Rymoux’s own work is licensed under [PolyForm Noncommercial 1.0.0](LICENSE). Commercial use requires separate permission. Third-party components, fonts and astronomical images retain their own licenses. Keep the required notices when distributing copies.
+
+项目作者 / Project author · **rimoooliii**
+
+Windows 开发与测试协助 / Windows development and testing assistance · **OpenAI Codex**
