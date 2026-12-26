@@ -25,10 +25,10 @@
 - 偏离　仅从 windows 分支发布，使用独立标签 windows-v0.0.2。移除仅针对已下线功能的交互断言，保留会话、通知和持久化检查，新增窗口权限与包内容检查。依赖版本不变。
 - 阻塞　安装包未签名。本次未做真实账号回归或实体触摸板测试。
 
-## 2026-12-26 · WIN7 / Windows 非商业许可与开发署名 / 0.0.2（发布分支，未重新发版）
+## 2026-12-26 · WIN7 / Windows 非商业许可 / 0.0.2（发布分支，未重新发版）
 
 - 日期　2026-12-26
-- 任务　沿用 PolyForm Noncommercial 1.0.0 标准文本，说明第三方许可和 Windows 开发协助。
-- 结果　保留 rimoooliii 的版权声明，README 列明 Codex 参与开发与测试。后续 Windows 构建把许可全文放入 app/LICENSE.txt。协议文件与仓库 main、mac 现有 LICENSE 的 Git 对象一致。构建脚本语法、临时目录中的许可复制及 Tauri 资源映射检查通过。
+- 任务　沿用 PolyForm Noncommercial 1.0.0 标准文本，说明第三方许可。
+- 结果　保留 rimoooliii 的版权声明。后续 Windows 构建把许可全文放入 app/LICENSE.txt。协议文件与仓库 main、mac 现有 LICENSE 的 Git 对象一致。构建脚本语法、临时目录中的许可复制及 Tauri 资源映射检查通过。
 - 偏离　无。未加针对特定公司的条款，未更改版本或重打安装包。
 - 阻塞　无。
