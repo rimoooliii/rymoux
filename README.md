@@ -11,6 +11,7 @@ Talk to AI, edit project files and read PDFs in one interface, then check line b
 ## Highlights
 
 - **Switch agents without losing the thread.** Codex, Claude Code, Antigravity (Gemini) and DeepSeek Harness can take over from one another in the same conversation. The last few rounds, the files involved and the Git changes are handed over, and anything earlier can be looked up.
+- **Select a passage, quote it or ask aside.** Wherever an answer raises a question, select that part: quote it in your reply, or take it to the side panel and leave the conversation as it is.
 - **One answers, another checks.** A second agent reviews the result independently in the side panel, side by side with the first.
 - **For research as well as engineering.** Formulas set like a book, figures inside the answer, PDFs beside it, and export to PDF and LaTeX. Code, terminal and web preview sit next to the conversation.
 - **Light.** No Electron; the app is written in Rust with Tauri. No model and no agent is bundled; the interface is all it brings.
