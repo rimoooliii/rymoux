@@ -6,10 +6,11 @@ Mac 和 Windows 上的 agent 工作台。做研究，写代码，读书写作。
 
 [English](README.md) · 中文 · [网站](https://rimoooliii.github.io/rymoux/) · [下载](https://github.com/rimoooliii/rymoux/releases) · [反馈问题](https://github.com/rimoooliii/rymoux/issues) · [许可证](LICENSE)
 
-![深色界面：一个物理问题，和带公式、表格、图的回答](https://rimoooliii.github.io/rymoux/img/science-dark.webp)
+![会话列表、对话、代码栏里的太阳系网页和独立核对的侧栏，同时打开](https://rimoooliii.github.io/rymoux/img/workspace-zh.jpg)
 
 ## 目录
 
+- [亮点](#亮点)
 - [功能](#功能)
 - [下载安装](#下载安装)
 - [开始使用](#开始使用)
@@ -20,17 +21,26 @@ Mac 和 Windows 上的 agent 工作台。做研究，写代码，读书写作。
 - [许可证](#许可证)
 - [影像来源](#影像来源)
 
+## 亮点
+
+- **换 agent，上下文不断。** Codex、Claude Code、Antigravity（Gemini）和 DeepSeek Harness 可以在同一个会话里接力。最近几轮原文、涉及的文件和 Git 变动会一起交接，更早的内容随时能查回。
+- **一个作答，另一个核对。** 侧栏里让第二个 agent 独立检查，两份结果并排看。
+- **为科研，也为工程。** 公式排得像书，图画在回答里，PDF 在旁边看，写完可以导出 PDF 和 LaTeX。代码、终端和网页预览，就在对话旁边。
+- **轻巧。** 不用 Electron：Mac 版用 Swift，Windows 版用 Rust 和 Tauri。它不带模型，也不捆绑任何 agent，只做好界面这一件事。
+- **边界清楚。** 不提取登录令牌，服务只在本机监听。删除、安装、下载和推送，每次先问你。
+
+![一篇带公式、表格和图的回答](https://rimoooliii.github.io/rymoux/img/science-dark.webp)
+
 ## 功能
 
-- **换 agent，不换对话。** 四个 agent 和它们的模型在同一张菜单里。换过去时，最近的对话和涉及的文件一起交接，不用重讲。
-- **对话旁边就是代码栏。** 看文件、编辑、运行、测试，预览网页和 PDF。
-- **另一个 agent 独立核对。** 侧栏里可以再开一个会话，单独检查结果。
-- **改动看得见，也能撤回。** 每一轮改了哪些文件，逐行列出。
-- **有风险的才问你。** 只查看项目文件的命令直接放行；删除、安装、联网下载和推送，每次都由你决定。
-- **适合长文和公式。** 数学公式、图表、折叠的论证，排版清楚；可以导出 Markdown、JSONL、HTML、PDF 和 LaTeX。
-- **中文英文，深色浅色，** 随时切换。每个新会话的背景是一片真实的星云。
+- **代码栏**　看文件、编辑、运行、测试、开终端，预览网页和 PDF。
+- **改动**　每一轮改了哪些文件，逐行列出，不合意就撤回。
+- **分头做**　大任务拆给几个 agent 同时做，要改同一个文件时自动排队。
+- **权限**　只查看项目文件的命令直接放行，有风险的才问你。
+- **导出**　Markdown、JSONL、HTML、PDF 和 LaTeX。后三种需要 Pandoc 或 Quarto。
+- **外观**　中文英文，深色浅色，随时切换。每个新会话背后，是一片真实的星云。
 
-![对话旁边的代码栏里预览太阳系网页](https://rimoooliii.github.io/rymoux/img/solar.webp)
+![新会话，背后是猎户座星云](https://rimoooliii.github.io/rymoux/img/home-zh.webp)
 
 ### 支持的 agent
 

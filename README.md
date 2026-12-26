@@ -6,10 +6,11 @@ A workbench for agents on Mac and Windows. For research, code, reading and writi
 
 English · [中文](README.zh-CN.md) · [Website](https://rimoooliii.github.io/rymoux/) · [Download](https://github.com/rimoooliii/rymoux/releases) · [Report a problem](https://github.com/rimoooliii/rymoux/issues) · [Licence](LICENSE)
 
-![Dark: a physics question and its answer with formulas, a table and figures](https://rimoooliii.github.io/rymoux/img/science-dark.webp)
+![The list of conversations, a conversation, a solar system page in the code column and an independent check in the side panel, all open](https://rimoooliii.github.io/rymoux/img/workspace-en.jpg)
 
 ## Contents
 
+- [Highlights](#highlights)
 - [Features](#features)
 - [Download and install](#download-and-install)
 - [Getting started](#getting-started)
@@ -20,17 +21,26 @@ English · [中文](README.zh-CN.md) · [Website](https://rimoooliii.github.io/r
 - [Licence](#licence)
 - [Image credits](#image-credits)
 
+## Highlights
+
+- **Switch agents without losing the thread.** Codex, Claude Code, Antigravity (Gemini) and DeepSeek Harness can take over from one another in the same conversation. The last few rounds, the files involved and the Git changes are handed over, and anything earlier can be looked up.
+- **One answers, another checks.** A second agent reviews the result independently in the side panel, side by side with the first.
+- **For research as well as engineering.** Formulas set like a book, figures inside the answer, PDFs beside it, and export to PDF and LaTeX. Code, terminal and web preview sit next to the conversation.
+- **Light.** No Electron: Swift on the Mac, Rust with Tauri on Windows. No model and no agent is bundled; the interface is all it brings.
+- **Clear boundaries.** Login tokens are never extracted, and the service listens on your computer only. Deleting, installing, downloading and pushing always ask first.
+
+![An answer with formulas, a table and figures](https://rimoooliii.github.io/rymoux/img/science-dark.webp)
+
 ## Features
 
-- **Switch agents, keep the conversation.** Four agents and their models are in one menu. The recent conversation and the files involved are handed over, so nothing has to be explained again.
-- **Code beside the conversation.** Read, edit, run and test files; preview web pages and PDFs.
-- **A second agent checks.** Open another conversation in the side panel to review a result independently.
-- **Changes you can see and undo.** Every round lists its changes line by line.
-- **It asks when it matters.** Commands that only read the project go through. Deleting, installing, downloading and pushing are your decision, every time.
-- **Made for long answers and formulas.** Mathematics, figures and arguments that fold away. Export to Markdown, JSONL, HTML, PDF and LaTeX.
-- **Chinese or English, dark or light,** at any time. Behind every new conversation is a real nebula.
+- **Code column**: read, edit, run and test files, open a terminal, preview web pages and PDFs.
+- **Changes**: every round lists its changes line by line. Undo what you don't want.
+- **Side by side**: split a large task among several agents; they take turns when they need the same file.
+- **Permissions**: commands that only read the project go through. You are asked when it matters.
+- **Export**: Markdown, JSONL, HTML, PDF and LaTeX. The last three need Pandoc or Quarto.
+- **Appearance**: Chinese or English, dark or light, at any time. Behind every new conversation is a real nebula.
 
-![The solar system page previewed beside the conversation](https://rimoooliii.github.io/rymoux/img/solar.webp)
+![A new conversation, the Orion Nebula behind it](https://rimoooliii.github.io/rymoux/img/home-en.webp)
 
 ### Agents
 
