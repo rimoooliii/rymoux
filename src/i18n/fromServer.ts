@@ -2,6 +2,16 @@
 // the page puts it into English where it is shown. {gaps} are recognised by the text around them.
 export const fromServer: Record<string, string | readonly [one: string, other: string]> = {
   // 会话与请求
+  "未能发送桌面通知": "Could not send the desktop notification",
+  "上一轮未能保存，请先发一条消息恢复会话": "The previous turn could not be saved. Send a message to resume this conversation.",
+  "未能保存项目授权：{error}": "Could not save the project permission: {error}",
+  "文件在确认后发生变化，请重新查看改动": "The files changed since your review. Check the changes again.",
+  "工作目录已更换，未保存。请先复制你的改动，再重新打开文件": "The working folder changed. Changes were not saved. Copy your edits before reopening the file.",
+  "请先结束相关会话的终端和运行中的脚本，再更换文件夹": "End the terminals and stop running scripts in the affected conversations before changing folders.",
+  "回复达到输出长度上限": "The reply reached the output limit",
+  "本轮达到请求次数上限": "This turn reached the request limit",
+  "模型拒绝了本次请求": "The model declined this request",
+  "未能保存本轮回复：{error}": "Could not save the reply for this turn: {error}",
   "当前要求仅限主会话，最多 2000 个字符": "Requirements are limited to 2,000 characters in the main conversation.",
   "允许 24 小时": "Allow for 24 hours",
   "会话文件夹无效或包含链接，已取消操作": "Invalid conversation folder or link. Operation cancelled.",

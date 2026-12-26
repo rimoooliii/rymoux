@@ -54,6 +54,8 @@ export function nativeHistory(messages: Message[], pinned: string[], budget: Set
 }
 export function buildHandoff(input: {
   role: Role; cwd: string; messages: Message[]; pinned: string[]; request: string;
+  /** Part of the current request, added only after choosing the complete turns that fit. */
+  requirements?: string;
   budget: Settings["handoff"]; names?: Record<string, string>;
   details?: { title: string; git?: string; paths: string[]; transcript?: string };
 }) {
@@ -69,8 +71,8 @@ export function buildHandoff(input: {
   const top = [block("role", escapeTags(role.instructions)),
     block("handoff", overview),
     block("pinned", pins.map((message) => summarize(message, names)).join("\n"))].join("\n");
-  const bottom = block("request", escapeTags(request));
-  const format = (history: string[]) => [top, block("recent", history.join("\n")), bottom].join("\n");
+  const bottom = requestBlock(request);
+  const format = (history: string[], tail = bottom) => [top, block("recent", history.join("\n")), tail].join("\n");
   const history: string[] = [];
   const overBudget = format(history).length > budget.maxChars;
   for (const turn of turns.slice(Math.max(0, turns.length - budget.recentTurns)).reverse()) {
@@ -79,7 +81,7 @@ export function buildHandoff(input: {
     if (format([text, ...history]).length > budget.maxChars) break;
     history.unshift(text);
   }
-  return { text: format(history), overBudget };
+  return { text: format(history, requestBlock(request, input.requirements)), overBudget };
 }
 
 export function sinceLast(messages: Message[], after: number, maxChars: number, names: Record<string, string>, transcript?: string) {
@@ -93,4 +95,6 @@ export function sinceLast(messages: Message[], after: number, maxChars: number, 
   return block("since-last", hint + "\n" + format(recent));
 }
 
-export function requestBlock(text: string) { return block("request", escapeTags(text)); }
+export function requestBlock(text: string, requirements?: string) {
+  return block("request", escapeTags([requirements, text].filter(Boolean).join("\n")));
+}

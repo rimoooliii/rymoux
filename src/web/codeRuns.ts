@@ -15,8 +15,8 @@ export const runOf = (session: string) => runs.get(session);
 export function clearRun(session: string) { runs.delete(session); publish(); }
 export const stopRun = (session: string) => api("/sessions/" + session + "/run/stop", "POST", {});
 
-export async function startRun(session: string, path: string, command: string) {
-  const response = await fetch(`/api/sessions/${session}/run`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ path, command }) });
+export async function startRun(session: string, path: string, command: string, cwd?: string) {
+  const response = await fetch(`/api/sessions/${session}/run`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ path, command, cwd }) });
   if (!response.ok || !response.body) throw new Error((await response.json().catch(() => ({})) as { error?: string }).error ?? say("没有运行起来"));
   let run: Run = { path, command, out: "", state: "running", ms: 0, started: Date.now(), files: [] };
   const update = (change: Partial<Run>) => { run = { ...run, ...change }; runs.set(session, run); publish(); };

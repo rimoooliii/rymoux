@@ -1,34 +1,90 @@
-import { readFileSync } from "node:fs";
+import { execFileSync } from "node:child_process";
+import { readdirSync, readFileSync } from "node:fs";
+import { mkdtemp, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { runInNewContext } from "node:vm";
 import { expect, test } from "vitest";
+import { remove, repository } from "./here.js";
 
-test("Mya coalesces wheel events, keeps fractional input during IPC and saves only at gesture end", async () => {
-  const events: Record<string, (event: object) => void> = {};
-  const frames: (() => Promise<void>)[] = [];
-  const calls: { factor: number; finish: boolean }[] = [];
-  let end: () => void, release: () => void;
-  runInNewContext(readFileSync("desktop/windows/shell/mya.js", "utf8"), {
-    window: { __TAURI_INTERNALS__: { invoke: (name: string, args: typeof calls[number]) => {
-      expect(name).toBe("mya_scale");
+test("closing waits for the page's save and reports only that request's outcome to the window", async () => {
+  const calls: { button: string; request: number }[] = [];
+  const page = Object.assign(new EventTarget(), {
+    __TAURI_INTERNALS__: { invoke(name: string, args: typeof calls[number]) {
+      expect(name).toBe("window_button");
       calls.push(args);
-      return new Promise<void>(done => { release = done; });
-    } } },
-    addEventListener: (name: string, callback: (event: object) => void) => { events[name] = callback; },
-    requestAnimationFrame: (fn: () => Promise<void>) => frames.push(fn),
-    setTimeout: (fn: () => void) => { end = fn; }, clearTimeout() {},
+    } },
   });
-  const wheel = () => events.wheel({ preventDefault() {}, deltaY: -0.75 });
-  wheel(); wheel();
-  expect(frames).toHaveLength(1);
-  const started = frames.shift()!();
-  wheel(); wheel();
-  expect(frames).toHaveLength(0);
-  release!(); await started;
-  end!();
-  const last = frames.shift()!();
-  release!(); await last;
-  expect(calls.map(call => call.finish)).toEqual([false, true]);
-  expect(calls[0].factor * calls[1].factor).toBeCloseTo(Math.exp(3 * 0.0008), 10);
+  Object.assign(page, { top: page });
+  const root = { inert: false };
+  runInNewContext(readFileSync("desktop/windows/shell/page.js", "utf8"), {
+    window: page, Event, CustomEvent, AbortController, document: { readyState: "loading", addEventListener() {}, getElementById: () => root },
+  });
+  const { __rymouxQuit: quit, __rymouxCancelQuit: cancel } = page as typeof page & { __rymouxQuit(request: number): Promise<void>; __rymouxCancelQuit(): void };
+  await quit(1); // Editor never loaded.
+  let release = () => {};
+  let save = new Promise<void>(done => { release = done; });
+  page.addEventListener("rymoux:before-quit", event => { (event as CustomEvent).detail.wait.push(save); });
+  const closing = quit(2);
+  await Promise.resolve();
+  expect(root.inert).toBe(true);
+  expect(calls).toEqual([{ button: "saved", request: 1 }]);
+  release();
+  await closing;
+  save = Promise.reject(new Error("conflict"));
+  await quit(3);
+  expect(root.inert).toBe(false);
+  save = Promise.resolve();
+  await quit(4);
+  expect(calls.slice(1)).toEqual([{ button: "saved", request: 2 }, { button: "unsaved", request: 3 }, { button: "saved", request: 4 }]);
+  save = new Promise<void>(done => { release = done; });
+  const late = quit(5);
+  cancel();
+  expect(root.inert).toBe(false);
+  save = Promise.resolve();
+  await quit(6);
+  release();
+  await late;
+  expect(calls.slice(4)).toEqual([{ button: "saved", request: 6 }]);
+});
+
+test("only the main window receives the desktop bridge and its commands", () => {
+  const page = new EventTarget();
+  Object.assign(page, { top: page });
+  runInNewContext(readFileSync("desktop/windows/shell/page.js", "utf8"), {
+    window: page, document: { readyState: "loading", addEventListener() {} },
+  });
+  const bridge = (page as EventTarget & { webkit: { messageHandlers: object } }).webkit;
+  expect(Object.keys(bridge.messageHandlers).sort()).toEqual(["chooseWorkspace", "droppedFiles", "language"]);
+
+  const folder = "desktop/windows/capabilities";
+  expect(readdirSync(folder).filter(name => /\.(json|toml)$/.test(name))).toEqual(["page.json"]);
+  const access = JSON.parse(readFileSync(folder + "/page.json", "utf8"));
+  expect(access.windows).toEqual(["main"]);
+  expect(access.permissions.sort()).toEqual(["allow-choose-workspace", "allow-drag-header", "allow-language", "allow-shortcuts", "allow-window-button", "allow-zoom"]);
+});
+
+test("the package check rejects retired window assets and commands without flagging syntax highlighting", async () => {
+  const dir = await mkdtemp(join(tmpdir(), "rymoux-payload-"));
+  const check = (path: string) => execFileSync(process.execPath, [repository("scripts/check-windows-payload.mjs"), path], { stdio: "pipe" });
+  try {
+    const entry = join(dir, "index-sample.js");
+    await writeFile(entry, 'const keywords = "companion constructor";');
+    check(dir);
+    await writeFile(entry, 'window.addEventListener("rymoux:companion", update);');
+    expect(() => check(dir)).toThrow("Unexpected desktop component");
+    await writeFile(entry, "");
+    await writeFile(join(dir, "mya.html"), "");
+    expect(() => check(dir)).toThrow("Unexpected desktop component");
+    const exe = join(dir, "program.exe");
+    for (const bytes of [Buffer.from("mya_move"), Buffer.from("Show Mya", "utf16le"),
+      Buffer.concat([Buffer.from([1]), Buffer.from("companion/desktop.html", "utf16le")])]) {
+      await writeFile(exe, bytes);
+      expect(() => check(exe)).toThrow("Unexpected window commands");
+    }
+  } finally {
+    await remove(dir);
+  }
 });
 
 test("Windows icons include native taskbar and notification sizes at common display scales", () => {

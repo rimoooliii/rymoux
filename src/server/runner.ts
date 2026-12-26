@@ -3,7 +3,7 @@ import { dshMode } from "./agents/harness.js";
 import { areaDirectory, prepareArea } from "./sessionArea.js";
 import { CodexRuntime } from "./codex.js";
 import { titleFrom } from "./title.js";
-import { keep, snapshot as versionOf, versionStore, type VersionStore } from "./versions.js";
+import { keep, overlapping, snapshot as versionOf, turnChanges, versionStore, type ConcurrentEdits, type VersionStore } from "./versions.js";
 import { codeFile, resultFile } from "./codeFiles.js";
 import { EventEmitter } from "node:events";
 import { realpath } from "node:fs/promises";
@@ -63,6 +63,8 @@ export interface Hosts {
 /** Delegation's part in every turn: locks other sessions must respect, remembered MCP approvals, and what a main turn
  * received from its workers (for its reply and its change record). */
 export interface TurnHooks {
+  stopScheduling(): void;
+  finishWrites(): Promise<void>;
   lockedBy(folder: string, paths: string[], sessionId: string): string | undefined;
   touched(folder: string, paths: string[], sessionId: string): void;
   remembered(folder: string, runtimeId: string, mcp: { server: string; tool: string }): boolean;
@@ -130,11 +132,20 @@ interface Running extends InFlight {
   /** Paths the agent's own edit tools wrote, for documents it delivers outside its working folder; `edited`: the same,
    * relative to the working folder, for keeping conversations in one folder off each other's files. */
   written: Set<string>; edited: Set<string>;
+  /** Keep the other turns' edit evidence even after those turns finish. */
+  peers?: ConcurrentEdits[]; editPaths?: Map<string, string[]>; commandCalls?: Set<string>; handEdits?: Set<string>;
   /** The turn has changed files (not only asked to): the page puts the code column away. `editCalls`: its edit tool calls. */
   editing?: boolean; editCalls: Set<string>;
   label: string; warnedNeighbours?: boolean;
-  stopped: boolean; forced: boolean; timer?: ReturnType<typeof setTimeout>;
+  stopped: boolean; forced: boolean; finishing?: boolean; timer?: ReturnType<typeof setTimeout>;
   finished?: Promise<void>;
+}
+// Commands have no reliable list of outputs. Count only those running at the start of
+// the overlap or reported since then, without retaining another conversation's text.
+function observeEdits(other: Running): ConcurrentEdits {
+  const commands = other.commandCalls ??= new Set<string>(), count = commands.size;
+  const running = other.tools.some(({ id, status }) => commands.has(id) && !["completed", "failed"].includes(status));
+  return { cwd: other.cwd!, edited: other.edited, get unscoped() { return running || commands.size > count; } };
 }
 interface LiveBinding { id: string; runtime: Runtime }
 interface TurnUpdate {
@@ -255,7 +266,17 @@ export class Runner {
   /** Sends an event that is not part of any turn (delegation progress) to the session's listeners and the page. */
   announce(id: string, event: RunEvent) { this.emit(id, event); }
   /** Sessions with a turn running in `cwd` (a real path). */
-  sessionsIn(cwd: string) { return [...this.active.values()].filter((entry) => entry.cwd === cwd).map(({ sessionId }) => sessionId); }
+  sessionsIn(cwd: string) {
+    return [...this.active.values()].filter((entry) => entry.cwd && (system.turnReview ? overlapping(entry.cwd, cwd) : entry.cwd === cwd))
+      .map(({ sessionId }) => sessionId);
+  }
+  /** Include an edit made through the page in the diff, but not in the agent's default undo. */
+  userEdited(file: string) {
+    if (!system.turnReview) return;
+    for (const active of this.active.values()) {
+      if (active.cwd && overlapping(active.cwd, file)) (active.handEdits ??= new Set()).add(system.key(file));
+    }
+  }
   /** The session's current turn's working folder and runtime, while one runs. */
   turnOf(id: string) {
     const active = this.active.get(id);
@@ -348,10 +369,12 @@ export class Runner {
     if (event.type === "context") { this.events.emit(active.sessionId, event, this.seqs.get(active.sessionId) ?? 0); return; }
     if (event.type === "tool") {
       for (const path of event.paths ?? []) active.toolPaths.add(path);
+      if (system.turnReview && (event.kind === "execute" || (!event.kind && event.command))) (active.commandCalls ??= new Set()).add(event.id);
       if (editKinds.has(event.kind ?? "")) active.editCalls.add(event.id);
       if (active.editCalls.has(event.id) && event.status && !["pending", "failed"].includes(event.status)) active.editing = true;
       if (editKinds.has(event.kind ?? "")) {
         const relativePaths = (event.paths ?? []).map((path) => normalizePath(active.cwds, path)).filter((path): path is string => path !== undefined);
+        if (system.turnReview && relativePaths.length) (active.editPaths ??= new Map()).set(event.id, relativePaths);
         for (const path of event.paths ?? []) active.written.add(path);
         const other = event.status !== "failed" && relativePaths.find((path) => !active.edited.has(path)) !== undefined ? this.editedBy(active, relativePaths) : undefined;
         for (const path of relativePaths) active.edited.add(path);
@@ -446,9 +469,20 @@ export class Runner {
       stopped: false, forced: false, writes: false, autoFigures: false, runtimeId: config.id, worker: Boolean(meta.worker), cwds: [],
       delegatedBy: revision?.worker?.delegatedBy, policy: revision?.worker?.policy, delegations: [] };
     this.active.set(meta.id, active);
-    const userMessage = revision?.reuse ?? record("user", userText, { ...(attachments.length && { attachments }), ...(revision?.origin && { origin: revision.origin }), ...(revision?.specs?.length && { specs: revision.specs }), ...(revision?.edits && { edits: revision.edits }), ...(revision?.view && { view: revision.view }) });
+    const reuse = revision?.reuse;
+    const userMessage = (system.turnReview && reuse ? { ...reuse } : reuse) ?? record("user", userText, { ...(attachments.length && { attachments }), ...(revision?.origin && { origin: revision.origin }), ...(revision?.specs?.length && { specs: revision.specs }), ...(revision?.edits && { edits: revision.edits }), ...(revision?.view && { view: revision.view }) });
     try {
       meta = await this.store.get(meta.id) ?? meta;
+      if (system.turnReview) {
+        if (meta.inFlight && revision?.origin === "delegation") throw new Conflict("上一轮未能保存，请先发一条消息恢复会话");
+        const recovered = await this.store.recoverTurn(meta);
+        meta = recovered.meta;
+        // An edit of the unanswered user message replaces its recovered reply as well.
+        if (recovered.interrupted && revision?.supersede) revision = { ...revision, supersede: [...revision.supersede, recovered.interrupted.id] };
+      }
+      // Title, pins, edit cursor and runtime choices belong to the new message only once it is on disk.
+      const previous = system.turnReview ? { ...meta } : undefined;
+      const invalidated: string[] = [];
       if (meta.kind === "side" && meta.parentId && !meta.cwd) {
         const parent = await this.store.get(meta.parentId);
         if (parent) meta.cwd = parent.cwd;
@@ -460,6 +494,11 @@ export class Runner {
       const mode = effectiveMode(known, meta.configChoices[config.id], kind, config.readOnlyMode);
       active.cwd = await realpath(this.store.workspace(meta));
       active.cwds = [...new Set([active.cwd, this.store.workspace(meta)])];
+      if (system.turnReview) for (const other of this.active.values()) {
+        if (!other.cwd || this.family(other) === this.family(active) || !overlapping(active.cwd, other.cwd)) continue;
+        (active.peers ??= []).push(observeEdits(other));
+        (other.peers ??= []).push(observeEdits(active));
+      }
       // A worker writes only what its task allows, under a lock.
       active.writes = config.kind !== "openai-chat" && (active.worker ? Boolean(active.policy?.writes.length) : writesFiles(mode, Boolean(modeOption(known))));
       active.localReadOnly = !!profile?.localMode && !active.writes;
@@ -467,14 +506,19 @@ export class Runner {
       this.checkWriter(active);
       if (revision?.supersede) {
         // Only the CLI sessions that already saw the replaced messages are out of date; the others continue.
-        const replaced = (await this.store.messages(meta.id)).filter(({ id }) => revision.supersede!.includes(id)).map(({ seq }) => seq ?? 0);
+        const supersede = revision.supersede;
+        const replaced = (await this.store.messages(meta.id)).filter(({ id }) => supersede.includes(id)).map(({ seq }) => seq ?? 0);
         const from = replaced.length ? Math.min(...replaced) : 0;
         const bindings = Object.fromEntries(Object.entries(meta.bindings ?? {}).filter(([runtimeId, binding]) => {
           const keep = binding.lastSyncedSeq < from;
-          if (!keep) this.bindings.delete(meta.id + ":" + runtimeId);
+          if (!keep) {
+            const key = meta.id + ":" + runtimeId;
+            if (system.turnReview) invalidated.push(key);
+            else this.bindings.delete(key);
+          }
           return keep;
         }));
-        meta = { ...meta, bindings, pinnedMessageIds: meta.pinnedMessageIds.filter((id) => !revision.supersede!.includes(id)) };
+        meta = { ...meta, bindings, pinnedMessageIds: meta.pinnedMessageIds.filter(id => !supersede.includes(id)) };
         if (revision.options) meta.configChoices = { ...meta.configChoices, [config.id]: revision.options };
       }
       if (!meta.titleLocked && !meta.worker && (meta.title === "新会话" || revision?.supersede) && (await this.store.messages(meta.id)).every(m => revision?.supersede?.includes(m.id) || revision?.reuse?.id === m.id)) {
@@ -493,11 +537,26 @@ export class Runner {
       const bindings = { ...meta.bindings };
       if (bindings[config.id]) bindings[config.id] = { ...bindings[config.id], inFlight: true };
       await this.store.save({ ...meta, bindings, runtimeId: config.id, inFlight: true });
-      if (revision?.supersede) await this.store.supersede(meta.id, revision.supersede, revision.reuse ? undefined : userMessage);
-      else await this.store.append(meta.id, userMessage);
+      try {
+        if (revision?.supersede) await this.store.supersede(meta.id, revision.supersede, reuse ? undefined : userMessage);
+        else await this.store.append(meta.id, userMessage);
+      } catch (error) {
+        if (!previous) throw error;
+        // Closing an append or cleaning up an atomic replace can fail after the history committed.
+        // A retry keeps the old user message, so only the superseded reply proves it succeeded.
+        const history = await this.store.messages(meta.id, true);
+        const written = reuse && revision?.supersede
+          ? revision.supersede.every(id => history.some(item => item.id === id && item.superseded))
+          : history.some(item => item.id === userMessage.id);
+        if (!written) {
+          await this.store.save(previous);
+          throw error;
+        }
+      }
+      for (const key of invalidated) this.bindings.delete(key);
     } catch (error) {
       this.active.delete(meta.id);
-      await this.store.save({ ...meta, inFlight: false });
+      if (!system.turnReview) await this.store.save({ ...meta, inFlight: false });
       throw error;
     }
     this.emit(meta.id, { type: "turn_started" });
@@ -510,6 +569,7 @@ export class Runner {
   private async run(active: Running, meta: SessionMeta, user: Message, config: RuntimeConfig, freshNative = false, worker?: TurnUpdate["worker"]) {
     const profile = agent(config.id);
     let status: TurnStatus = "failed";
+    let stopReason: string | undefined;
     let error: string | undefined;
     let nextBinding: RuntimeBinding | undefined;
     let parentSeenNow: number | undefined;
@@ -524,6 +584,7 @@ export class Runner {
     let filesBefore: Map<string, number> | undefined;
     let figureStart = active.startedAt;
     let snapshot: { store: VersionStore; before: string } | undefined;
+    const omitted = new Set<string>();
     let transcriptMeta = meta;
     const bindingKey = meta.id + ":" + config.id;
     try {
@@ -531,7 +592,7 @@ export class Runner {
       try {
         // A worker only reads; parallel workers need not each snapshot the repository.
         const versions = active.worker || !meta.cwd ? undefined : await versionStore(meta.cwd, this.store.root);
-        const before = versions && await versionOf(versions);
+        const before = versions && await versionOf(versions, system.turnReview ? omitted : undefined);
         if (before) snapshot = { store: versions, before };
       } catch (reason) {
         this.emit(meta.id, { type: "warning", message: "未能记录轮次开始时的文件：" + errorMessage(reason) });
@@ -591,9 +652,9 @@ export class Runner {
       const requestRequirements = system.turnReview && active.kind === "main" && meta.requirements !== undefined
         ? meta.requirements ? "用户设置的当前要求（取代此前的要求清单，不改变权限，本条新指示优先）：\n" + meta.requirements + "\n\n"
           : "用户已清空此前的要求清单，原清单不再生效。\n" : "";
-      const request = [requestRequirements, user.origin === "delegation" && "[" + reportLabel + "，不是用户发言]", user.content, ...paths, editsNote(user.edits), viewed,
+      const request = [user.origin === "delegation" && "[" + reportLabel + "，不是用户发言]", user.content, ...paths, editsNote(user.edits), viewed,
         once.length > 0 && "这条消息按以下规范处理：\n" + once.map(specBlock).join("\n")].filter(Boolean).join("\n");
-      let promptText = requestBlock(request);
+      let promptText = requestBlock(request, requestRequirements);
       let memory: string | undefined;
       let historyInput: TurnInput["history"];
       const agentsMdMtime = await rulesMtime(cwd);
@@ -619,7 +680,7 @@ export class Runner {
         session = "resumed";
         promptText = [binding.roleHash !== roleHash && "<role>\n角色设定已更新，从这一轮起按以下要求回复：\n" + replyRole.instructions + "\n</role>",
           binding.agentsMdMtime !== agentsMdMtime && "AGENTS.md 已更新，请重新读取后再继续。",
-          sinceLast(history, binding.lastSyncedSeq, settings.handoff.maxChars, names, transcriptPath(transcriptMeta)), requestBlock(request)].filter(Boolean).join("\n");
+          sinceLast(history, binding.lastSyncedSeq, settings.handoff.maxChars, names, transcriptPath(transcriptMeta)), promptText].filter(Boolean).join("\n");
         sentContext = promptText;
       } else if (!nativeId) {
         nativeId = await runtime.start(cwd);
@@ -627,7 +688,7 @@ export class Runner {
           session = "new";
           const transcript = await this.publishTranscript(transcriptMeta, history, names, modelNames);
           const handoff = buildHandoff({
-            role: replyRole, cwd, messages: history, pinned: meta.pinnedMessageIds, request,
+            role: replyRole, cwd, messages: history, pinned: meta.pinnedMessageIds, request, requirements: requestRequirements,
             budget: settings.handoff, names,
             details: { title: meta.title, git: await gitOverview(meta.cwd), paths: involvedPaths(history), transcript },
           });
@@ -635,18 +696,19 @@ export class Runner {
           promptText = handoff.text;
           if (handoff.overBudget) this.emit(meta.id, { type: "warning", message: "必选交接内容超过字符预算，已完整发送" });
         } else {
-          promptText = "<role>\n" + replyRole.instructions + "\n</role>\n" + requestBlock(request);
+          promptText = "<role>\n" + replyRole.instructions + "\n</role>\n" + promptText;
         }
         // MEM1: no core memory is injected any more; the model searches the original history when it needs it.
       }
       if (meta.parentId && parentSyncedSeq !== undefined) {
         const parent = await this.store.get(meta.parentId);
         // What *this* agent has seen of the main session: another agent catching up in this side session does not count.
-        const seen = reusable ? binding?.parentSyncedSeq ?? parentSyncedSeq : 0;
+        const seen = system.turnReview ? (session === "resumed" ? binding?.parentSyncedSeq : 0)
+          : reusable ? binding?.parentSyncedSeq ?? parentSyncedSeq : 0;
         if (parent) {
           const mainHistory = await this.store.messages(parent.id);
           const file = await this.publishTranscript(parent, mainHistory, names, modelNames, true);
-          const shared = !seen || !reusable ? buildHandoff({
+          const shared = !seen ? buildHandoff({
             role: replyRole, cwd: this.store.workspace(parent), messages: mainHistory,
             pinned: parent.pinnedMessageIds, request: "请把主会话当作旁听背景。", budget: settings.handoff, names,
             details: { title: parent.title, git: await gitOverview(parent.cwd), paths: involvedPaths(mainHistory), transcript: file },
@@ -655,8 +717,8 @@ export class Runner {
             promptText = "<main-context>\n" + shared + "\n</main-context>\n" + promptText;
             sentContext = promptText;
           }
-            parentSyncedSeq = mainHistory.at(-1)?.seq ?? parentSyncedSeq;
-            parentSeenNow = parentSyncedSeq;
+          parentSyncedSeq = mainHistory.at(-1)?.seq ?? parentSyncedSeq;
+          parentSeenNow = parentSyncedSeq;
         }
       }
       if (active.titleLine !== undefined) {
@@ -703,8 +765,7 @@ export class Runner {
       if (options.length && active.kind === "main") {
         // Two starting models must not overwrite each other's cached options.
         const write = this.cacheWrite.then(async () => {
-          const current = await this.store.settings();
-          await this.store.saveSettings({ ...current, configCache: { ...current.configCache, [config.id]: options } });
+          await this.store.updateSettings(current => { current.configCache[config.id] = options; });
         });
         this.cacheWrite = write.catch(() => {});
         await write;
@@ -718,6 +779,7 @@ export class Runner {
         }
         // The folder the agent works in: the session's own, or Rymoux's folder for a session without one (side tabs too).
         if (!active.worker && !noFiles) filesBefore = await fileSnapshot(cwd, undefined, area).catch(() => undefined);
+        if (system.turnReview && active.stopped) { status = "cancelled"; return; }
         active.phase = "thinking";
         this.emit(meta.id, { type: "phase" });
         const result = await runtime.prompt(nativeId, { text: promptText, cwd, attachments: user.attachments ?? [], model, memory, history: historyInput });
@@ -728,8 +790,19 @@ export class Runner {
             this.emit(meta.id, { type: "warning", message: "Codex 最近会话标题同步失败" });
           });
         }
-        this.emit(meta.id, { type: "done", stopReason: result });
-        status = result === "cancelled" ? "cancelled" : "complete";
+        if (system.turnReview) {
+          stopReason = result;
+          if (active.stopped || result === "cancelled") status = "cancelled";
+          else if (result === "end_turn") status = "complete";
+          else {
+            error = result === "max_tokens" ? "回复达到输出长度上限" : result === "max_turn_requests" ? "本轮达到请求次数上限"
+              : result === "refusal" ? "模型拒绝了本次请求" : result;
+            this.emit(meta.id, { type: "error", message: error });
+          }
+        } else {
+          this.emit(meta.id, { type: "done", stopReason: result });
+          status = result === "cancelled" ? "cancelled" : "complete";
+        }
         this.failures.delete(config.id);
       }
     } catch (cause) {
@@ -737,6 +810,8 @@ export class Runner {
       if (/authentication required|not logged in|ENOENT|DeepSeek HTTP 401/i.test(error)) this.failures.set(config.id, error);
       this.emit(meta.id, { type: "error", message: error });
     } finally {
+      // The process is idle while its reply is being saved. A new cancellation timer could kill a later turn.
+      active.finishing = system.turnReview;
       clearTimeout(active.timer);
       if (active.titleLine) {
         // The reply ended on its title line, or on text that only looked like the start of one.
@@ -753,14 +828,22 @@ export class Runner {
         status = "cancelled";
         error = active.kind === "side" ? "侧栏轮次已终止" : "已强制终止，文件可能已被修改";
       }
-      if (status === "failed" || active.forced) {
+      if (status === "failed" || active.forced || (system.turnReview && status === "cancelled" && stopReason !== "cancelled")) {
         this.bindings.delete(bindingKey);
         nextBinding = undefined;
       }
       for (const permission of active.permissions) active.runtime?.respond(permission.requestId, null);
       let recorded = false;
       try {
-        if (meta.fileArea && active.writes && await areaDirectory(this.store, meta)) await prepareArea(this.store, meta);
+        const fileWarning = (reason: unknown) => this.emit(meta.id, { type: "warning", message: "未能记录轮次结束时的文件：" + errorMessage(reason) });
+        let areaReady = true;
+        try {
+          if (meta.fileArea && active.writes && await areaDirectory(this.store, meta)) await prepareArea(this.store, meta);
+        } catch (reason) {
+          if (!system.turnReview) throw reason;
+          areaReady = false;
+          fileWarning(reason);
+        }
         let changes: Message["changes"];
         const delivered = active.kind === "main" ? this.hooks?.delivered(meta.id) : undefined;
         if (snapshot) {
@@ -769,23 +852,31 @@ export class Runner {
             const overlay = delivered?.overlay.filter(({ paths }) => paths.length) ?? [];
             const { store: versions } = snapshot, outside = versions.gitDir !== undefined;
             const before = overlay.length && !outside ? await overlayTree(versions.root, snapshot.before, overlay) : snapshot.before;
-            const after = await versionOf(versions);
-            if (after) changes = { before, after, ...(outside && { outside }) };
+            const after = await versionOf(versions, system.turnReview ? omitted : undefined);
+            const edited = active.peers && active.tools.flatMap((tool) => tool.status === "completed" ? active.editPaths?.get(tool.id) ?? [] : []);
+            if (after) changes = await turnChanges(versions, before, after, omitted, { peers: active.peers, edited, cwd: active.cwd!, handEdits: active.handEdits });
             if (after && after !== before) await keep(versions, user.id, before, after);
           }
-          catch (reason) {
-            this.emit(meta.id, { type: "warning", message: "未能记录轮次结束时的文件：" + errorMessage(reason) });
+          catch (reason) { fileWarning(reason); }
+        }
+        // Ancillary file tracking must not take a generated reply down with it.
+        let figures: string[] = [], files: string[] = [];
+        if (areaReady) {
+          try {
+            const workdir = this.store.workspace(meta);
+            if (figuresBefore) figures = await turnFigures(workdir, figuresBefore,
+              [...active.toolPaths, ...involvedPaths([{ tools: active.tools }])], figureStart, active.text, meta.fileArea);
+            if (filesBefore) files = [...await turnFiles(workdir, filesBefore, figures, active.text, meta.fileArea).catch(() => []),
+              ...await writtenElsewhere(workdir, active.written, active.startedAt).catch(() => [])].slice(0, 30);
+            if (meta.cwd && active.cwd) await this.made?.(active.cwd, [...files, ...figures].filter((path) => !isAbsolute(path) && resultFile.test(path)),
+              (path) => !filesBefore?.has(path) && !figuresBefore?.has(path), files.some((path) => codeFile.test(path)));
+          } catch (reason) {
+            if (!system.turnReview) throw reason;
+            fileWarning(reason);
           }
         }
-        const figures = figuresBefore ? await turnFigures(this.store.workspace(meta), figuresBefore,
-          [...active.toolPaths, ...involvedPaths([{ tools: active.tools }])], figureStart, active.text, meta.fileArea) : [];
-        const workdir = this.store.workspace(meta);
-        const files = filesBefore ? [...await turnFiles(workdir, filesBefore, figures, active.text, meta.fileArea).catch(() => []),
-          ...await writtenElsewhere(workdir, active.written, active.startedAt).catch(() => [])].slice(0, 30) : [];
-        if (meta.cwd && active.cwd) await this.made?.(active.cwd, [...files, ...figures].filter((path) => !isAbsolute(path) && resultFile.test(path)),
-          (path) => !filesBefore?.has(path) && !figuresBefore?.has(path), files.some((path) => codeFile.test(path)));
         const reply = record("assistant", active.text, {
-          ...(system.turnReview && { turnStartedAt: active.startedAt }),
+          ...(system.turnReview && { turnStartedAt: active.startedAt, stopReason }),
           runtimeId: config.id, roleName, model, status, error, sentContext, session, usage: active.usage, tools: active.tools.length ? active.tools : undefined,
           ...(figures.length ? { figures } : {}), ...(files.length ? { files } : {}), ...(changes && { changes }),
           ...((active.delegations.length || delivered?.notes.length) && { delegations: [...active.delegations, ...delivered?.notes ?? []] }),
@@ -798,7 +889,14 @@ export class Runner {
           parentSyncedSeq: status === "complete" ? parentSyncedSeq : meta.parentSyncedSeq };
         await this.store.save(updated);
         recorded = true;
-        if (meta.cwd) await this.publishTranscript(transcriptMeta, await this.store.messages(meta.id), names, modelNames);
+        if (system.turnReview && status !== "failed") this.emit(meta.id, { type: "done", stopReason: status === "cancelled" ? "cancelled" : "end_turn" });
+        if (meta.cwd && !system.sessionFolders) await this.publishTranscript(transcriptMeta, await this.store.messages(meta.id), names, modelNames);
+      } catch (reason) {
+        if (system.turnReview && !recorded) {
+          this.bindings.delete(bindingKey);
+          this.emit(meta.id, { type: "warning", message: "未能保存本轮回复：" + errorMessage(reason) });
+        }
+        throw reason;
       } finally {
         this.active.delete(meta.id);
         this.emit(meta.id, { type: "turn_ended", ...(system.turnReview && { ended: { startedAt: active.startedAt, status: recorded ? status : "failed" } }) });
@@ -821,7 +919,7 @@ export class Runner {
 
   async stop(id: string) {
     const active = this.active.get(id);
-    if (!active || active.stopped) return;
+    if (!active || active.stopped || active.finishing) return;
     active.stopped = true;
     for (const { requestId } of active.permissions) this.respond(id, requestId, null);
     active.timer = setTimeout(() => {
@@ -838,13 +936,22 @@ export class Runner {
     const permission = active.permissions[index];
     if (!permission || (optionId !== null && !permission.options.some((option) => option.optionId === optionId))) return false;
     active.permissions.splice(index, 1);
-    // The provider receives a single-use answer. Only Rymoux keeps the project grant.
+    // The provider receives a single-use answer. Wait for the project grant to commit before
+    // letting it make another request. A failed save still allows the explicitly approved call.
+    let pending: Promise<void> | undefined;
     if (optionId === rememberOption.optionId && active.cwd && active.runtimeId) {
       const grant = grantFor(permission, active.cwd);
-      if (grant && grant !== "read") void this.hooks?.remember(active.cwd, system.projectCommand ? "*" : active.runtimeId, grant);
+      if (grant && grant !== "read") {
+        const saving = this.hooks?.remember(active.cwd, system.projectCommand ? "*" : active.runtimeId, grant);
+        if (system.projectCommand) pending = saving?.catch(reason => this.emit(id, { type: "warning", message: "未能保存项目授权：" + errorMessage(reason) }));
+        else void saving;
+      }
       optionId = optionOf(permission, "allow_once")?.optionId ?? null;
     }
-    active.runtime?.respond(requestId, optionId);
+    if (pending) void pending.then(() => {
+      if (this.active.get(id) === active && !active.finishing) active.runtime?.respond(requestId, active.stopped ? null : optionId);
+    });
+    else active.runtime?.respond(requestId, optionId);
     this.emit(id, { type: "permission_resolved", requestId });
     return true;
   }
@@ -864,6 +971,13 @@ export class Runner {
     }
     this.forget(id);
   }
-  async settle() { await Promise.all([...this.active.values()].map(({ finished }) => finished)); }
-  close() { this.closing?.(); for (const runtime of this.runtimes.values()) runtime.kill(); }
+  async settle() {
+    try { await Promise.all([...this.active.values()].map(({ finished }) => finished)); }
+    finally { if (system.turnReview) await this.hooks?.finishWrites(); }
+  }
+  close() {
+    if (system.turnReview) this.hooks?.stopScheduling();
+    this.closing?.();
+    for (const runtime of this.runtimes.values()) runtime.kill();
+  }
 }

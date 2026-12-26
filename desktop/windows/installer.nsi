@@ -422,6 +422,14 @@ Section Install
     File /a "/oname={{this.[1]}}" "{{no-escape @key}}"
   {{/each}}
 
+  ; A silent upgrade overwrites the executable and service, but the 0.0.1 web entry
+  ; has a different content hash. Only remove that generated file in a registered install.
+  Call GetPreviousInstallLocation
+  ${If} $PreviousInstallDir == $INSTDIR
+  ${AndIf} ${FileExists} "$INSTDIR\app\dist\assets\index-CpaIW3Lg.js"
+    Delete "$INSTDIR\app\dist\assets\index-CpaIW3Lg.js"
+  ${EndIf}
+
   ; Copy external binaries
   {{#each binaries}}
     File /a "/oname={{this}}" "{{no-escape @key}}"

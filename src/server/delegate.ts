@@ -183,12 +183,33 @@ export class Delegations implements TurnHooks {
   private parentReads = new Map<string, { path: string; partial: boolean; at: number }[]>();
   private flushing = new Set<string>();
   private flushTimers = new Map<string, ReturnType<typeof setTimeout>>();
+  private stopping = false;
+  private background = new Set<Promise<void>>();
   readonly locks: Locks;
   private store: Store; private runner: Runner;
 
   constructor(private o: DelegationsOptions) {
     this.store = o.store; this.runner = o.runner; this.locks = o.locks ?? new Locks();
     this.runner.watch((id, event) => this.observe(id, event));
+  }
+
+  // A turn can already be off the runner's active list while its report is being written.
+  private track(work: Promise<void>) {
+    if (!system.turnReview) return;
+    this.background.add(work);
+    const done = () => this.background.delete(work);
+    void work.then(done, done);
+  }
+  stopScheduling() {
+    this.stopping = true;
+    for (const timer of this.flushTimers.values()) clearTimeout(timer);
+    this.flushTimers.clear();
+  }
+  async finishWrites() {
+    if (!this.stopping) return;
+    await this.queue;
+    while (this.background.size) await Promise.all(this.background);
+    await Promise.all(this.saving.values());
   }
 
   // ---------- state ----------
@@ -436,7 +457,10 @@ export class Delegations implements TurnHooks {
   }
 
   // ---------- scheduling ----------
-  pump() { this.queue = this.queue.then(() => this.schedule()).catch((error) => console.error("下派调度失败：" + errorMessage(error))); }
+  pump() {
+    if (this.stopping) return;
+    this.queue = this.queue.then(() => this.schedule()).catch((error) => console.error("下派调度失败：" + errorMessage(error)));
+  }
 
   private async schedule() {
     const settings = await this.settings();
@@ -444,6 +468,7 @@ export class Delegations implements TurnHooks {
     const running = () => all.filter((item) => item.status === "running");
     for (const state of this.states.values()) {
       for (const item of state.items) {
+        if (this.stopping) return;
         if (!pendingStates.has(item.status)) continue;
         const deps = item.task.dependsOn.map((id) => this.find(state, id));
         const failed = deps.find((dep) => dep && ended.has(dep.status) && dep.status !== "done");
@@ -474,9 +499,9 @@ export class Delegations implements TurnHooks {
         item.started = Date.now();
         this.runs.set(itemKey(item), {});
         this.changed(item);
-        void this.turn(item, item.next ?? await this.taskText(item)).catch(async (error) => {
-          await this.finish(item, "failed", { failure: "crash", reason: errorMessage(error) });
-        });
+        this.track(this.turn(item, item.next ?? await this.taskText(item)).catch(async (error) => {
+          if (!this.stopping) await this.finish(item, "failed", { failure: "crash", reason: errorMessage(error) });
+        }));
         item.next = undefined;
       }
     }
@@ -556,6 +581,7 @@ export class Delegations implements TurnHooks {
   }
 
   private async turn(item: Item, text: string): Promise<void> {
+    if (this.stopping) return;
     const run: Run = this.runs.get(itemKey(item)) ?? {};
     this.runs.set(itemKey(item), run);
     const settings = await this.settings();
@@ -602,23 +628,26 @@ export class Delegations implements TurnHooks {
     const limit = settings.timeLimitMinutes * 60_000 - item.elapsed;
     run.timer = setTimeout(() => this.stop(item, "timeout"), Math.max(1000, limit));
     const unsubscribe = this.runner.subscribe(meta.id, (event) => this.workerEvent(item, [folder, parent.cwd!], event));
+    let failure: string | undefined;
     try {
-      await this.runner.start(meta, text, config, [], { worker: { delegatedBy: item.parent, opening: workerPreamble, followUp: workerFollowUp, task: await this.taskText(item), policy } });
+      const task = await this.taskText(item);
+      if (this.stopping) return;
+      await this.runner.start(meta, text, config, [], { worker: { delegatedBy: item.parent, opening: workerPreamble, followUp: workerFollowUp, task, policy } });
       run.started = true;
       if (run.held) void this.runner.stop(meta.id);
       this.changed(item);
       await this.runner.finished(meta.id);
     } catch (error) {
+      failure = errorMessage(error);
+    } finally {
       clearTimeout(run.timer);
       unsubscribe();
       this.runs.delete(itemKey(item));
       item.elapsed += Date.now() - begun;
-      return this.finish(item, "failed", { failure: "crash", reason: errorMessage(error) });
     }
-    clearTimeout(run.timer);
-    unsubscribe();
-    this.runs.delete(itemKey(item));
-    item.elapsed += Date.now() - begun;
+    // Leave the saved running status for init() to recover as interrupted on the next launch.
+    if (this.stopping) return;
+    if (failure !== undefined) return this.finish(item, "failed", { failure: "crash", reason: failure });
     item.activity = undefined;
     // A worker holds a whole CLI process; later messages resume its saved session.
     this.runner.closeSide(meta.id);
@@ -843,27 +872,30 @@ export class Delegations implements TurnHooks {
     this.scheduleFlush(item.parent);
   }
   private scheduleFlush(parent: string) {
+    if (this.stopping) return;
     const state = this.states.get(parent);
     if (!state?.outbox.length || this.flushTimers.has(parent) || this.runner.isRunning(parent)) return;
     const wait = Math.max(0, (state.firstReady ?? Date.now()) + (this.o.window ?? 20_000) - Date.now());
     this.flushTimers.set(parent, setTimeout(() => {
       this.flushTimers.delete(parent);
       this.flushing.add(parent);
-      void this.flush(parent).catch((error) => console.error("自动续失败：" + errorMessage(error)))
-        .finally(() => this.flushing.delete(parent));
+      this.track(this.flush(parent).catch((error) => console.error("自动续失败：" + errorMessage(error)))
+        .finally(() => { this.flushing.delete(parent); }));
     }, wait));
   }
   /** Hands finished results to the main session as a new message, unless the user's turn limit is reached. */
   private async flush(parent: string) {
     const state = await this.state(parent);
-    if (this.runner.isRunning(parent)) return; // retried when the turn ends
+    const meta = await this.store.get(parent);
+    if (this.stopping || this.runner.isRunning(parent)) return; // retried when the turn ends
+    // Leave the results in the outbox until a user turn recovers the unfinished save.
+    if (system.turnReview && (!meta || meta.inFlight)) return;
     const items = state.outbox.map((id) => this.find(state, id)).filter((item): item is Item => Boolean(item && !item.consumed && ended.has(item.status)))
       .sort((a, b) => Number(a.id.slice(1)) - Number(b.id.slice(1)));
     state.outbox = state.outbox.filter((id) => items.some((item) => item.id === id) ? false : !ended.has(this.find(state, id)?.status ?? "done"));
     state.firstReady = state.outbox.length ? Date.now() : undefined;
     if (!items.length) return;
     const settings = await this.settings();
-    const meta = await this.store.get(parent);
     if (!meta || !settings.autoContinue) return;
     const messages = await this.store.messages(parent);
     let rounds = 0;
@@ -879,6 +911,11 @@ export class Delegations implements TurnHooks {
     }
     state.paused = false;
     const config = (await this.store.settings()).runtimes.find(({ id }) => id === meta.runtimeId);
+    if (this.stopping) {
+      state.outbox.unshift(...items.map(item => item.id).filter(id => !state.outbox.includes(id)));
+      await this.save(parent);
+      return;
+    }
     if (!config) return;
     for (const item of items) this.deliver(item);
     const remaining = state.items.filter((item) => !ended.has(item.status));
@@ -907,7 +944,7 @@ export class Delegations implements TurnHooks {
       const delivered = state.items.filter((item) => item.delivered && !item.recorded);
       const reads = this.parentReads.get(id) ?? [];
       this.parentReads.delete(id);
-      for (const item of delivered) void this.write(item, reads).catch((error) => console.error("无法写入下派记录：" + errorMessage(error)));
+      for (const item of delivered) this.track(this.write(item, reads).catch((error) => console.error("无法写入下派记录：" + errorMessage(error))));
       if (state.outbox.length) { state.firstReady = Math.min(state.firstReady ?? Date.now(), Date.now()); this.scheduleFlush(id); }
     }
   }
@@ -933,13 +970,15 @@ export class Delegations implements TurnHooks {
     return this.approvals.some((entry) => (entry.expires === undefined || entry.expires > Date.now()) && entry.project === folder && entry.runtimeId === runtimeId && entry.server === mcp.server && entry.tool === mcp.tool);
   }
   private approvals: McpApproval[] = [];
-  async loadApprovals() { this.approvals = (await this.store.settings()).mcpApprovals ?? []; }
+  setApprovals(approvals: McpApproval[]) { this.approvals = approvals; }
   async remember(folder: string, runtimeId: string, mcp: { server: string; tool: string; expires?: number }) {
     const entry = { project: folder, runtimeId, ...mcp, at: new Date().toISOString() };
     const same = (item: McpApproval) => item.project === folder && item.runtimeId === runtimeId && item.server === mcp.server && item.tool === mcp.tool;
-    this.approvals = [...this.approvals.filter((item) => !same(item)), entry];
-    const settings = await this.store.settings();
-    await this.store.saveSettings({ ...settings, mcpApprovals: [...(settings.mcpApprovals ?? []).filter((item) => !same(item)), entry] });
+    if (!system.projectCommand) this.approvals = [...this.approvals.filter((item) => !same(item)), entry];
+    const saved = await this.store.updateSettings(current => {
+      current.mcpApprovals = [...(current.mcpApprovals ?? []).filter(item => !same(item)), entry];
+    });
+    if (system.projectCommand) this.setApprovals(saved.mcpApprovals ?? []);
   }
   async guide(meta: SessionMeta) {
     // Fixed on a session's first use: changing tiers later reaches only new sessions.

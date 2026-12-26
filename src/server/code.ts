@@ -27,6 +27,9 @@ export async function listFolder(root: string, path: string): Promise<FolderEntr
   return entries.flat().sort((a, b) => Number(b.folder) - Number(a.folder) || a.name.localeCompare(b.name, "zh-CN", { numeric: true }));
 }
 
+// Two projects can have identical files. An editor's version belongs to the resolved file it read.
+const fileId = (file: string) => system.turnReview ? sha256(Buffer.from(system.key(file))) + "." : "";
+
 /** UTF-8 text, kept exactly (a byte-order mark included); anything else is not text the editor could save back. */
 function decode(bytes: Buffer) {
   if (bytes.includes(0)) return undefined;
@@ -42,16 +45,30 @@ export async function readCode(root: string, path: string): Promise<CodeFile> {
   if (info.size > textLimit) return { path, kind: "large", size: info.size };
   const bytes = await readFile(file);
   const text = decode(bytes);
-  return text === undefined ? { path, kind: "other", size: info.size } : { path, kind: "text", text, hash: sha256(bytes) };
+  return text === undefined ? { path, kind: "other", size: info.size } : { path, kind: "text", text, hash: fileId(file) + sha256(bytes) };
 }
 
-/** Saves `text` over the version `base` (its hash). `stale`: the file changed in between; nothing was written. */
-export async function writeCode(root: string, path: string, text: string, base: string): Promise<{ stale: CodeFile } | { before: string; hash: string }> {
+type Saved = { stale: CodeFile } | { moved: true } | { before: string; hash: string };
+const writes = new Map<string, Promise<Saved>>();
+/** Compare and replace as one operation across conversations, including different spellings of the same path. */
+export async function writeCode(root: string, path: string, text: string, base: string): Promise<Saved> {
   const file = await resolveWithin(root, path);
+  const id = fileId(file);
+  if (!base.startsWith(id)) return { moved: true };
+  const save = () => replaceCode(file, root, path, text, id, base);
+  if (!system.turnReview) return save();
+  const previous = writes.get(id);
+  const next = previous ? previous.then(save, save) : save();
+  writes.set(id, next);
+  try { return await next; }
+  finally { if (writes.get(id) === next) writes.delete(id); }
+}
+
+async function replaceCode(file: string, root: string, path: string, text: string, id: string, base: string): Promise<Saved> {
   const { mode } = await stat(file);
   const bytes = await readFile(file);
   const before = decode(bytes);
-  if (before === undefined || sha256(bytes) !== base) return { stale: await readCode(root, path) };
+  if (before === undefined || id + sha256(bytes) !== base) return { stale: await readCode(root, path) };
   const next = Buffer.from(text);
   if (next.length > textLimit) throw new FileError("文件超过 2 MB，请用本机程序编辑");
   const scratch = file + ".rymoux-" + randomUUID();
@@ -60,7 +77,7 @@ export async function writeCode(root: string, path: string, text: string, base: 
     await chmod(scratch, mode);
     await system.replace(scratch, file);
   } finally { await rm(scratch, { force: true }); }
-  return { before, hash: sha256(next) };
+  return { before, hash: id + sha256(next) };
 }
 
 /** Moves files to the Trash (never a permanent removal). Only the desktop app can. */

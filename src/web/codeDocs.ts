@@ -11,12 +11,15 @@ import { Decoration, type DecorationSet, drawSelection, EditorView, highlightAct
 import { tags as t } from "@lezer/highlight";
 import type { CodeFile } from "../server/code.js";
 import { api } from "./api.js";
-import { codeColumn, fileName } from "./codeLink.js";
-import { runOf } from "./codeRuns.js";
+import { beforeQuit } from "./desktop.js";
+import { changingFolder, codeColumn, fileName, resetCodeFolders } from "./codeLink.js";
+import { clearRun, runOf } from "./codeRuns.js";
+import { pageSystem } from "../system/page.js";
+import { askConfirm } from "./ui.js";
 import { language, onLanguage, say } from "../i18n/index.js";
 
 export interface Doc {
-  session: string; path: string;
+  session: string; path: string; cwd?: string;
   kind: "loading" | "missing" | CodeFile["kind"];
   /** Why the file is not shown, or was not saved. */
   message?: string;
@@ -37,6 +40,7 @@ const key = (session: string, path: string) => session + "\0" + path;
 export const docOf = (session: string, path: string) => docs.get(key(session, path));
 const ofSession = (session: string) => [...docs.values()].filter((doc) => doc.session === session);
 const locked = new Set<string>();
+const readOnly = (session: string) => locked.has(session) || changingFolder(session);
 
 /** Three things stand out: comments, the values one may change, and where something is defined. */
 const colours = HighlightStyle.define([
@@ -111,7 +115,7 @@ function editorState(doc: Doc, text: string) {
     lineNumbers(), highlightActiveLine(), highlightActiveLineGutter(), highlightSpecialChars(), history(), drawSelection(), indentOnInput(), bracketMatching(),
     highlightSelectionMatches(), search({ top: true }), phrases.of(spoken()), EditorState.tabSize.of(4), indentUnit.of(indentOf(text)),
     syntaxHighlighting(colours), guides, touched, keymap.of([...defaultKeymap, ...historyKeymap, ...searchKeymap, indentWithTab]),
-    doc.lock.of(EditorState.readOnly.of(locked.has(doc.session))), doc.clash.of([]), doc.language.of([]),
+    doc.lock.of(EditorState.readOnly.of(readOnly(doc.session))), doc.clash.of([]), doc.language.of([]),
     EditorView.contentAttributes.of({ "aria-label": doc.path, spellcheck: "false", autocorrect: "off", autocapitalize: "off" }),
     EditorView.updateListener.of((update) => { doc.state = update.state; if (update.docChanged && !update.transactions.some((item) => item.annotation(fromDisk))) typed(doc); }),
   ] });
@@ -125,13 +129,14 @@ function dispatch(doc: Doc, spec: TransactionSpec) {
 const textOf = (doc: Doc) => doc.state!.sliceDoc();
 
 // ---- reading
-const read = (doc: Doc) => api<CodeFile>(`/sessions/${doc.session}/code?path=${encodeURIComponent(doc.path)}`);
+const read = (doc: Doc) => api<CodeFile & { cwd?: string }>(`/sessions/${doc.session}/code?path=${encodeURIComponent(doc.path)}`);
 export function openDoc(session: string, path: string) {
   const known = docs.get(key(session, path));
   if (known && known.kind !== "missing") return known;
   const doc: Doc = { session, path, kind: "loading", hash: "", saved: "", status: "saved", lock: new Compartment(), clash: new Compartment(), language: new Compartment() };
   docs.set(key(session, path), doc);
   void read(doc).then((file) => {
+    doc.cwd = file.cwd;
     doc.kind = file.kind;
     if (file.kind === "text") { doc.hash = file.hash; doc.saved = file.text; doc.state = editorState(doc, file.text); }
   }).catch((error: Error) => { doc.kind = "missing"; doc.message = error.message; }).finally(publish);
@@ -141,7 +146,10 @@ export async function closeDoc(session: string, path: string) {
   const doc = docs.get(key(session, path));
   if (!doc) return true;
   await save(doc);
-  if (doc.status === "conflict" || doc.status === "error") return false;
+  if (pageSystem.command) {
+    if (doc.status !== "saved" && (doc.status !== "error" ||
+      !await askConfirm({ title: say("放弃未保存的编辑？"), message: path, confirm: say("放弃编辑"), danger: true }))) return false;
+  } else if (doc.status === "conflict" || doc.status === "error") return false;
   docs.delete(key(session, path));
   return true;
 }
@@ -152,10 +160,20 @@ export async function refreshDocs(session: string) {
   let first: { path: string; line: number } | undefined;
   for (const doc of ofSession(session)) {
     if (doc.kind === "loading" || doc.status === "conflict") continue;
+    const hash = doc.hash;
     const file = await read(doc).catch((error: Error) => error);
     // Unsaved typing: saving it finds the difference and asks.
     if (doc.status !== "saved") continue;
+    if (pageSystem.command) {
+      if (changingFolder(session) || docOf(session, doc.path) !== doc || hash !== doc.hash) continue;
+      // A refresh from another window must never put B's text in A's undo stack.
+      if (!(file instanceof Error) && doc.cwd !== undefined && file.cwd !== doc.cwd) {
+        if (ofSession(session).every(item => item.status === "saved")) resetCodeFolders([session]);
+        return;
+      }
+    }
     if (file instanceof Error) { doc.kind = "missing"; doc.message = file.message; doc.state = undefined; continue; }
+    doc.cwd = file.cwd;
     if (doc.kind !== "text" || file.kind !== "text" || !doc.state) {
       doc.kind = file.kind; doc.message = undefined;
       if (file.kind === "text") { doc.hash = file.hash; doc.saved = file.text; doc.state = editorState(doc, file.text); }
@@ -189,14 +207,18 @@ function typed(doc: Doc) {
 }
 async function save(doc: Doc): Promise<void> {
   clearTimeout(doc.timer);
-  if (doc.saving) { await doc.saving; return save(doc); }
+  if (doc.saving) {
+    await doc.saving;
+    if (!pageSystem.command || doc.status === "dirty") return save(doc);
+    return;
+  }
   if (!doc.state || doc.status === "saved" || doc.status === "conflict") return;
   const text = textOf(doc);
   if (text === doc.saved) { doc.status = "saved"; publish(); return; }
   doc.status = "saving"; publish();
   doc.saving = (async () => {
     try {
-      const response = await fetch(`/api/sessions/${doc.session}/code`, { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ path: doc.path, text, hash: doc.hash }) });
+      const response = await fetch(`/api/sessions/${doc.session}/code`, { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ path: doc.path, text, hash: doc.hash, ...(pageSystem.command && { cwd: doc.cwd }) }) });
       const body = await response.json() as { hash: string; error?: string; file?: CodeFile };
       if (response.status === 409 && body.file?.kind === "text") {
         doc.theirs = body.file; doc.status = "conflict";
@@ -234,14 +256,61 @@ codeColumn.view = (session, files, active) => {
   })();
   return { files, active, ...lines, ...(run && { run: { command: run.command, state: run.state, exit: run.exit, out: run.out.slice(-1500) } }) };
 };
-codeColumn.flush = async () => { await Promise.all([...docs.values()].map(save)); };
-window.addEventListener("pagehide", () => void codeColumn.flush());
+async function flushDocs(files: Doc[]) {
+  await Promise.all(files.filter(doc => doc.status !== "error").map(save));
+  const pending = files.find(doc => doc.status !== "saved");
+  if (pending) throw new Error(say("请先处理代码栏中未保存的文件：{path}", { path: pending.path }));
+}
+const saveAll = async () => { await Promise.all([...docs.values()].map(save)); };
+codeColumn.flush = async (session, cwd) => {
+  if (!pageSystem.command) return saveAll();
+  if (session && changingFolder(session)) throw new Error(say("工作目录正在更换，请稍后再试"));
+  // A side conversation uses its parent's editor. Other conversations in the same project share its files.
+  const all = [...docs.values()];
+  await flushDocs(!session && cwd === undefined ? all : all.filter(doc => doc.session === session || (cwd && doc.cwd === cwd)));
+};
+if (pageSystem.command) {
+  window.addEventListener("beforeunload", event => {
+    if ([...docs.values()].some(doc => doc.status !== "saved")) event.preventDefault();
+  });
+  beforeQuit(async signal => {
+    try { await codeColumn.flush(); }
+    catch (error) {
+      const pending = [...docs.values()].find(doc => doc.status !== "saved");
+      if (pending && !signal.aborted) window.dispatchEvent(new CustomEvent("rymoux:unsaved", {
+        detail: { session: pending.session, path: pending.path, message: error instanceof Error ? error.message : String(error) },
+      }));
+      throw error;
+    }
+  });
+}
+window.addEventListener("pagehide", () => void saveAll());
+
+function updateLock(session: string) {
+  for (const doc of ofSession(session)) dispatch(doc, { effects: doc.lock.reconfigure(EditorState.readOnly.of(readOnly(session))) });
+}
+codeColumn.beforeChange = async ids => {
+  for (const id of ids) updateLock(id);
+  await flushDocs(ids.flatMap(ofSession));
+};
+codeColumn.afterChange = (ids, changed) => {
+  for (const id of ids) {
+    if (!changed) { updateLock(id); continue; }
+    for (const doc of ofSession(id)) {
+      clearTimeout(doc.timer);
+      docs.delete(key(id, doc.path));
+    }
+    locked.delete(id);
+    clearRun(id);
+  }
+  publish();
+};
 
 /** While an agent changes files the column can only be read. */
 export function lockDocs(session: string, on: boolean) {
   if (locked.has(session) === on) return;
   if (on) locked.add(session); else locked.delete(session);
-  for (const doc of ofSession(session)) dispatch(doc, { effects: doc.lock.reconfigure(EditorState.readOnly.of(on)) });
+  updateLock(session);
 }
 export function showLine(view: EditorView, line: number) {
   const at = (view.state.doc as Text).line(Math.max(1, Math.min(line, view.state.doc.lines)));

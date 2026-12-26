@@ -5,7 +5,7 @@
 import assert from "node:assert/strict";
 import { execFileSync, spawn } from "node:child_process";
 import { existsSync } from "node:fs";
-import { mkdir, writeFile } from "node:fs/promises";
+import { mkdir, readFile, unlink, writeFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
 
 const [installer, evidence] = process.argv.slice(2).map((path) => resolve(path));
@@ -32,6 +32,9 @@ assert.ok(!existsSync(data), "a clean user");
 execFileSync(installer, ["/S"], { stdio: "inherit", timeout: 110_000 });
 await until("the installed program", () => existsSync(app));
 assert.ok(!existsSync(data), "installing makes no data folder");
+const version = JSON.parse(await readFile("package.json", "utf8")).version;
+const installedVersion = () => powershell("(Get-ItemProperty 'HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\Rymoux').DisplayVersion");
+assert.equal(installedVersion(), version);
 assert.match(powershell("(Get-ItemProperty 'HKCU:\\Software\\Classes\\rymoux\\shell\\open\\command').'(default)'"), /Rymoux\.exe" "%1"$/);
 assert.ok(existsSync(join(process.env.APPDATA!, "Microsoft", "Windows", "Start Menu", "Programs", "Rymoux.lnk")));
 
@@ -57,6 +60,20 @@ assert.ok(Array.isArray(JSON.parse(execFileSync(app, ["--apps-for", installer.re
 // Without /F Windows asks the window to close, as its button does.
 execFileSync("taskkill", ["/PID", shell()], { stdio: "ignore", timeout: 10_000 });
 await gone("关闭窗口后");
+step("覆盖安装保留数据并清理旧版入口");
+const oldEntry = join(programs, "app", "dist", "assets", "index-CpaIW3Lg.js");
+const neighbor = join(programs, "app", "dist", "assets", "index-example.js");
+const settings = join(data, "settings.json");
+const original = await readFile(settings);
+assert.ok(!existsSync(oldEntry));
+await writeFile(oldEntry, "// previous entry", { flag: "wx" });
+await writeFile(neighbor, "// unrelated", { flag: "wx" });
+execFileSync(installer, ["/S"], { stdio: "inherit", timeout: 110_000 });
+assert.equal(installedVersion(), version);
+assert.ok(!existsSync(oldEntry));
+assert.equal(await readFile(neighbor, "utf8"), "// unrelated");
+await unlink(neighbor);
+assert.deepEqual(await readFile(settings), original);
 await start();
 execFileSync("taskkill", ["/F", "/PID", shell()], { stdio: "ignore", timeout: 10_000 });
 await gone("外壳崩溃后");

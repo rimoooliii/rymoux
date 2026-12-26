@@ -61,14 +61,15 @@ export interface Message {
   id: string; role: "user" | "assistant"; content: string; createdAt: string;
   seq?: number;
   attachments?: Attachment[]; runtimeId?: string; roleName?: string; model?: string;
-  turnStartedAt?: number; status?: TurnStatus; error?: string; sentContext?: string; tools?: ToolActivity[]; superseded?: boolean;
+  turnStartedAt?: number; status?: TurnStatus; stopReason?: string; error?: string; sentContext?: string; tools?: ToolActivity[]; superseded?: boolean;
   figures?: string[];
   /** Documents and code the turn created or changed in the working folder. */
   files?: string[];
   /** A user message: the ids of the specs sent with it (this message only). */
   specs?: string[];
-  /** The working folder before and after the turn. `outside`: kept in Rymoux's own store, the folder has no repository. */
-  changes?: { before: string; after: string; outside?: true };
+  /** `outside`: in Rymoux's own store. An empty unavailable list means the turn recorded omissions;
+   * older records cannot tell a missing file from one that was too large. `uncertain`: not known to be this turn's. */
+  changes?: { before: string; after: string; outside?: true; unavailable?: string[]; uncertain?: string[] };
   /** A user message: what the user had changed by hand in the working folder since this conversation's last turn. */
   edits?: UserEdit[];
   /** A side conversation's message: the code column that was shared with it, as it was told (the page gets only the file's name). */

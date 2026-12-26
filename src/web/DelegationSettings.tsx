@@ -50,9 +50,13 @@ export function DelegationSection({ runtimes, report }: { runtimes: RuntimeInfo[
   }
   async function revoke(entry: McpApproval) {
     const next = approvals.filter((item) => item !== entry);
-    try { await api("/settings", "PATCH", { mcpApprovals: next }); setApprovals(next); } catch (error) { report(error); }
+    try {
+      const result = await api<{ mcpApprovals?: McpApproval[] }>("/settings", "PATCH", pageSystem.command ? { revoke: entry } : { mcpApprovals: next });
+      setApprovals(result.mcpApprovals ?? next);
+    } catch (error) { report(error); }
   }
   return <>
+    {pageSystem.command && <small className="tier-note">{say("支持历史工具的下派 Agent 可查询本地会话，包括其他项目的历史。")}</small>}
     {delegation.tiers.map((tier, index) => {
       const runtime = runtimes.find(({ id }) => id === tier.runtimeId);
       const models = runtime?.options.find(({ category }) => category === "model" || category === "model_config")?.options ?? [];

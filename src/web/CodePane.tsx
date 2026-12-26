@@ -170,10 +170,13 @@ export function CodePane({ pending, done, blank, session, cwd, files, active, li
     pane.current.querySelector<HTMLButtonElement>(".tree-toggle")?.focus();
     done();
   }, [pending]);
+  // Capture the folder before awaiting a prompt. Another window may move this session meanwhile.
+  const folder = pageSystem.command ? cwd ?? "" : undefined;
+  const fileFolder = (path: string) => docOf(session, path)?.cwd ?? folder;
   async function createFile() {
     const path = await askText({ title: say("新建文件"), label: say("输入项目内的相对路径"), value: "", confirm: say("打开文件") });
     if (!path?.trim()) return;
-    const name = await api<string>("/sessions/" + session + "/new-file", "POST", { path: path.trim() });
+    const name = await api<string>("/sessions/" + session + "/new-file", "POST", { path: path.trim(), cwd: folder });
     setChanged(n => n + 1);
     select(name);
   }
@@ -243,27 +246,42 @@ export function CodePane({ pending, done, blank, session, cwd, files, active, li
   const preview = doc?.kind === "text" && (markdown || isTable(doc.path) ? !switched.includes(doc.path) : isPage(doc.path) && switched.includes(doc.path));
   async function runFile(path: string, edit = false) {
     try {
+      const origin = fileFolder(path);
+      if (pageSystem.command) await codeColumn.flush(session, cwd);
       const known = await api<{ command?: string; confirmed: boolean }>(`/sessions/${session}/command?path=${encodeURIComponent(path)}`);
       const command = known.confirmed && !edit ? known.command! : await askText({ title: say("运行 {fileName}", { fileName: fileName(path) }), label: say("在工作目录里运行这条命令，以后点“运行”直接用它"), value: known.command ?? "", placeholder: "python3 " + path, confirm: say("运行") });
       if (!command) return;
-      await codeColumn.flush();
+      await codeColumn.flush(session, cwd);
       setDismissed(undefined);
       setTerminal(false);
-      await startRun(session, path, command);
+      await startRun(session, path, command, origin);
       setChanged((count) => count + 1);
     } catch (reason) { report(reason); }
   }
   async function settle() {
     const old = results!.old, remove = new Set(old.filter(({ replaced }) => replaced).map(({ path }) => path));
     if (!await askConfirm({ title: say("就用这一版？"), confirm: say("就用这一版"), message: <>{say("勾选的旧结果移到废纸篓，没勾的保留。更早的撤回记录也一起清掉。")}<span className="old-results">{old.map(({ path, at }) => <label key={path}><input type="checkbox" defaultChecked={remove.has(path)} onChange={(event) => { if (event.currentTarget.checked) remove.add(path); else remove.delete(path); }} /><span>{path}</span><small>{clock(at)}</small></label>)}</span></> })) return;
-    try { setResults(await api<FolderResults>("/sessions/" + session + "/results", "POST", { remove: [...remove] })); for (const path of remove) if (files.includes(path)) closeFile(path); setChanged((count) => count + 1); }
-    catch (reason) { report(reason); }
+    try {
+      if (pageSystem.command) await codeColumn.flush(session, cwd);
+      setResults(await api<FolderResults>("/sessions/" + session + "/results", "POST", { remove: [...remove], cwd: folder }));
+      for (const path of remove) if (files.includes(path)) closeFile(path);
+      setChanged((count) => count + 1);
+    } catch (reason) { report(reason); }
   }
   async function trash(path: string) {
+    const origin = fileFolder(path);
     if (!results?.old.some((item) => item.path === path) && !await askConfirm({ title: say("移到废纸篓？"), message: path, confirm: say("移到废纸篓") })) return;
-    try { await api("/sessions/" + session + "/trash", "POST", { path }); if (files.includes(path)) closeFile(path); setChanged((count) => count + 1); } catch (reason) { report(reason); }
+    try {
+      if (pageSystem.command) await codeColumn.flush(session, cwd);
+      await api("/sessions/" + session + "/trash", "POST", { path, cwd: origin });
+      if (files.includes(path)) closeFile(path);
+      setChanged((count) => count + 1);
+    } catch (reason) { report(reason); }
   }
-  const askAgent = () => ask(say("我在代码栏运行 `{command}` 失败了（退出码 {value}）。请找出原因并修好，再运行一遍确认。如果是缺少库，先说明要装什么，再装进这个项目自己的环境。\n\n````\n{value2}\n````", { command: run!.command, value: run!.exit ?? say("未知"), value2: run!.out.slice(-4000).trim() }));
+  const askAgent = async () => {
+    if (pageSystem.command) await codeColumn.flush(session, cwd);
+    ask(say("我在代码栏运行 `{command}` 失败了（退出码 {value}）。请找出原因并修好，再运行一遍确认。如果是缺少库，先说明要装什么，再装进这个项目自己的环境。\n\n````\n{value2}\n````", { command: run!.command, value: run!.exit ?? say("未知"), value2: run!.out.slice(-4000).trim() }));
+  };
   const made = results?.at !== undefined && dismissed !== results.at && (results.files.length > 0 || results.old.length > 0);
   const resultBar = results && made && !running && <div className="result-bar">
     {results.stale ? <span className="result-stale">{say("代码已改，结果还是旧的")}</span> : results.files.length > 0 && <span>{say("结果")}</span>}
@@ -334,7 +352,7 @@ export function CodePane({ pending, done, blank, session, cwd, files, active, li
           <button type="button" className="icon-button" aria-label={say("结束终端")} title={say("结束终端和里面的程序")} onClick={() => { void api("/sessions/" + session + "/terminal/close", "POST", {}).catch(report); setTerminal(false); }}><Icon name="close" size={13} /></button></header>
         <Suspense><TerminalView session={session} ended={() => setTerminal(false)} report={report} /></Suspense>
       </section>}
-      {run && !terminal && <RunOutput key={run.started} session={session} height={height} handle={pull} edit={() => void runFile(run.path, true)} askAgent={askAgent} />}
+      {run && !terminal && <RunOutput key={run.started} session={session} height={height} handle={pull} edit={() => void runFile(run.path, true)} askAgent={() => void askAgent().catch(report)} />}
       {resultBar}
     </div>
     {menu && <FileMenu at={menu} session={session} cwd={cwd} open={system} close={() => setMenu(undefined)}>

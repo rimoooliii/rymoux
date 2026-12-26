@@ -17,10 +17,11 @@ import type { UserEdit } from "./types.js";
 interface Entry { seq: number; path: string; undo?: boolean; before?: string; after?: string; patch?: string }
 /** A file an agent or a run made (never one the user put there). `script`: the file whose run made it. */
 interface Result { at: number; script?: string; kept?: boolean }
+interface Undone { from: string; to: string; paths?: string[] }
 /** `latest`: when results were last made; `codeAt`: when code last changed; `undone`: turns taken back, with what brings them forward again. */
 interface FolderState {
   folder: string; seq: number; edits: Entry[]; results?: Record<string, Result>; latest?: number; codeAt?: number;
-  commands?: Record<string, string>; undone?: Record<string, { from: string; to: string }>;
+  commands?: Record<string, string>; undone?: Record<string, Undone>;
 }
 /** `replaced`: a later run of the same script did not make this file again. */
 export interface FolderResults { files: string[]; at?: number; stale: boolean; old: { path: string; at: number; replaced: boolean }[] }
@@ -34,7 +35,12 @@ export async function textPatch(before: string, after: string) {
     await writeFile(join(folder, "a"), before);
     await writeFile(join(folder, "b"), after);
     const output = await promisify(execFile)("git", [...system.git, ...system.gitExact, "diff", "--no-index", "--no-color", "--no-ext-diff", "-U2", "a", "b"], { cwd: folder, shell: false, maxBuffer: 64 * 1024 * 1024 })
-      .then(({ stdout }) => stdout, (error: { code?: number; stdout?: string }) => { if (error.code !== 1) throw error; return error.stdout ?? ""; });
+      .then(({ stdout }) => stdout, (error: { code?: number | string; stdout?: string }) => {
+        // Without Git, tell the agent to reread this file just as for an overlong diff.
+        if (system.turnReview && error.code === "ENOENT") return "";
+        if (error.code !== 1) throw error;
+        return error.stdout ?? "";
+      });
     return output.slice(Math.max(0, output.indexOf("@@")));
   } finally { await rm(folder, { recursive: true, force: true }); }
 }
@@ -122,7 +128,7 @@ export class Folders {
 
   // ---- turns taken back
   async undone(folder: string) { return (await this.read(folder)).undone ?? {}; }
-  setUndone(folder: string, message: string, change?: { from: string; to: string }) {
+  setUndone(folder: string, message: string, change?: Undone) {
     return this.change(folder, (state) => {
       const { [message]: _was, ...rest } = state.undone ?? {};
       state.undone = Object.fromEntries(Object.entries({ ...rest, ...(change && { [message]: change }) }).slice(-20));
