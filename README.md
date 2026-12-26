@@ -60,7 +60,7 @@ The commands to install and sign in are in Rymoux under Settings → Runtime.
 
 | System | Requirements | Download |
 |---|---|---|
-| Mac | macOS 13 or later, Apple silicon | [Mac 0.0.1](https://github.com/rimoooliii/rymoux/releases/tag/mac-v0.0.1) |
+| Mac | macOS 13 or later, Apple silicon | [Mac 0.0.2](https://github.com/rimoooliii/rymoux/releases/tag/mac-v0.0.2) |
 | Windows | Windows 10 1809 or later, 64-bit (x64) | [Windows 0.0.2](https://github.com/rimoooliii/rymoux/releases/tag/windows-v0.0.2) |
 
 **Mac**: open the disk image and drag Rymoux to Applications. The app is not notarised by Apple. If macOS stops it the first time, go to System Settings → Privacy & Security and click Open Anyway.
