@@ -17,7 +17,7 @@ export const codeColumn = {
   /** Fills in what is on screen of `active`. */
   view: (_session: string, files: string[], active?: string): CodeView => ({ files, active }),
   /** Saves what was typed and not saved yet: before a message is sent, so that the agent reads the current files. */
-  flush: async (_session?: string, _cwd?: string): Promise<void> => {},
+  flush: async (_session: string | undefined): Promise<void> => {},
   beforeChange: async (_sessions: string[]) => {},
   afterChange: (_sessions: string[], _changed: boolean) => {},
 };

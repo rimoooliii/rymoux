@@ -2,9 +2,21 @@ import { useEffect, useState } from "react";
 import type { Card, CardInput } from "../server/knowledge.js";
 import { matchesAll, searchTerms } from "../server/match.js";
 import { api } from "./api.js";
+import { ImageDialog } from "./Figure.js";
 import { Icon } from "./Icon.js";
 import { RenderMarkdown } from "./Message.js";
 import { inLanguage, say } from "../i18n/index.js";
+
+function CardPicture({ id, title }: { id: string; title: string }) {
+  const [expanded, setExpanded] = useState(false);
+  const src = "/api/knowledge/" + id + "/image";
+  return <>
+    <button type="button" className="card-zoom" aria-label={say("放大图片：{name}", { name: title })} onClick={() => setExpanded(true)}>
+      <img className="card-picture" alt={title} src={src} />
+    </button>
+    {expanded && <ImageDialog src={src} label={title} close={() => setExpanded(false)} />}
+  </>;
+}
 
 export function KnowledgePanel({ card, close, locate }: {
   card?: string; close: () => void; locate: (session: string, message: string) => void;
@@ -48,7 +60,7 @@ export function KnowledgePanel({ card, close, locate }: {
     if (busy) return;
     if (draft) { setDraft(undefined); setError(""); } else close();
   }
-  return <div className="modal" onKeyDown={e => { if (e.key === "Escape") { e.stopPropagation(); cancel(); } }}>
+  return <div className="modal" onKeyDown={e => { if (e.key === "Escape" && !(e.target as Element).closest("dialog")) { e.stopPropagation(); cancel(); } }}>
     <section className="settings-panel memory-panel session-memory" role="dialog" aria-modal="true" aria-label={say("收藏")}>
       <header><h2>{draft ? say("编辑卡片") : say("收藏")}</h2>
         <button className="icon-button" disabled={busy} aria-label={say("关闭收藏")} onClick={cancel}><Icon name="close" /></button>
@@ -58,7 +70,7 @@ export function KnowledgePanel({ card, close, locate }: {
           <label>{say("主题")}<input value={draft.topic} onChange={e => setDraft({ ...draft, topic: e.target.value })} /></label>
           <label>{say("卡片标题")}<input autoFocus value={draft.title} onChange={e => setDraft({ ...draft, title: e.target.value })} /></label>
         </div>
-        {draft.kind === "图片" && <img className="card-picture" alt={draft.title} src={"/api/knowledge/" + draft.id + "/image"} />}
+        {draft.kind === "图片" && draft.id && <CardPicture id={draft.id} title={draft.title} />}
         <label>Markdown<textarea value={draft.text} onChange={e => setDraft({ ...draft, text: e.target.value, verified: false })} /></label>
         <label>{say("标签 · 空格分隔")}<input value={tags} onChange={e => setTags(e.target.value)} /></label>
         <label className="checkbox"><input type="checkbox" checked={draft.verified} onChange={e => setDraft({ ...draft, verified: e.target.checked })} />{say("我已核对内容")}</label>
@@ -83,7 +95,7 @@ export function KnowledgePanel({ card, close, locate }: {
             <h3>{active.title}</h3>
             <small>{[active.topic || say("未分主题"), active.verified ? say("已核对") : say("未核对"), active.tags.map(t => "#" + t).join(" ")].filter(Boolean).join(" · ")}</small>
             <div className="memory-body markdown">
-              {active.kind === "图片" && <img className="card-picture" alt={active.title} src={"/api/knowledge/" + active.id + "/image"} />}
+              {active.kind === "图片" && <CardPicture id={active.id} title={active.title} />}
               <RenderMarkdown text={active.text} codeControls={false} />
             </div>
             <small>{say("出处 · {source}", { source: active.source })}</small>

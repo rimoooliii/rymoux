@@ -13,8 +13,3 @@ pub fn prepare_webview(_window: &WebviewWindow) {}
 pub fn open_outside(url: &Url) { println!("open outside: {url}"); }
 pub fn notice(_identifier: &str, id: &str, title: &str, text: &str, _opened: impl Fn() + Send + 'static) { println!("notice {id}: {title} / {text}"); }
 pub fn forget_notice(_identifier: &str, _id: &str) {}
-
-pub fn resize_mya(window: &WebviewWindow, at: tauri::PhysicalPosition<i32>, size: tauri::PhysicalSize<u32>) -> tauri::Result<()> {
-    window.set_size(size)?;
-    window.set_position(at)
-}

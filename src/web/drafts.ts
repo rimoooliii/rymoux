@@ -4,7 +4,8 @@
 import { pageSystem } from "../system/page.js";
 import type { CodeRef } from "./codeLink.js";
 export interface StoredQuote { text: string; sourceId?: string; formulaSource?: string; code?: CodeRef }
-export interface Draft { text: string; files: File[]; quotes: StoredQuote[] }
+export interface VoiceDraft { id: string; audio: ArrayBuffer[]; raw: string; style?: string }
+export interface Draft { voice?: VoiceDraft; text: string; files: File[]; quotes: StoredQuote[] }
 
 let opening: Promise<IDBDatabase | undefined> | undefined;
 function database() {
@@ -69,7 +70,7 @@ export function saveDraft(key: string, part: Partial<Draft>) {
     const request = store.get(key);
     request.onsuccess = () => {
       const next: Draft = { text: "", files: [], quotes: [], ...(request.result as Draft | undefined), ...part };
-      const write = !next.text && !next.files.length && !next.quotes.length ? store.delete(key) : store.put(next, key);
+      const write = !next.text && !next.files.length && !next.quotes.length && !next.voice ? store.delete(key) : store.put(next, key);
       if (cleared || commit) store.transaction.oncomplete = () => {
         if (cleared && localStorage.getItem(clearedKey(key)) === cleared) localStorage.removeItem(clearedKey(key));
         resolve(true);

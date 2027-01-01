@@ -5,6 +5,8 @@ import type { Spec } from "../server/specs.js";
 import { api } from "./api.js";
 import { Icon } from "./Icon.js";
 import { RenderMarkdown } from "./Message.js";
+import { pageSystem } from "../system/page.js";
+import { changeVoiceStyles, saveVoiceStyle, useVoiceStyles } from "./voiceStyles.js";
 import { useSpecs } from "./specStore.js";
 import { askConfirm, Dropdown, MenuLabel, MenuSeparator, MenuItem } from "./ui.js";
 import { inLanguage, type Label, locale, say } from "../i18n/index.js";
@@ -13,17 +15,18 @@ export type SpecScope = "none" | "message" | "session" | "project";
 const scopeNames: Record<SpecScope, Label> = { none: "不使用", message: "这条消息", session: "本会话", project: "本项目" };
 
 /** The composer's menu: one line per spec with where it is used; a click unfolds the choice. Project use needs a folder. */
-export function SpecMenu({ specs, scopeOf, choose, project, disabled }: {
-  specs: Spec[]; scopeOf: (id: string) => SpecScope; choose: (id: string, scope: SpecScope) => void; project: boolean; disabled: boolean;
+export function SpecMenu({ specs, scopeOf, choose, project, disabled, voice }: {
+  specs: Spec[]; scopeOf: (id: string) => SpecScope; choose: (id: string, scope: SpecScope) => void; project: boolean; disabled: boolean; voice?: boolean;
 }) {
   const used = specs.filter(({ id }) => scopeOf(id) !== "none");
   return <Dropdown label={say("规范")} title={used.length ? say("在用的规范：{value}", { value: used.map((spec) => say("{name}（{scope}）", { name: spec.name, scope: say(scopeNames[scopeOf(spec.id)]) })).join(say("、")) }) : say("规范：这条消息、本会话或本项目使用")}
     className={"pill spec-pill" + (used.length ? " on" : "")} panelClass="spec-menu" placement="up-start" disabled={disabled}
     trigger={<><Icon name="spec" size={15} /><span>{used.length ? say("规范 · {count}", { count: used.length }) : say("规范")}</span><Icon name="chevron" size={13} /></>}>
-    {() => <SpecChoices specs={specs} scopeOf={scopeOf} choose={choose} project={project} />}
+    {() => <SpecChoices voice={voice} specs={specs} scopeOf={scopeOf} choose={choose} project={project} />}
   </Dropdown>;
 }
-function SpecChoices({ specs, scopeOf, choose, project }: Omit<Parameters<typeof SpecMenu>[0], "disabled">) {
+function SpecChoices({ specs, scopeOf, choose, project, voice }: Omit<Parameters<typeof SpecMenu>[0], "disabled">) {
+  const styles = useVoiceStyles();
   const [open, setOpen] = useState(specs.length === 1 ? specs[0].id : "");
   // Those in use first, as they were when the menu opened: a choice does not move its row.
   const [order] = useState(() => [...specs].sort((a, b) => Number(scopeOf(b.id) !== "none") - Number(scopeOf(a.id) !== "none") || b.updatedAt.localeCompare(a.updatedAt)));
@@ -48,6 +51,12 @@ function SpecChoices({ specs, scopeOf, choose, project }: Omit<Parameters<typeof
       </div>;
     })}
     <MenuSeparator />
+    {voice && <>
+      <MenuLabel>{say("语音润色")}</MenuLabel>
+      {[{ id: "", name: say("轻度整理") }, ...styles.items].map(({ id, name }) =>
+        <MenuItem key={id} label={name} checked={id === styles.selected} onSelect={() => changeVoiceStyles({ ...styles, selected: id })} />)}
+      <MenuSeparator />
+    </>}
     <MenuItem icon="spec" label={say("管理规范…")} onSelect={() => window.dispatchEvent(new Event("rymoux:spec-library"))} />
   </>;
 }
@@ -92,7 +101,10 @@ interface Draft { id?: string; name: string; text: string }
 /** The library: every spec on the left, the chosen one on the right to read or edit. Markdown files dropped anywhere on
  *  it are taken in. Opened from the sidebar or the composer's menu. */
 export function SpecLibrary({ close }: { close: () => void }) {
-  const specs = [...useSpecs()].sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
+  const [voice, setVoice] = useState(false);
+  const regular = useSpecs();
+  const styles = useVoiceStyles();
+  const specs = [...(voice ? styles.items : regular)].sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
   const [selected, setSelected] = useState<string>();
   const [draft, setDraft] = useState<Draft>();
   const [query, setQuery] = useState("");
@@ -107,7 +119,7 @@ export function SpecLibrary({ close }: { close: () => void }) {
   const words = query.trim().toLowerCase();
   const shown = words ? specs.filter(({ name, text }) => (name + "\n" + text).toLowerCase().includes(words)) : specs;
 
-  const save = (spec: Draft) => api<Spec>(spec.id ? "/specs/" + spec.id : "/specs", spec.id ? "PUT" : "POST", { name: spec.name, text: spec.text });
+  const save = (spec: Draft) => voice ? saveVoiceStyle(spec) : api<Spec>(spec.id ? "/specs/" + spec.id : "/specs", spec.id ? "PUT" : "POST", { name: spec.name, text: spec.text });
   async function run(work: () => Promise<void>) {
     setBusy(true); setError(""); setNotice("");
     try { await work(); } catch (reason) { setError(message(reason)); }
@@ -123,8 +135,12 @@ export function SpecLibrary({ close }: { close: () => void }) {
     setSelected(spec.id); setDraft(undefined); setNotice(say("已保存"));
   });
   const remove = async (spec: Spec) => {
-    if (!await askConfirm({ title: say("删除规范「{name}」？", { name: spec.name }), message: say("用到它的项目和会话之后不再带上它。"), confirm: say("删除"), danger: true })) return;
-    await run(async () => { await api("/specs/" + spec.id, "DELETE"); setSelected(undefined); });
+    if (!await askConfirm({ title: say("删除规范「{name}」？", { name: spec.name }), message: voice ? say("删除正在使用的语音规范后，将改用轻度整理。") : say("用到它的项目和会话之后不再带上它。"), confirm: say("删除"), danger: true })) return;
+    await run(async () => {
+      if (voice) changeVoiceStyles({ selected: styles.selected === spec.id ? "" : styles.selected, items: styles.items.filter(item => item.id !== spec.id) });
+      else await api("/specs/" + spec.id, "DELETE");
+      setSelected(undefined);
+    });
   };
   const restore = (spec: Spec) => run(async () => { await save({ id: spec.id, name: spec.name, text: spec.previous!.text }); setNotice(say("已恢复上一版；再点一次可以换回来")); });
   const take = (files: File[]) => leave(() => void run(async () => {
@@ -161,6 +177,10 @@ export function SpecLibrary({ close }: { close: () => void }) {
         <header><h2>{say("规范库")}</h2><span className="spec-count">{specs.length}</span>
           <button type="button" className="icon-button" title={say("导入 .md 文件")} aria-label={say("导入 .md 文件")} onClick={() => picker.current?.click()}><Icon name="upload" /></button>
           <button type="button" className="icon-button" title={say("新建规范")} aria-label={say("新建规范")} onClick={() => void leave(() => setDraft({ name: "", text: "" }))}><Icon name="plus" /></button></header>
+        {pageSystem.command && <div className="segmented" role="radiogroup" aria-label={say("规范分组")}>
+          {[false, true].map(mode => <button type="button" key={String(mode)} role="radio" aria-checked={voice === mode} disabled={busy}
+            onClick={() => mode !== voice && void leave(() => { setSelected(undefined); setQuery(""); setVoice(mode); })}>{mode ? say("语音润色") : say("对话规范")}</button>)}
+        </div>}
         <input ref={picker} type="file" hidden multiple accept=".md,.markdown,.mdx,.txt" aria-label={say("选择规范文件")}
           onChange={(event) => { const files = Array.from(event.target.files ?? []); event.target.value = ""; if (files.length) void take(files); }} />
         {specs.length > 5 && <label className="spec-search"><Icon name="search" size={14} /><input type="search" aria-label={say("搜索规范")} placeholder={say("搜索名称和内容")} value={query} onChange={(event) => setQuery(event.target.value)} /></label>}
@@ -184,9 +204,9 @@ export function SpecLibrary({ close }: { close: () => void }) {
           <div className="spec-body markdown"><RenderMarkdown text={current.text.replace(/^#[ \t]+(.+?)[ \t]*\n/, (line, title: string) => title === current.name ? "" : line)} /></div>
         </> : <button type="button" className="spec-empty" onClick={() => picker.current?.click()}>
           <Icon name="spec" size={28} /><strong>{say("还没有规范")}</strong>
-          <span>{say("把 .md 文件拖到这里，或点击选择文件。")}<br />{say("也可以在会话里让 Agent“整理成规范，存进规范库”。")}</span></button>}
+          <span>{say("把 .md 文件拖到这里，或点击选择文件。")}<br />{voice ? say("只整理语音，不随消息发送。") : say("也可以在会话里让 Agent“整理成规范，存进规范库”。")}</span></button>}
         {(draft || current) && <footer>
-          <span role={error ? "alert" : "status"} className={error ? "error" : ""}>{inLanguage(error) || notice || (draft ? "" : say("在输入框旁的“规范”里选择用于这条消息、本会话或本项目"))}</span>
+          <span role={error ? "alert" : "status"} className={error ? "error" : ""}>{inLanguage(error) || notice || (draft ? "" : voice ? say("只整理语音，不随消息发送。") : say("在输入框旁的“规范”里选择用于这条消息、本会话或本项目"))}</span>
           {draft ? <>
             <button type="button" disabled={busy} onClick={() => void leave(() => {})}>{say("取消")}</button>
             <button type="button" className="primary" disabled={busy || !draft.name.trim() || !draft.text.trim() || !dirty} onClick={store}>{draft.id ? say("保存") : say("存入规范库")}</button>

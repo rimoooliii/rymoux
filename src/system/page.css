@@ -56,6 +56,10 @@
 [data-desktop="windows"][data-density="compact"][data-text-size="large"] { --prose-size: 17px; }
 [data-desktop="windows"][data-density="compact"] .markdown :is(h1, h2, h3, h4, h5, h6) { margin: .75em 0 .22em; }
 [data-desktop="windows"][data-density="compact"] .markdown .katex-display { margin-block: .35em .48em; padding-block: .18em; }
+/* Reserve room below denominators for overlay scrollbars even at compact density. */
+[data-desktop="windows"] .side-pane .markdown .katex-display { padding-bottom: 15px; scrollbar-width: thin; }
+[data-desktop="windows"] .side-pane .markdown .katex-display::-webkit-scrollbar { height: 5px; }
+[data-desktop="windows"] .side-pane .markdown .katex-display::-webkit-scrollbar-thumb { background: var(--border-strong); border-radius: 4px; }
 [data-desktop="windows"][data-density="compact"] .markdown p:has(+ .katex-display) { margin-bottom: .4em; }
 [data-desktop="windows"][data-density="compact"] .message.user .bubble { --prose-size: 14.5px; --prose-line: 1.5; }
 [data-desktop="windows"] .sidebar { letter-spacing: .018em; }

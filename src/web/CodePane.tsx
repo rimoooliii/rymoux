@@ -247,11 +247,11 @@ export function CodePane({ pending, done, blank, session, cwd, files, active, li
   async function runFile(path: string, edit = false) {
     try {
       const origin = fileFolder(path);
-      if (pageSystem.command) await codeColumn.flush(session, cwd);
+      if (pageSystem.command) await codeColumn.flush(session);
       const known = await api<{ command?: string; confirmed: boolean }>(`/sessions/${session}/command?path=${encodeURIComponent(path)}`);
       const command = known.confirmed && !edit ? known.command! : await askText({ title: say("运行 {fileName}", { fileName: fileName(path) }), label: say("在工作目录里运行这条命令，以后点“运行”直接用它"), value: known.command ?? "", placeholder: "python3 " + path, confirm: say("运行") });
       if (!command) return;
-      await codeColumn.flush(session, cwd);
+      await codeColumn.flush(session);
       setDismissed(undefined);
       setTerminal(false);
       await startRun(session, path, command, origin);
@@ -262,7 +262,7 @@ export function CodePane({ pending, done, blank, session, cwd, files, active, li
     const old = results!.old, remove = new Set(old.filter(({ replaced }) => replaced).map(({ path }) => path));
     if (!await askConfirm({ title: say("就用这一版？"), confirm: say("就用这一版"), message: <>{say("勾选的旧结果移到废纸篓，没勾的保留。更早的撤回记录也一起清掉。")}<span className="old-results">{old.map(({ path, at }) => <label key={path}><input type="checkbox" defaultChecked={remove.has(path)} onChange={(event) => { if (event.currentTarget.checked) remove.add(path); else remove.delete(path); }} /><span>{path}</span><small>{clock(at)}</small></label>)}</span></> })) return;
     try {
-      if (pageSystem.command) await codeColumn.flush(session, cwd);
+      if (pageSystem.command) await codeColumn.flush(session);
       setResults(await api<FolderResults>("/sessions/" + session + "/results", "POST", { remove: [...remove], cwd: folder }));
       for (const path of remove) if (files.includes(path)) closeFile(path);
       setChanged((count) => count + 1);
@@ -272,14 +272,14 @@ export function CodePane({ pending, done, blank, session, cwd, files, active, li
     const origin = fileFolder(path);
     if (!results?.old.some((item) => item.path === path) && !await askConfirm({ title: say("移到废纸篓？"), message: path, confirm: say("移到废纸篓") })) return;
     try {
-      if (pageSystem.command) await codeColumn.flush(session, cwd);
+      if (pageSystem.command) await codeColumn.flush(session);
       await api("/sessions/" + session + "/trash", "POST", { path, cwd: origin });
       if (files.includes(path)) closeFile(path);
       setChanged((count) => count + 1);
     } catch (reason) { report(reason); }
   }
   const askAgent = async () => {
-    if (pageSystem.command) await codeColumn.flush(session, cwd);
+    if (pageSystem.command) await codeColumn.flush(session);
     ask(say("我在代码栏运行 `{command}` 失败了（退出码 {value}）。请找出原因并修好，再运行一遍确认。如果是缺少库，先说明要装什么，再装进这个项目自己的环境。\n\n````\n{value2}\n````", { command: run!.command, value: run!.exit ?? say("未知"), value2: run!.out.slice(-4000).trim() }));
   };
   const made = results?.at !== undefined && dismissed !== results.at && (results.files.length > 0 || results.old.length > 0);

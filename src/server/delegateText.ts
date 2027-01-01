@@ -130,8 +130,8 @@ export const specTools = [
 ] as const;
 
 /** Fixed guidance on the original history and on conventions, for every session (MEM1). */
-export const historyGuidance = "会话历史：原文全部保留，不预先总结。用户提到以前讨论过的内容时，先用 search_history 查原文、再用 read_history 读命中位置前后的原文，然后回答，并注明出处（会话标题、日期、消息序号）；查不到就直说。用户让你看本会话、侧栏或本项目其他会话里的讨论时，直接用 list_sessions 和 read_history 读，不必再问。规范：用户保存的规范（写作规范等）用 list_specs、read_spec 查阅；附在指令里的规范要遵守；用户让你新建、保存或更新规范时，用 save_spec 直接存入规范库。约定：只有用户明确提出需要长期遵守的约定时，才在回复末尾单独一行写 :remember[约定内容]（一句话），由用户决定是否记下；不要自己判断添加，也不要直接改 AGENTS.md 来记约定。";
-export const plainHistoryGuidance = "约定：只有用户明确提出需要长期遵守的约定时，才在回复末尾单独一行写 :remember[约定内容]（一句话），由用户决定是否记下；不要自己判断添加。";
+export const plainHistoryGuidance = "仅当用户明确要求长期记住时，末行写 :remember[约定内容] 供确认，不自行改 AGENTS.md。";
+export const historyGuidance = "回顾讨论先用 search_history 查原文、read_history 查上下文，注明会话、日期和序号，查不到直说。跨会话用 list_sessions。规范用 list_specs、read_spec，按要求用 save_spec 保存。附带规范须遵守。" + plainHistoryGuidance;
 
 /** Sent first in every worker's first turn. Nothing that varies (time, paths, ids) may appear in it. */
 export const workerPreamble = `<rymoux-worker>
@@ -157,13 +157,6 @@ export const workerFollowUp = "<rymoux-worker-message>\n这是同一项任务的
 export const workerContinue = "继续完成任务。";
 
 /** Fixed part of the main agents' delegation guidance; the session's tier list follows it. */
-export const delegateGuidance = `下派（delegate 等工具）：可以把任务派给 worker 并行完成。
-- 同时满足三条才下派：要读或要做的远多于要交回的结论；所需材料不在你当前的上下文里；结果可以核对。问题还没定义清楚、改错代价大、或者材料已经在你的上下文里时，自己做。
-- 任务说明写清楚：目标、范围、writes、完成标准（done_when）、要交回什么。done_when 写成 worker 能用 rx 原样运行的一条命令；worker 没用 rx 跑过的，结果标为未检查。诊断类任务把你当前的怀疑写进 context。
-- worker 的权限不超过你：你的会话是只读模式时，worker 也只能读。
-- 派出去以后继续做你自己能做的事；需要结果时调用 delegate_wait，优先用 any。worker 提问时用 delegate_message 回答。
-- 不要碰被锁定的文件。worker 交回改动后，先看 diff 再继续。重要的改动，可以另派一个不同档次的 worker 做独立审查。
-- 下派的结果是线索，不是结论：verified 为 false 的引用要自己核对，hypotheses 要自己验证。`;
+export const delegateGuidance = "下派仅用于目标明确、材料不在上下文、工作量大且结果可核对的任务。限权并明确范围、writes、可用 rx 执行的 done_when 和交付物。等待用 delegate_wait，答疑用 delegate_message。不碰锁定文件，核对 diff、引用和假设。";
 
-/** For every agent that runs commands. */
-export const rxGuidance = "长输出：跑测试、构建、lint、编译 LaTeX 等可能输出很长的命令时，用 rx 包一层，例如 rx npm test。rx 照常执行命令并返回同样的退出码，只打印退出码、去重后的错误（带文件和行号）、末尾几行和完整日志的路径；需要细节时再读日志。";
+export const rxGuidance = "长输出命令用 rx 包装（如 rx npm test），退出码不变，需要细节时读完整日志。";

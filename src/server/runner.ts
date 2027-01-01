@@ -7,7 +7,7 @@ import { keep, overlapping, snapshot as versionOf, turnChanges, versionStore, ty
 import { codeFile, resultFile } from "./codeFiles.js";
 import { EventEmitter } from "node:events";
 import { realpath } from "node:fs/promises";
-import { isAbsolute, sep } from "node:path";
+import { isAbsolute, join, sep } from "node:path";
 import { createHash, randomUUID } from "node:crypto";
 import { fileSnapshot, writtenElsewhere, figureSnapshot, gitOverview, involvedPaths, transcriptPath, turnFigures, turnFiles, writeTranscript } from "./conversation.js";
 import { buildHandoff, editsNote, nativeHistory, reportLabel, requestBlock, sinceLast } from "./handoff.js";
@@ -15,36 +15,29 @@ import { academicWriting, loadProject, projectMemory, rulesCarryFigures, rulesMt
 import { allowOnce, isFigureWork } from "./figureWork.js";
 import { modelEffort, supportedChoices, effectiveMode, modeOption, unsafeMode, writesFiles } from "./modes.js";
 import { record, type Store } from "./store.js";
-import { delegateGuidance, historyGuidance, plainHistoryGuidance, rxGuidance } from "./delegateText.js";
+import { historyGuidance, plainHistoryGuidance, rxGuidance } from "./delegateText.js";
 import { system } from "../system/index.js";
 import { overlayTree, normalizePath, within } from "./workspace.js";
 import { activeSpecs, listSpecs, specBlock } from "./specs.js";
 import type { AgentHost, Attachment, DelegationNote, Message, Permission, RunEvent, Runtime, RuntimeBinding, RuntimeConfig, RuntimeFactory, SessionKind, SessionMeta, ToolActivity, TurnInput, TurnStatus, TurnUsage, UserEdit } from "./types.js";
 
 // The academic writing requirements: a project switch, fixed per session (see SessionMeta.replyRules).
-const academicLayout = [
-  "逐行编号用独立行间公式或 align* 环境，禁止在 aligned 中使用 \\tag。",
-  "默认采用高信息密度的学术正文，用户明确指定的格式优先。合并相关论述，少用标题、分隔线和单句段落，可用行内加粗短标题。同类信息优先用紧凑表格，省略套话和重复总结。",
-  "定义、条件、短等式和中间计算默认用行内 $...$。仅重要结论、长公式或关键推导用 $$...$$。相关短式优先用 \\quad 或 \\qquad 并列，连续推导优先在一个 aligned 环境内用 & 对齐。保持公式紧邻相关正文，过长则按逻辑拆行。",
-  "完整保留符号定义、关键步骤及其依据、成立条件、物理解释和所需引用。沿用用户的符号体系，区分严格结论、近似和直觉，逻辑完整性优先于排版紧凑。",
-].join("\n");
-const tableMath = "表格里的公式不要用 |，绝对值和狄拉克符号用 \\lvert \\rvert、\\langle \\rangle。";
-const proactiveFigures = "Rymoux 会在对话中直接显示图片，不要说无法显示，也不要让用户自己去打开文件。讲解中有值得画的内容时，例如物理过程、几何或空间关系、函数和曲线的行为、能级与能带、相图、受力与电路、数据对比、推导的整体结构，要主动画图。把图放在讲解中对应的位置，先给图，再围绕图展开分析；一次回答可以有多张图。纯文字问答、简短确认和纯符号推导不必画图。";
-const inkGuidance = "可以用颜色标出少量值得区分的短语，语法：:key[重点结论]、:term[首次出现、正在定义的术语]、:ok[已核对成立的结果]、:warn[易错点、成立条件或需要注意的地方]。克制使用：一条回复通常不超过三四处，只标短语，不给整句整段上色，不用于标题、表头和代码块；公式可以放进去，例如 :key[$E=mc^2$]。";
-const layerGuidance = [
-  "回答较长（约 600 字以上，或有多步推导、多个要点）时分层书写，让人只读核心句就能跟上思路：每个要点先用一句完整的话写出它的结论，紧接着把支撑它的推导、中间计算、验算、代码、长表格或背景放进折叠块：",
-  ":::detail[这一步的结论，一句完整的话，可以含公式]",
-  "细节内容（可以有多段、公式、列表和代码）",
-  ":::",
-  "检验标准：只读折叠块外的文字，应能看懂论证脉络、知道结论和下一步该做什么。结论、最终公式、做出的决定、注意事项和需要用户回答的问题都写在折叠块外。折叠块的方括号里写这一步得出了什么（例如“对极化求和后只剩 L^{μν}H_{μν} 一项”），不要只写“推导”“细节”这类标题。折叠块不嵌套。短回答不要分层。",
-].join("\n");
-// Agents' own find/ls/rg over the home folder made macOS ask Rymoux for Desktop, Downloads, Photos and more (TCC log, 2026-12-13/14).
-const fileScope = "文件范围：查找、列出或搜索文件只在当前工作目录内进行。不要遍历主目录（~、/Users/…），也不要进入工作目录以外的桌面、文稿、下载、图片、影片、音乐、~/Library、iCloud 云盘和 /Volumes：这些位置会让 macOS 弹出隐私授权。提到代码的位置时写成 `相对路径:行号`（如 `src/a.py:12`），用户点它就能打开。重新计算时覆盖同名的结果文件，不另存 _v2、_final 之类的副本，除非用户要求保留。缺少库或依赖时先说明要装什么，装进项目自己的环境（如 .venv），不改系统的 Python。找程序或库的位置用 which、command -v 或语言自身的查询（如 python -c 'import x; print(x.__file__)'）。用户明确给出的工作目录以外的路径，只访问那个路径本身。";
-const figureFormats = "画法：简单示意图直接输出 ```svg 代码块，不画外框和背景卡片，背景透明或纯白，文字不压线，μ、ν、′ 等符号用正确的 Unicode 字符。流程图用 ```mermaid。需要精确的物理图（函数图、能带、相图、费曼图等）时，用 matplotlib 或 TikZ 生成 SVG，放到 figures/out/，再在回复中用 ![说明](figures/out/文件名.svg) 引用。";
+const academicLayout = "学术正文紧凑，用户指定格式优先。保留符号、条件、依据、关键步骤和引用。短式行内写，长推导用 aligned 拆行，逐行编号用 align*，不要在 aligned 中用 \\tag。";
+const tableMath = "表格里的公式不要用 |，用 \\lvert \\rvert、\\langle \\rangle。";
+const proactiveFigures = "有助理解时要主动画图，随文展示。";
+const inkGuidance = "少量短语可用 :key[结论]、:term[术语]、:ok[已核对]、:warn[注意]。";
+const layerGuidance = "长答用折叠块隐藏细节，格式为三行：\n:::detail[一句话结论]\n依据或推导\n:::\n不嵌套，正文保留结论、关键公式、决定和问题。";
+const fileScope = "查找和搜索只在当前工作目录内进行，禁止遍历主目录。外部只访问用户明确指定的路径本身。引用代码用 `相对路径:行号`。重算覆盖同名结果，用户要求保留时除外。缺依赖先说明，仅用项目环境，不改系统。";
+function figureFormats(files: boolean, area?: string) {
+  const inline = "画法：示意图用 svg 代码块，流程图用 mermaid。";
+  if (!files) return inline;
+  const path = area ? area + "/figures/" : "figures/out/";
+  return inline + "精确图用 matplotlib 或 TikZ，随文引用 ![说明](" + path + "文件名.svg)。";
+}
 
 interface InFlight {
   sessionId: string; text: string; tools: ToolActivity[]; permissions: Permission[];
-  phase: "starting" | "thinking"; startedAt: number; thought: string;
+  phase: "starting" | "thinking"; startedAt: number; thought: string; waitingForTool?: string;
   /** Number of events emitted for the session so far; a client applies deltas only on top of the matching state. */
   seq?: number;
 }
@@ -137,6 +130,7 @@ interface Running extends InFlight {
   /** The turn has changed files (not only asked to): the page puts the code column away. `editCalls`: its edit tool calls. */
   editing?: boolean; editCalls: Set<string>;
   label: string; warnedNeighbours?: boolean;
+  interrupted?: boolean;
   stopped: boolean; forced: boolean; finishing?: boolean; timer?: ReturnType<typeof setTimeout>;
   finished?: Promise<void>;
 }
@@ -146,6 +140,23 @@ function observeEdits(other: Running): ConcurrentEdits {
   const commands = other.commandCalls ??= new Set<string>(), count = commands.size;
   const running = other.tools.some(({ id, status }) => commands.has(id) && !["completed", "failed"].includes(status));
   return { cwd: other.cwd!, edited: other.edited, get unscoped() { return running || commands.size > count; } };
+}
+// In shared folders an mtime alone does not identify who wrote a file. Keep
+// dedicated output folders and completed edits, never a neighbour's or a hand edit.
+function deliveryFilter(turn: { cwd?: string; peers?: ConcurrentEdits[]; handEdits?: Set<string> }, area?: string, edited: string[] = []) {
+  const root = turn.cwd!;
+  const folder = system.key(join(root, "rymoux-files")) + "/";
+  const own = area && system.key(join(root, area)) + "/";
+  const mine = new Set(edited.map(path => system.key(join(root, path))));
+  return (path: string) => {
+    if (!system.turnReview) return true;
+    const file = system.key(isAbsolute(path) ? path : join(root, path));
+    if (turn.handEdits?.has(file)) return false;
+    const privateFile = own && file.startsWith(own);
+    if (file.startsWith(folder) && !privateFile && !file.startsWith(folder + "shared/")) return false;
+    return !turn.peers?.some(peer => overlapping(peer.cwd, file) &&
+      ((!privateFile && (peer.unscoped || !mine.has(file))) || [...peer.edited].some(other => system.key(join(peer.cwd, other)) === file)));
+  };
 }
 interface LiveBinding { id: string; runtime: Runtime }
 interface TurnUpdate {
@@ -194,7 +205,28 @@ const retitleGuidance = (title: string) => titleHead + "对话已经进行了几
 export class Runner {
   // Session IDs are unique across main conversations and side tabs.
   private cacheWrite = Promise.resolve();
+  private interruptions = new Map<string, { key: string; decide: (send: boolean) => void }>();
   private active = new Map<string, Running>();
+  private scripts = new Set<{ cwd: string; peers: ConcurrentEdits[]; handEdits: Set<string>; evidence: ConcurrentEdits }>();
+
+  /** Keep overlapping script runs in the same attribution window as agent turns. */
+  watchRun(cwd: string, area?: string) {
+    const evidence = { cwd, edited: new Set<string>(), unscoped: true };
+    const run = { cwd, peers: [] as ConcurrentEdits[], handEdits: new Set<string>(), evidence };
+    if (system.turnReview) {
+      for (const other of this.active.values()) {
+        if (!other.cwd || !overlapping(other.cwd, cwd)) continue;
+        run.peers.push(observeEdits(other));
+        (other.peers ??= []).push(evidence);
+      }
+      for (const other of this.scripts) if (overlapping(other.cwd, cwd)) {
+        run.peers.push(other.evidence);
+        other.peers.push(evidence);
+      }
+      this.scripts.add(run);
+    }
+    return { accept: deliveryFilter(run, area), close: () => this.scripts.delete(run) };
+  }
   private bindings = new Map<string, LiveBinding>();
   private runtimes = new Map<string, Runtime>();
   private events = new EventEmitter();
@@ -203,11 +235,11 @@ export class Runner {
   private agentKeys = new Map<string, Runtime>();
   hooks?: TurnHooks;
   /** Told which result files a turn wrote (`created`: that were not there before), and whether it wrote code. */
-  made?: (folder: string, made: string[], created: (path: string) => boolean, code: boolean) => Promise<unknown>;
+  made?: (folder: string, made: string[], created: (path: string) => boolean, code: boolean, meta: SessionMeta) => Promise<unknown>;
   /** Ends what else runs for the page when the server closes. */
   closing?: () => void;
   /** The hand edits of a folder that a conversation has not been told about. */
-  news?: (folder: string, since: number | undefined) => Promise<{ seq: number; edits: UserEdit[] }>;
+  news?: (folder: string, since: number | undefined, meta: SessionMeta) => Promise<{ seq: number; edits: UserEdit[] }>;
   constructor(private store: Store, private factory: RuntimeFactory, private cancelDeadline = 10_000, private hosts?: Hosts) {}
   get busy() { return this.active.size !== 0; }
   isBusy(kind: SessionKind = "main") { return [...this.active.values()].some(entry => entry.kind === kind); }
@@ -273,6 +305,7 @@ export class Runner {
   /** Include an edit made through the page in the diff, but not in the agent's default undo. */
   userEdited(file: string) {
     if (!system.turnReview) return;
+    for (const run of this.scripts) if (overlapping(run.cwd, file)) run.handEdits.add(system.key(file));
     for (const active of this.active.values()) {
       if (active.cwd && overlapping(active.cwd, file)) (active.handEdits ??= new Set()).add(system.key(file));
     }
@@ -308,6 +341,7 @@ export class Runner {
     return {
       sessionId: active.sessionId, text: active.text, seq: this.seqs.get(id) ?? 0,
       phase: active.phase, startedAt: active.startedAt, thought: active.thought,
+      ...(active.waitingForTool && { waitingForTool: active.waitingForTool }),
       tools: active.tools.map((tool) => ({ ...tool })),
       permissions: [...active.permissions],
     };
@@ -462,6 +496,53 @@ export class Runner {
     this.emit(active.sessionId, event);
   }
 
+  decideInterruption(id: string, key: string, send: boolean) {
+    const pending = this.interruptions.get(id);
+    if (!pending || pending.key !== key) throw new Conflict("当前轮次已结束");
+    pending.decide(send);
+  }
+
+  /** Bind the handoff to this turn, even when the requesting pane goes away. */
+  async interrupt(meta: SessionMeta, startedAt: number, key: string, text: string, config: RuntimeConfig, files: Attachment[], update: TurnUpdate) {
+    const { id } = meta;
+    const active = this.active.get(id);
+    if (!system.turnReview || !["codex", "google"].includes(config.id) || active?.worker ||
+      (active && (active.startedAt !== startedAt || active.runtimeId !== config.id)) || this.interruptions.has(id))
+      throw new Conflict("当前轮次已结束");
+
+    const running = (t: ToolActivity) => ["pending", "in_progress", "inProgress"].includes(t.status);
+    const tools = active?.tools.filter(running) ?? [];
+    let decide!: (send: boolean) => void;
+    const decision = new Promise<boolean>(resolve => { decide = resolve; });
+    this.interruptions.set(id, { key, decide });
+    try {
+      if (active && tools.length && !active.permissions.length && !active.finishing && !active.stopped) {
+        const off = this.subscribe(id, event => {
+          if (event.type === "turn_ended" || event.type === "permission" ||
+            (event.type === "tool" && !tools.some(running))) decide(true);
+        });
+        active.waitingForTool = key;
+        this.emit(id, { type: "phase" });
+        try { if (!await decision) return { cancelled: true }; }
+        finally {
+          off();
+          active.waitingForTool = undefined;
+          if (this.active.get(id) === active) this.emit(id, { type: "phase" });
+        }
+      }
+      if (active && this.active.get(id) === active && !active.finishing && !active.stopped) {
+        active.interrupted = true;
+        void this.stop(id).catch(() => active.runtime?.kill());
+      }
+      await active?.finished;
+      const current = await this.store.get(id);
+      const last = (await this.store.messages(id)).at(-1);
+      if (!current || current.runtimeId !== config.id || last?.turnStartedAt !== startedAt || last.role !== "assistant")
+        throw new Conflict("当前轮次已结束");
+      return await this.start(current, text, config, files, update);
+    } finally { this.interruptions.delete(id); }
+  }
+
   async start(meta: SessionMeta, userText: string, config: RuntimeConfig, attachments: Attachment[] = [], revision?: TurnUpdate) {
     const kind = meta.kind ?? "main";
     if (this.active.has(meta.id)) throw new Conflict("已有一轮对话正在运行");
@@ -499,6 +580,10 @@ export class Runner {
         (active.peers ??= []).push(observeEdits(other));
         (other.peers ??= []).push(observeEdits(active));
       }
+      for (const script of this.scripts) if (overlapping(active.cwd, script.cwd)) {
+        (active.peers ??= []).push(script.evidence);
+        script.peers.push(observeEdits(active));
+      }
       // A worker writes only what its task allows, under a lock.
       active.writes = config.kind !== "openai-chat" && (active.worker ? Boolean(active.policy?.writes.length) : writesFiles(mode, Boolean(modeOption(known))));
       active.localReadOnly = !!profile?.localMode && !active.writes;
@@ -529,7 +614,7 @@ export class Runner {
         if (asked.length + 1 >= retitleTurn) { active.titleLine = ""; active.retitle = true; }
       }
       if (this.news && !active.worker) {
-        const { seq, edits } = await this.news(active.cwd, meta.editsSeen ?? ((await this.store.messages(meta.id)).length ? 0 : undefined));
+        const { seq, edits } = await this.news(active.cwd, meta.editsSeen ?? ((await this.store.messages(meta.id)).length ? 0 : undefined), meta);
         meta.editsSeen = seq;
         if (edits.length) userMessage.edits = [...userMessage.edits ?? [], ...edits];
       }
@@ -618,14 +703,17 @@ export class Runner {
       }
       const rules = meta.replyRules;
       const area = meta.fileArea;
-      const destinations = area && ("本会话文件夹是 " + area + "/。上传文件在 uploads/，讲解用图和画图脚本放 figures/，交付文件放 output/，中间文件放 tmp/，用到哪个才创建哪个。项目共享资料在 rymoux-files/shared/。项目需要的文件及用户指定位置的文件仍放在原位置。不要把会话文件放进项目根目录的 figures/、output/、tmp/、attachments/。需要历史用会话历史工具查询。");
-      const guidance = [destinations, rules.academic && rules.figures && settings.proactiveFigures !== false && proactiveFigures, rules.figures && (area ? figureFormats.replaceAll("figures/out/", area + "/figures/") : figureFormats), settings.inkColors !== false && inkGuidance,
-        settings.layeredReplies !== false && layerGuidance, commands && rxGuidance,
-        commands && this.hosts?.delegates(config) ? historyGuidance : plainHistoryGuidance,
-        commands && active.kind === "main" && this.hosts?.delegates(config) && this.hooks && await this.hooks.guide(meta), rules.language && languageRule].filter(Boolean).join("\n");
+      const tools = commands && !worker && this.hosts?.delegates(config);
+      const destinations = commands && area && ("本会话文件夹是 " + area + "/，按需使用 uploads/（上传）、figures/（图和脚本）、output/（交付）、tmp/（临时），不放项目根目录。共享资料在 rymoux-files/shared/。项目文件及指定路径保持原位。");
+      const guidance = [
+        destinations, commands && rules.academic && rules.figures && settings.proactiveFigures !== false && proactiveFigures,
+        rules.figures && figureFormats(commands, area),
+        settings.inkColors !== false && inkGuidance, settings.layeredReplies !== false && layerGuidance,
+        tools ? historyGuidance : plainHistoryGuidance, rules.language && languageRule,
+      ].filter(Boolean).join("\n");
       // Specs in use for the project and for this conversation go with the role (sent again only when they change).
       const inUse = active.worker ? [] : await activeSpecs(this.store, meta);
-      const replyRole = { ...selectedRole, instructions: [math, rules.academic && academicLayout, tableMath, fileScope, guidance, selectedRole.instructions,
+      const replyRole = { ...selectedRole, instructions: [math, rules.academic && academicLayout, tableMath, commands && fileScope, guidance, selectedRole.instructions,
         inUse.length > 0 && "以下规范对这个会话有效，回答时遵守：\n" + inUse.map(specBlock).join("\n")].filter((part) => part !== false).join("\n") };
       const roleHash = createHash("sha256").update(JSON.stringify(replyRole)).digest("hex");
       if (active.stopped) { status = "cancelled"; return; }
@@ -642,6 +730,19 @@ export class Runner {
         if (live?.runtime === runtime && live.id === binding.nativeSessionId) nativeId = live.id;
         else if (await runtime.restore?.(binding)) nativeId = binding.nativeSessionId;
       }
+      // Task hints do not change the role hash. Remember them only for the native session that saw them.
+      const sentHints = new Set(nativeId && binding ? binding.sentHints : []);
+      const hints: string[] = [];
+      if (!worker && commands && !active.localReadOnly && !sentHints.has("rx") &&
+          /测试|构建|编译|打包|运行命令|\b(?:tests?|build|compile|lint|latex|npm|cargo|pytest)\b/i.test(user.content)) {
+        hints.push(rxGuidance);
+        sentHints.add("rx");
+      }
+      if (tools && active.kind === "main" && this.hooks && !sentHints.has("delegate") &&
+          /并行|分工|下派|委派|子代理|多代理|\b(?:parallel|swarm|delegate|subagents?)\b/i.test(user.content)) {
+        hints.push(await this.hooks.guide(meta));
+        sentHints.add("delegate");
+      }
       const paths = (user.attachments ?? []).map(({ path }) => "[附件: " + path + "]");
       const history = (await this.store.messages(meta.id)).filter(({ id }) => id !== user.id);
       // The same view again, to an agent that still has it, is only mentioned.
@@ -652,7 +753,7 @@ export class Runner {
       const requestRequirements = system.turnReview && active.kind === "main" && meta.requirements !== undefined
         ? meta.requirements ? "用户设置的当前要求（取代此前的要求清单，不改变权限，本条新指示优先）：\n" + meta.requirements + "\n\n"
           : "用户已清空此前的要求清单，原清单不再生效。\n" : "";
-      const request = [user.origin === "delegation" && "[" + reportLabel + "，不是用户发言]", user.content, ...paths, editsNote(user.edits), viewed,
+      const request = [history.at(-1)?.stopReason === "interjected" && "[上一条回复被用户打断。如果用户改变方向，以新要求为准。如果是补充或提问，先处理本条，再继续未完成的任务。已完成的操作不要重复。]", user.origin === "delegation" && "[" + reportLabel + "，不是用户发言]", user.content, ...paths, editsNote(user.edits), viewed,
         once.length > 0 && "这条消息按以下规范处理：\n" + once.map(specBlock).join("\n")].filter(Boolean).join("\n");
       let promptText = requestBlock(request, requestRequirements);
       let memory: string | undefined;
@@ -700,6 +801,10 @@ export class Runner {
         }
         // MEM1: no core memory is injected any more; the model searches the original history when it needs it.
       }
+      if (hints.length) {
+        promptText = hints.join("\n") + "\n\n" + promptText;
+        if (sentContext) sentContext = promptText;
+      }
       if (meta.parentId && parentSyncedSeq !== undefined) {
         const parent = await this.store.get(meta.parentId);
         // What *this* agent has seen of the main session: another agent catching up in this side session does not count.
@@ -730,7 +835,7 @@ export class Runner {
       active.nativeId = nativeId;
       if (noFiles) this.bindings.delete(bindingKey);
       else {
-        nextBinding = { runtimeId: config.id, nativeSessionId: nativeId, cwd, roleHash, agentsMdMtime, inFlight: false, lastSyncedSeq: 0 };
+        nextBinding = { runtimeId: config.id, nativeSessionId: nativeId, cwd, roleHash, agentsMdMtime, inFlight: false, lastSyncedSeq: 0, ...(sentHints.size && { sentHints: [...sentHints] }) };
         this.bindings.set(bindingKey, { id: nativeId, runtime });
       }
       const requested = meta.configChoices[config.id] ?? {};
@@ -845,6 +950,7 @@ export class Runner {
           fileWarning(reason);
         }
         let changes: Message["changes"];
+        const edited = active.tools.flatMap(tool => tool.status === "completed" ? active.editPaths?.get(tool.id) ?? [] : []);
         const delivered = active.kind === "main" ? this.hooks?.delivered(meta.id) : undefined;
         if (snapshot) {
           try {
@@ -853,7 +959,6 @@ export class Runner {
             const { store: versions } = snapshot, outside = versions.gitDir !== undefined;
             const before = overlay.length && !outside ? await overlayTree(versions.root, snapshot.before, overlay) : snapshot.before;
             const after = await versionOf(versions, system.turnReview ? omitted : undefined);
-            const edited = active.peers && active.tools.flatMap((tool) => tool.status === "completed" ? active.editPaths?.get(tool.id) ?? [] : []);
             if (after) changes = await turnChanges(versions, before, after, omitted, { peers: active.peers, edited, cwd: active.cwd!, handEdits: active.handEdits });
             if (after && after !== before) await keep(versions, user.id, before, after);
           }
@@ -864,19 +969,20 @@ export class Runner {
         if (areaReady) {
           try {
             const workdir = this.store.workspace(meta);
+            const accept = deliveryFilter(active, meta.fileArea, edited);
             if (figuresBefore) figures = await turnFigures(workdir, figuresBefore,
-              [...active.toolPaths, ...involvedPaths([{ tools: active.tools }])], figureStart, active.text, meta.fileArea);
-            if (filesBefore) files = [...await turnFiles(workdir, filesBefore, figures, active.text, meta.fileArea).catch(() => []),
-              ...await writtenElsewhere(workdir, active.written, active.startedAt).catch(() => [])].slice(0, 30);
+              [...active.toolPaths, ...involvedPaths([{ tools: active.tools }])], figureStart, active.text, meta.fileArea, accept);
+            if (filesBefore) files = [...await turnFiles(workdir, filesBefore, figures, active.text, meta.fileArea, accept).catch(() => []),
+              ...await writtenElsewhere(workdir, [...active.written].filter(accept), active.startedAt).catch(() => [])].slice(0, 30);
             if (meta.cwd && active.cwd) await this.made?.(active.cwd, [...files, ...figures].filter((path) => !isAbsolute(path) && resultFile.test(path)),
-              (path) => !filesBefore?.has(path) && !figuresBefore?.has(path), files.some((path) => codeFile.test(path)));
+              (path) => !filesBefore?.has(path) && !figuresBefore?.has(path), files.some((path) => codeFile.test(path)), meta);
           } catch (reason) {
             if (!system.turnReview) throw reason;
             fileWarning(reason);
           }
         }
         const reply = record("assistant", active.text, {
-          ...(system.turnReview && { turnStartedAt: active.startedAt, stopReason }),
+          ...(system.turnReview && { turnStartedAt: active.startedAt, stopReason: active.interrupted ? "interjected" : stopReason }),
           runtimeId: config.id, roleName, model, status, error, sentContext, session, usage: active.usage, tools: active.tools.length ? active.tools : undefined,
           ...(figures.length ? { figures } : {}), ...(files.length ? { files } : {}), ...(changes && { changes }),
           ...((active.delegations.length || delivered?.notes.length) && { delegations: [...active.delegations, ...delivered?.notes ?? []] }),
@@ -976,6 +1082,7 @@ export class Runner {
     finally { if (system.turnReview) await this.hooks?.finishWrites(); }
   }
   close() {
+    for (const pending of this.interruptions.values()) pending.decide(false);
     if (system.turnReview) this.hooks?.stopScheduling();
     this.closing?.();
     for (const runtime of this.runtimes.values()) runtime.kill();

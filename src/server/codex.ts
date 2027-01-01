@@ -108,6 +108,7 @@ export class CodexRuntime implements Runtime {
   private closed?: ChildProcessWithoutNullStreams;
   private peer?: ReturnType<typeof appServerConnection>;
   private models: Model[] = [];
+  private voice = false;
   private selected = new Map<string, { model?: string; effort?: string; mode?: string }>();
   private pending = new Map<string, (decision: Decision) => void>();
   private commentary = new Map<string, string>();
@@ -126,7 +127,9 @@ export class CodexRuntime implements Runtime {
 
   private async connect(cwd: string) {
     if (this.alive && this.peer) return this.peer;
-    const { file, args } = system.launch(this.config.command!, [...this.config.args ?? [], ...codexMcpArgs(this.host)]);
+    const { file, args } = system.launch(this.config.command!, [...this.config.args ?? [], ...codexMcpArgs(this.host),
+      ...this.voice ? ["-c", "mcp_servers={}", "-c", "agents.enabled=false", "-c", 'web_search="disabled"',
+        ...["apps", "plugins", "hooks", "memories", "shell_tool", "unified_exec", "multi_agent", "multi_agent_v2"].flatMap(flag => ["--disable", flag])] : []]);
     const child = spawn(file, args, {
       cwd, env: agentEnv(this.host), shell: false, stdio: ["pipe", "pipe", "pipe"],
     });
@@ -184,7 +187,7 @@ export class CodexRuntime implements Runtime {
       let cursor: string | null = null;
       const models: Model[] = [];
       do {
-        const page: ModelListResponse = await peer.agent.request<ModelListResponse, ModelListParams>("model/list", { cursor, includeHidden: false });
+        const page: ModelListResponse = await peer.agent.request<ModelListResponse, ModelListParams>("model/list", { cursor, includeHidden: this.voice });
         models.push(...page.data);
         cursor = page.nextCursor;
       } while (cursor);
@@ -212,6 +215,11 @@ export class CodexRuntime implements Runtime {
       }
       return;
     }
+    if (system.turnReview && (item.type === "sleep" || item.type === "imageView" || item.type === "webSearch" ||
+      item.type === "imageGeneration" || item.type === "dynamicToolCall" || item.type === "collabAgentToolCall")) {
+      this.emit({ type: "tool", id: item.id, status, title: item.type === "dynamicToolCall" ? item.tool : "工具" });
+      return;
+    }
     if (item.type === "fileChange") this.itemPaths.set(item.id, item.changes.map(({ path }) => path));
     if (item.type === "mcpToolCall") {
       this.emit({ type: "tool", id: item.id, title: item.server + ": " + item.tool, status: item.status === "failed" ? "failed" : status });
@@ -228,12 +236,26 @@ export class CodexRuntime implements Runtime {
   }
 
   private permission(params: { threadId: string; turnId: string }, title: string, detail: { kind?: string; paths?: string[]; command?: string } = {}): Promise<Decision> {
-    if (!this.matches(params) || this.active?.interrupted) return Promise.resolve("cancel");
+    if (this.voice || !this.matches(params) || this.active?.interrupted) return Promise.resolve("cancel");
     const requestId = "codex-" + ++this.sequence;
     return new Promise((resolve) => {
       this.pending.set(requestId, resolve);
       this.emit({ type: "permission", permission: { requestId, title, input: params, options: decisions, ...detail } });
     });
+  }
+
+  async startVoice(cwd: string, instructions: string) {
+    this.voice = true;
+    const peer = await this.connect(cwd);
+    const model = this.models.find(m => m.inputModalities.includes("audio"));
+    if (!model) throw new Error("Codex 未提供支持音频输入的模型");
+    const { thread } = await peer.agent.request<ThreadStartResponse, ThreadStartParams>("thread/start", {
+      cwd, model: model.model, ephemeral: true, sandbox: "read-only", approvalPolicy: "never",
+      baseInstructions: instructions, developerInstructions: instructions,
+      config: { project_doc_max_bytes: 0, web_search: "disabled", mcp_servers: {}, agents: { enabled: false } },
+    });
+    this.selected.set(thread.id, { model: model.model, effort: model.supportedReasoningEfforts[0]?.reasoningEffort });
+    return thread.id;
   }
 
   async start(cwd: string) {
@@ -275,13 +297,14 @@ export class CodexRuntime implements Runtime {
     return this.options;
   }
 
-  async prompt(id: string, input: TurnInput) {
+  async prompt(id: string, input: TurnInput, audio?: string) {
     const peer = this.peer!;
     const choice = this.selected.get(id) ?? {};
     const model = this.models.find((item) => item.model === choice.model) ?? this.models.find((item) => item.isDefault);
     const level = model?.supportedReasoningEfforts.find((entry) => entry.reasoningEffort === choice.effort);
     const workspaceWrite = choice.mode === "workspace-write" || choice.mode === "untrusted";
     const blocks: UserInput[] = [{ type: "text", text: input.text, text_elements: [] }];
+    if (this.voice && audio) blocks.push({ type: "audio", url: audio });
     if (model?.inputModalities.includes("image")) {
       for (const attachment of input.attachments.filter(({ kind }) => kind === "image")) {
         const file = await accessibleFile(input.cwd, attachment.path);
@@ -295,7 +318,7 @@ export class CodexRuntime implements Runtime {
       const { turn } = await peer.agent.request<TurnStartResponse, TurnStartParams>("turn/start", {
         threadId: id, input: blocks,
         model: model?.model, effort: level?.reasoningEffort,
-        approvalPolicy: choice.mode === "untrusted" ? "untrusted" : "on-request", approvalsReviewer: "user",
+        approvalPolicy: this.voice ? "never" : choice.mode === "untrusted" ? "untrusted" : "on-request", approvalsReviewer: "user",
         sandboxPolicy: workspaceWrite
           ? { type: "workspaceWrite", writableRoots: [input.cwd, ...this.host?.writableRoots ?? []], networkAccess: false, excludeSlashTmp: true, excludeTmpdirEnvVar: true }
           : { type: "readOnly", networkAccess: false },

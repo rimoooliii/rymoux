@@ -45,35 +45,36 @@ export class Runs {
   private active = new Map<string, { child?: ChildProcess; stopped: boolean }>();
   running(session: string) { return this.active.has(session); }
   /** Runs `command` and streams its output as JSON lines, ending with how it went. A page that goes away stops it. */
-  start(session: string, root: string, command: string, ignore: (path: string) => boolean, finished: (files: string[], before: Map<string, number>) => Promise<unknown>) {
+  start(session: string, root: string, command: string, ignore: (path: string) => boolean, finished: (files: string[], before: Map<string, number>) => Promise<unknown>, watch: { accept(path: string): boolean; close(): void }) {
     const started = Date.now(), encoder = new TextEncoder();
     const run: { child?: ChildProcess; stopped: boolean } = { stopped: false };
     // Taken at once: a second click finds it running.
     this.active.set(session, run);
     return new ReadableStream<Uint8Array>({
       start: async (controller) => {
-        const send = (line: RunLine) => { try { controller.enqueue(encoder.encode(JSON.stringify(line) + "\n")); } catch { /* the page is gone; cancel() stops the run */ } };
-        const before = await outputs(root, ignore);
-        if (run.stopped) { this.active.delete(session); send({ exit: null, stopped: true, ms: 0, files: [] }); try { controller.close(); } catch { /* cancelled */ } return; }
-        const { file, args, options, env } = system.run(command);
-        const child = run.child = spawn(file, args, { ...options, cwd: root, shell: false, stdio: ["ignore", "pipe", "pipe"], env: { ...agentEnv(), PYTHONUNBUFFERED: "1", ...env } }) as ChildProcessByStdio<null, Readable, Readable>;
-        let waiting = "", timer: ReturnType<typeof setTimeout> | undefined;
-        const flush = () => { clearTimeout(timer); timer = undefined; if (waiting) send({ out: waiting }); waiting = ""; };
-        for (const stream of [child.stdout, child.stderr]) {
-          stream.setEncoding("utf8");
-          // A program that prints without end must not fill the page: between two sends only the last part counts.
-          stream.on("data", (text: string) => { waiting = (waiting + text).slice(-100_000); timer ??= setTimeout(flush, 80); });
-        }
-        const exit = await new Promise<number | null>((resolve) => {
-          child.once("error", (error) => { waiting += error.message + "\n"; resolve(127); });
-          child.once("close", (code) => resolve(code));
-        });
-        flush();
-        this.active.delete(session);
-        const files = [...await outputs(root, ignore)].filter(([path, mtime]) => before.get(path) !== mtime).sort((a, b) => b[1] - a[1]).map(([path]) => path).slice(0, 50);
-        if (exit === 0) await finished(files, before);
-        send({ exit, stopped: run.stopped, ms: Date.now() - started, files });
-        try { controller.close(); } catch { /* cancelled */ }
+        try {
+          const send = (line: RunLine) => { try { controller.enqueue(encoder.encode(JSON.stringify(line) + "\n")); } catch { /* the page is gone; cancel() stops the run */ } };
+          const before = await outputs(root, ignore);
+          if (run.stopped) { send({ exit: null, stopped: true, ms: 0, files: [] }); try { controller.close(); } catch { /* cancelled */ } return; }
+          const { file, args, options, env } = system.run(command);
+          const child = run.child = spawn(file, args, { ...options, cwd: root, shell: false, stdio: ["ignore", "pipe", "pipe"], env: { ...agentEnv(), PYTHONUNBUFFERED: "1", ...env } }) as ChildProcessByStdio<null, Readable, Readable>;
+          let waiting = "", timer: ReturnType<typeof setTimeout> | undefined;
+          const flush = () => { clearTimeout(timer); timer = undefined; if (waiting) send({ out: waiting }); waiting = ""; };
+          for (const stream of [child.stdout, child.stderr]) {
+            stream.setEncoding("utf8");
+            // A program that prints without end must not fill the page: between two sends only the last part counts.
+            stream.on("data", (text: string) => { waiting = (waiting + text).slice(-100_000); timer ??= setTimeout(flush, 80); });
+          }
+          const exit = await new Promise<number | null>((resolve) => {
+            child.once("error", (error) => { waiting += error.message + "\n"; resolve(127); });
+            child.once("close", (code) => resolve(code));
+          });
+          flush();
+          const files = [...await outputs(root, ignore)].filter(([path, mtime]) => before.get(path) !== mtime && watch.accept(path)).sort((a, b) => b[1] - a[1]).map(([path]) => path).slice(0, 50);
+          if (exit === 0) await finished(files, before);
+          send({ exit, stopped: run.stopped, ms: Date.now() - started, files });
+          try { controller.close(); } catch { /* cancelled */ }
+        } finally { watch.close(); this.active.delete(session); }
       },
       cancel: () => { this.stop(session); },
     });

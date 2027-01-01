@@ -4,7 +4,7 @@ Windows 发布分支包含界面（`src/web`）、服务端（`src/server`）、
 
 - 系统要求：Windows 10 1809 或更高、64 位（x64）。
 - 程序在 `%LOCALAPPDATA%\Programs\Rymoux`，数据在 `%LOCALAPPDATA%\Rymoux`。早期版本在凭据管理器保存的直连密钥不再读取或改写。卸载不删数据。
-- 正式版 [Windows 0.0.2](https://github.com/rimoooliii/rymoux/releases/tag/windows-v0.0.2) 使用独立标签 `windows-v0.0.2`。Intel 和 AMD 的 x64 电脑使用同一个安装包。下载后核对同名的 `.sha256` 文件。
+- 正式版 [Windows 0.1.0](https://github.com/rimoooliii/rymoux/releases/tag/windows-v0.1.0) 使用独立标签 `windows-v0.1.0`。Intel 和 AMD 的 x64 电脑使用同一个安装包。下载后核对同名的 `.sha256` 文件。
 - 升级后仅启动主窗口。旧版的语言、缩放和会话数据保留。托盘菜单提供打开窗口、新会话、设置、快捷键和退出。
 
 ## 功能对照表
@@ -17,7 +17,7 @@ Windows 发布分支包含界面（`src/web`）、服务端（`src/server`）、
 | 撤回、恢复和刷新差异 | 临时项目及 WebKit 测试 | 缺少完整版本时跳过。手动编辑过、归属不明或之后改过的文件默认保留。恢复只处理实际撤回的文件 |
 | 保留会话并回收项目 | 模拟回收及 WebKit 测试 | 先保存会话文件夹，主会话和侧栏保持可读。解除关联保留项目原件 |
 | 回复收尾与查询历史 | 模拟运行时 | 异常结束或保存失败不发送排队草稿。侧栏恢复失败时重新交接。长消息可分段续读，规范完整读回 |
-| 会话要求、排队和阅读恢复 | 示例窗口及定向测试 | 切换会话时保留阅读位置、代码标签和侧栏。排队只在当前轮成功结束后发送 |
+| 会话要求、排队和阅读恢复 | 示例窗口及定向测试 | 切换会话时保留阅读位置、代码标签和侧栏。Codex 和 Antigravity 支持插话，其他运行时排队只在当前轮成功结束后发送 |
 | 项目授权范围、命令结果 | 模拟数据 | 展示操作、项目和期限。Codex 提供退出码时显示数字，缺失时不推断执行成功 |
 | 安装、开始菜单、卸载后保留数据 | 已自动测试 | 静默安装；安装向导的界面只能在真机看 |
 | 首次启动显示各家安装和登录命令 | 服务端已自动测试 / 界面只能在真机测 | 命令本身没有执行过 |
@@ -160,7 +160,7 @@ Codex 可直接使用商店版桌面应用附带的 CLI。Antigravity 需要 agy
 
 ### 20. 当前要求、排队和命令记录
 <!-- 涉及：src/web/SessionPane.tsx, src/web/queued.ts, src/web/Composer.tsx, src/web/Message.tsx, src/web/PermissionCard.tsx, src/web/drafts.ts, src/server/runner.ts, src/server/codex.ts, src/server/index.ts -->
-用模拟运行时。主会话标题菜单保存两行要求，恢复对话后检查请求，清空并再次核对。在回复中按 Enter 排队，模拟完成、停止、出错和修改草稿。核对只发送一次。检查临时项目授权卡的目录、范围和期限，确认编辑前的命令记录与新的退出码区分显示。
+用模拟运行时。主会话标题菜单保存两行要求，恢复对话后检查请求，清空并再次核对。在 Claude Code 或 DeepSeek Harness 回复中按 Enter 排队，模拟完成、停止、出错和修改草稿。核对只发送一次。检查临时项目授权卡的目录、范围和期限，确认编辑前的命令记录与新的退出码区分显示。
 
 ### 21. 会话之间的布局和阅读位置
 <!-- 涉及：src/web/App.tsx, src/web/places.ts, src/web/ReadingRail.tsx, src/web/SettingsPanel.tsx, desktop/windows/tauri.conf.json -->
@@ -234,3 +234,9 @@ Codex 可直接使用商店版桌面应用附带的 CLI。Antigravity 需要 agy
 ### 0.0.2 同版本更新检查（src/server/index.ts、src/web/App.tsx）
 
 退出旧版并覆盖安装。新建会话，发出首条消息后立即打开代码栏，确认聊天仍可见，关闭代码栏后草稿仍在。有、无工作目录各测一次。有目录时检查文件列表。启动入口不缓存，代码栏与主页面一起加载。
+
+### 0.1.0 检查
+
+- `src/web/Composer.tsx`、`useVoice.ts`、`Specs.tsx`、`src/server/voice.ts`　确认右 Ctrl 单按和麦克风按钮、自动关麦、输入法、转写重试、润色还原和自定义语音规范。
+- `src/web/SessionPane.tsx`、`src/server/runner.ts`　两个运行时在输出、等待权限、执行命令时插话，核对取消、立即打断、附件和切换会话只发送一次。
+- `src/server/folders.ts`、`run.ts`、`src/web/KnowledgePanel.tsx`、`PermissionCard.tsx`　检查同目录多会话的结果归属、收藏图片缩放、长公式和授权按钮。
