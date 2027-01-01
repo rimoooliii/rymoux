@@ -25,8 +25,8 @@ English · [中文](README.zh-CN.md) · [Website](https://rimoooliii.github.io/r
 
 - **Switch agents without losing the thread.** Codex, Claude Code, Antigravity (Gemini) and DeepSeek Harness can take over from one another in the same conversation. The last few rounds, the files involved and the Git changes are handed over, and anything earlier can be looked up.
 - **Select a passage, quote it or ask aside.** Wherever an answer raises a question, select that part: quote it in your reply, or take it to the side panel and leave the conversation as it is.
-- **Speak instead of typing.** In Codex conversations on the Mac, press the right ⌥ by itself and talk; the words appear at every pause. They are tidied lightly, or put the way you choose, such as a precise prompt, and one click brings back what you said.
-- **Break in at any time.** On the Mac, what you send during a reply reaches the agent at once: it stops and follows the new direction. A running command is left to finish first, unless you would rather not wait.
+- **Speak instead of typing.** In Codex conversations, tap right ⌥ on Mac or right Ctrl on Windows and talk. The words appear at every pause. They are tidied lightly, or put the way you choose, such as a precise prompt, and one click brings back what you said.
+- **Break in at any time.** On Mac, and in Codex and Antigravity on Windows, press Enter during a reply to change direction or ask a question. A running command is left to finish first, unless you would rather not wait.
 - **One answers, another checks.** A second agent reviews the result independently in the side panel, side by side with the first.
 - **For research as well as engineering.** Formulas set like a book, figures inside the answer, PDFs beside it, and export to PDF and LaTeX. Code, terminal and web preview sit next to the conversation.
 - **Light.** No Electron: Swift on the Mac, Rust with Tauri on Windows. No model and no agent is bundled; the interface is all it brings.
@@ -63,7 +63,7 @@ The commands to install and sign in are in Rymoux under Settings → Runtime.
 | System | Requirements | Download |
 |---|---|---|
 | Mac | macOS 13 or later, Apple silicon | [Mac 0.1.0](https://github.com/rimoooliii/rymoux/releases/tag/mac-v0.1.0) |
-| Windows | Windows 10 1809 or later, 64-bit (x64) | [Windows 0.0.2](https://github.com/rimoooliii/rymoux/releases/tag/windows-v0.0.2) |
+| Windows | Windows 10 1809 or later, 64-bit (x64) | [Windows 0.1.0](https://github.com/rimoooliii/rymoux/releases/tag/windows-v0.1.0) |
 
 **Mac**: open the disk image and drag Rymoux to Applications. The app is not notarised by Apple. If macOS stops it the first time, go to System Settings → Privacy & Security and click Open Anyway.
 
@@ -82,7 +82,7 @@ Each download has a `.sha256` file of the same name to check it against. To upda
 | New conversation | <kbd>⌘</kbd> <kbd>N</kbd> | <kbd>Ctrl</kbd> <kbd>N</kbd> |
 | Switch agent and model | <kbd>⌘</kbd> <kbd>⇧</kbd> <kbd>I</kbd> | <kbd>Ctrl</kbd> <kbd>Shift</kbd> <kbd>I</kbd> |
 | Code column | <kbd>⌘</kbd> <kbd>J</kbd> | <kbd>Ctrl</kbd> <kbd>J</kbd> |
-| Dictate, in Codex conversations | the right <kbd>⌥</kbd> by itself | not yet |
+| Dictate, in Codex conversations | the right <kbd>⌥</kbd> by itself | Tap right <kbd>Ctrl</kbd> |
 | Side panel | <kbd>⌘</kbd> <kbd>.</kbd> | <kbd>Ctrl</kbd> <kbd>Shift</kbd> <kbd>A</kbd> |
 | Changes | <kbd>⌘</kbd> <kbd>⇧</kbd> <kbd>D</kbd> | <kbd>Ctrl</kbd> <kbd>Shift</kbd> <kbd>D</kbd> |
 | Search every conversation | <kbd>⌘</kbd> <kbd>K</kbd> | <kbd>Ctrl</kbd> <kbd>K</kbd> |
@@ -91,7 +91,7 @@ Each download has a `.sha256` file of the same name to check it against. To upda
 ## Data and privacy
 
 - Conversations and settings are files on your computer: in `~/.local-ai-client` on the Mac, in `%LOCALAPPDATA%\Rymoux` on Windows. There is no Rymoux account and no cloud server.
-- What you send goes to the provider of the model you choose, under its terms. Dictation is written down by the Codex you are signed in to; the microphone is on only while you record, and the recording is deleted from your Mac afterwards.
+- What you send goes to the provider of the model you choose, under its terms. Dictation is written down by the Codex you are signed in to; the microphone is on only while you record, and the recording is removed from your device after transcription. On Windows, unfinished recordings stay in the local draft until you retry or discard them.
 - Rymoux never extracts login tokens and writes nothing to `~/.claude` or `~/.codex`.
 - The local service listens on `127.0.0.1` only.
 

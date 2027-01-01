@@ -25,8 +25,8 @@ Mac 和 Windows 上的 agent 工作台。做研究，写代码，读书写作。
 
 - **换 agent，上下文不断。** Codex、Claude Code、Antigravity（Gemini）和 DeepSeek Harness 可以在同一个会话里接力。最近几轮原文、涉及的文件和 Git 变动会一起交接，更早的内容随时能查回。
 - **选中一段，引用，或问侧栏。** 回答里哪里有疑问，就选中哪里：引用到输入框，或者拿到侧栏去问，主对话不受打扰。
-- **开口就能写。** Mac 版的 Codex 会话里，单按右边的 ⌥，边说边出字。口头禅和口误会轻轻理掉，也可以选一种润色，比如写成专业提示词；不满意，一键还原成原话。
-- **随时打断。** Mac 版里，回复途中发出的消息马上送到，agent 停下来，照新的方向接着做。正在跑的命令会先跑完，不想等也可以立刻打断。
+- **开口就能写。** 在 Codex 会话里，Mac 单按右 ⌥，Windows 单按右 Ctrl，边说边出字。口头禅和口误会轻轻理掉，也可以选一种润色，比如写成专业提示词；不满意，一键还原成原话。
+- **随时打断。** Mac 版和 Windows 版的 Codex、Antigravity 会话都支持在回复途中按 Enter 插话。正在跑的命令会先跑完，不想等也可以立刻打断。
 - **一个作答，另一个核对。** 侧栏里让第二个 agent 独立检查，两份结果并排看。
 - **为科研，也为工程。** 公式排得像书，图画在回答里，PDF 在旁边看，写完可以导出 PDF 和 LaTeX。代码、终端和网页预览，就在对话旁边。
 - **轻巧。** 不用 Electron：Mac 版用 Swift，Windows 版用 Rust 和 Tauri。它不带模型，也不捆绑任何 agent，只做好界面这一件事。
@@ -63,7 +63,7 @@ Rymoux 不带模型，它调用你电脑上装好并登录的 agent，用量算�
 | 系统 | 要求 | 下载 |
 |---|---|---|
 | Mac | macOS 13 或更高，Apple 芯片 | [Mac 0.1.0](https://github.com/rimoooliii/rymoux/releases/tag/mac-v0.1.0) |
-| Windows | Windows 10 1809 或更高，64 位（x64） | [Windows 0.0.2](https://github.com/rimoooliii/rymoux/releases/tag/windows-v0.0.2) |
+| Windows | Windows 10 1809 或更高，64 位（x64） | [Windows 0.1.0](https://github.com/rimoooliii/rymoux/releases/tag/windows-v0.1.0) |
 
 **Mac**：打开 dmg，把 Rymoux 拖进 Applications（应用程序）。安装包没有经过 Apple 公证，第一次打开被拦住时，到“系统设置 → 隐私与安全性”，点“仍要打开”。
 
@@ -82,7 +82,7 @@ Rymoux 不带模型，它调用你电脑上装好并登录的 agent，用量算�
 | 新会话 | <kbd>⌘</kbd> <kbd>N</kbd> | <kbd>Ctrl</kbd> <kbd>N</kbd> |
 | 换 agent 和模型 | <kbd>⌘</kbd> <kbd>⇧</kbd> <kbd>I</kbd> | <kbd>Ctrl</kbd> <kbd>Shift</kbd> <kbd>I</kbd> |
 | 代码栏 | <kbd>⌘</kbd> <kbd>J</kbd> | <kbd>Ctrl</kbd> <kbd>J</kbd> |
-| 语音输入，在 Codex 会话里 | 单按右边的 <kbd>⌥</kbd> | 暂无 |
+| 语音输入，在 Codex 会话里 | 单按右边的 <kbd>⌥</kbd> | 单按右边的 <kbd>Ctrl</kbd> |
 | 协作侧栏 | <kbd>⌘</kbd> <kbd>.</kbd> | <kbd>Ctrl</kbd> <kbd>Shift</kbd> <kbd>A</kbd> |
 | 看改动 | <kbd>⌘</kbd> <kbd>⇧</kbd> <kbd>D</kbd> | <kbd>Ctrl</kbd> <kbd>Shift</kbd> <kbd>D</kbd> |
 | 搜索全部对话 | <kbd>⌘</kbd> <kbd>K</kbd> | <kbd>Ctrl</kbd> <kbd>K</kbd> |
@@ -91,7 +91,7 @@ Rymoux 不带模型，它调用你电脑上装好并登录的 agent，用量算�
 ## 数据和隐私
 
 - 对话和设置是你电脑上的文件：Mac 在 `~/.local-ai-client`，Windows 在 `%LOCALAPPDATA%\Rymoux`。没有 Rymoux 账号，也没有云端服务器。
-- 你发出的内容会交给所选模型的服务商，按它们的条款处理。语音输入由你登录的 Codex 转成文字；只有录音时麦克风才打开，录音转完就从本机删除。
+- 你发出的内容会交给所选模型的服务商，按它们的条款处理。语音输入由你登录的 Codex 转成文字；只有录音时麦克风才打开，录音转完就从本机删除。Windows 上未完成的录音保存在本地草稿里，可以重试或丢弃。
 - Rymoux 不提取登录令牌，不改 `~/.claude` 和 `~/.codex`。
 - 本地服务只在 `127.0.0.1` 上监听。
 
