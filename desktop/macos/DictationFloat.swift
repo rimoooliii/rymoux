@@ -24,6 +24,7 @@ import WebKit
     private var asking: Timer?
     private var escape: EventHotKeyRef?
     private var escapeHandler: EventHandlerRef?
+    private var clicks: [Any] = []
     private weak var delegate: WKUIDelegate?
     private var origin: URL?
 
@@ -76,6 +77,7 @@ import WebKit
 
     func close() {
         listenForEscape(false)
+        watchClicks(false)
         asking?.invalidate(); watching?.stop(); watching = nil
         page?.setMicrophoneCaptureState(.none)
         page?.configuration.userContentController.removeAllScriptMessageHandlers(from: .page)
@@ -108,6 +110,17 @@ import WebKit
         let screen = NSScreen.screens.first { $0.frame.contains(NSEvent.mouseLocation) } ?? NSScreen.main
         if let area = screen?.visibleFrame { panel.setFrameOrigin(NSPoint(x: area.midX - panel.frame.width / 2, y: area.minY + 28)) }
         panel.orderFrontRegardless()
+        watchClicks(true)
+    }
+
+    /// A click anywhere but in the small window, in this program or another: the page decides whether it is done with.
+    private func watchClicks(_ watch: Bool) {
+        clicks.forEach(NSEvent.removeMonitor)
+        clicks = []
+        guard watch else { return }
+        let any: NSEvent.EventTypeMask = [.leftMouseDown, .rightMouseDown, .otherMouseDown]
+        let see: (NSEvent) -> Void = { [weak self] event in if let self, event.window !== self.panel { self.tell(["do": "outside"]) } }
+        clicks = [NSEvent.addGlobalMonitorForEvents(matching: any, handler: see), NSEvent.addLocalMonitorForEvents(matching: any) { see($0); return $0 }].compactMap { $0 }
     }
 
     private func tell(_ detail: [String: Any]) {
@@ -137,7 +150,11 @@ import WebKit
                 panel.setFrame(NSRect(x: old.midX - width / 2, y: old.minY, width: width, height: height), display: true)
             }
             replyHandler(nil, nil)
-        case "hide": listenForEscape(false); panel?.orderOut(nil); replyHandler(nil, nil)
+        // Where the pointer is over the small window. Its page is not told when it leaves: this program is in the background.
+        case "pointer":
+            let at = NSEvent.mouseLocation
+            replyHandler(panel?.frame.contains(at) == true ? [at.x, at.y] : nil, nil)
+        case "hide": listenForEscape(false); watchClicks(false); panel?.orderOut(nil); replyHandler(nil, nil)
         default: replyHandler(nil, "")
         }
     }

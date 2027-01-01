@@ -26,7 +26,7 @@ const { app, runner } = await createApp({ store, port, token: "t", factory: () =
   async edit(selection, request) { edits.push([selection, request]); return better.shift() ?? null; } } });
 const server = serve({ fetch: app.fetch, port, hostname: "127.0.0.1" });
 const browser = await webkit.launch();
-type World = { voice(loud: number): void; listening: number; field: string; there: string; marked: string; board: string; fixed: boolean; away: boolean; asked: string[]; size: number[]; hidden: boolean; later: number; state: { on: boolean; allowed: boolean } };
+type World = { voice(loud: number): void; listening: number; field: string; there: string; marked: string; board: string; fixed: boolean; away: boolean; asked: string[]; size: number[]; hidden: boolean; pointer: number[] | null; later: number; state: { on: boolean; allowed: boolean } };
 try {
   const context = await browser.newContext({ viewport: { width: 520, height: 130 }, deviceScaleFactor: 2 });
   await context.addInitScript("globalThis.__name = (value) => value");
@@ -34,7 +34,7 @@ try {
     const world = window as unknown as World & { webkit: unknown }, tracks: MediaStreamTrack[] = [];
     let loud: GainNode | undefined;
     const now = performance.now.bind(performance);
-    Object.assign(world, { field: "", there: "", marked: "", board: "", fixed: false, away: false, asked: [], size: [], hidden: true, later: 0, state: { on: false, allowed: false } });
+    Object.assign(world, { field: "", there: "", marked: "", board: "", fixed: false, away: false, asked: [], size: [], hidden: true, pointer: null, later: 0, state: { on: false, allowed: false } });
     performance.now = () => now() + world.later;
     Object.defineProperty(world, "listening", { get: () => tracks.filter(({ readyState }) => readyState === "live").length });
     world.voice = (value) => { if (loud) loud.gain.value = value; };
@@ -58,6 +58,7 @@ try {
         }
         if (message.do === "copy") { world.board = message.text; return true; }
         if (message.do === "size") world.size = [message.width, message.height];
+        if (message.do === "pointer") return world.pointer;
         if (message.do === "hide") world.hidden = true;
         return null;
       } } } };
@@ -103,9 +104,17 @@ try {
   await menu.locator("button", { hasText: "专业提示词" }).click(); await until("reworded", "field", "各位：会议时间：明天 16:00。");
   assert.deepEqual([await menu.count(), await choose.innerText()], [0, "专业提示词"]);
   assert.match(rules.at(-1)!, /专业名词/);
-  // It goes by itself, but not from under the pointer.
-  await page.mouse.move(60, 28); await page.waitForTimeout(6300); assert.equal(await see("hidden"), false);
-  await page.mouse.move(500, 120); await page.waitForTimeout(6300); assert.equal(await see("hidden"), true);
+  // It goes by itself, but not from under a pointer that moves over it. That has clicked here and is never said to have
+  // left, as in the Mac app in the background: where it is now has to be asked.
+  await put({ pointer: [60, 28] }); await page.waitForTimeout(3000); await put({ pointer: [64, 30] }); await page.waitForTimeout(3500); assert.equal(await see("hidden"), false);
+  await put({ pointer: null }); await page.waitForTimeout(6300); assert.equal(await see("hidden"), true);
+  // One that merely rests where it comes up does not keep it. A click elsewhere ends it at once, but not what is being said.
+  const outside = () => page.evaluate(() => { window.dispatchEvent(new CustomEvent("rymoux:float", { detail: { do: "outside" } })); });
+  words.push("先到这里。"); better.push("先到这里。"); await put({ field: "", pointer: [60, 28] }); await key(); await bars.waitFor(); await outside(); await speak();
+  await outside(); await until("still listening", "field", "先到这里。"); assert.deepEqual([await see("listening"), await see("hidden")], [1, false]);
+  await key(); await copies.waitFor(); await page.waitForTimeout(6300); assert.equal(await see("hidden"), true); await put({ pointer: null });
+  words.push("好的。"); better.push("好的。"); await put({ field: "" }); await key(); await bars.waitFor(); await speak(); await key(); await copies.waitFor(); await choose.click(); await menu.waitFor();
+  await outside(); await until("gone at once", "hidden", true); assert.deepEqual([await see("field"), await menu.count(), await float.locator("button").count()], ["好的。", 0, 0]);
 
   // One sentence is worded as chosen too. Edited since, it is the user's: the other version is only copied.
   words.push("再带上进度表。"); better.push("请携带进度表。");

@@ -16,7 +16,7 @@ import "./styles.css";
 
 /** `selection`: what was marked. `writable`: text can go in there. `secret`: a password field. */
 type Place = { secret?: true; selection?: string | null; writable?: boolean };
-type Told = { do: "key"; now: Place } | { do: "cancel" };
+type Told = { do: "key"; now: Place } | { do: "cancel" } | { do: "outside" };
 /** The two texts of what was done; `placed`: the one that is in the field now, undefined when it could not go there. */
 type Done = { before: string; after: string; placed?: "before" | "after" };
 const mac = <Answer,>(message: Record<string, unknown>) => desktopHandlers()!.float!.postMessage(message) as Promise<Answer>;
@@ -32,8 +32,8 @@ function Float() {
   const [done, setDone] = useState<Done>();
   const [note, setNote] = useState("");
   const [working, setWorking] = useState(false);
-  const [over, setOver] = useState(false);
   const [choosing, setChoosing] = useState(false);
+  const [copied, setCopied] = useState(false);
   const said = useRef(""), nowhere = useRef(false), busy = useRef(false), turn = useRef(0);
   const inserting = useRef<Promise<unknown>>(Promise.resolve());
 
@@ -84,6 +84,8 @@ function Float() {
   const told = useRef((_: Told) => {});
   told.current = (message) => {
     if (message.do === "cancel") { turn.current++; busy.current = false; setWorking(false); dictation.cancel(); hide(); return; }
+    // Done with it. While something is still being said or written down, a click elsewhere means nothing.
+    if (message.do === "outside") { if ((done || note) && !recording && !waiting && !busy.current) hide(); return; }
     if (recording) { void dictation.stop(); return; }
     if (waiting || busy.current) return;
     applyPreferences(); applyLanguage();
@@ -106,11 +108,21 @@ function Float() {
     if (was.current && !recording && !waiting && !busy.current && !done && !note) hide();
     was.current = recording || waiting > 0;
   }, [recording, waiting]);
+  // It goes by itself. The pointer keeps it only by moving over it: one that merely rests where it came up does not.
   useEffect(() => {
-    if ((!done && !note) || over || working || recording) return;
-    const timer = setTimeout(hide, lingering);
-    return () => clearTimeout(timer);
-  }, [done, note, over, working, recording]);
+    if ((!done && !note) || working || recording) return;
+    let timer: ReturnType<typeof setTimeout> | undefined, over = false;
+    const pointer = async () => (await mac<number[] | null>({ do: "pointer" }))?.join();
+    const wait = (before?: string) => {
+      timer = setTimeout(async () => {
+        const now = await pointer();
+        if (over) return;
+        if (now && now !== before) wait(now); else hide();
+      }, lingering);
+    };
+    void pointer().then((at) => { if (!over) wait(at); });
+    return () => { over = true; clearTimeout(timer); };
+  }, [done, note, working, recording, choosing, copied]);
 
   const other = done?.placed === "before" ? "after" : "before";
   /** One of the two texts for the other, or a third one in the place of both. */
@@ -129,7 +141,6 @@ function Float() {
       else { await copy(after); setShown(nowhere.current ? after : ""); setDone({ before: done.before, after }); setCopied(true); }
     })();
   };
-  const [copied, setCopied] = useState(false);
   useEffect(() => { if (!copied) return; const timer = setTimeout(() => setCopied(false), 1500); return () => clearTimeout(timer); }, [copied]);
 
   const box = useRef<HTMLDivElement>(null);
@@ -141,7 +152,7 @@ function Float() {
   }, []);
   const spinning = working || (!recording && waiting > 0 && failed === undefined);
   const failing = task?.selection ? say("这里换不了，改好的版本已复制") : say("这里换不了，润色后的版本已复制");
-  return <div ref={box} className="float-room" onMouseEnter={() => setOver(true)} onMouseLeave={() => setOver(false)}>
+  return <div ref={box} className="float-room">
     {choosing && done && !working && <div className="float-menu" role="menu" aria-label={say("换一种润色")}>{polishes.map(({ id, name }) =>
       <button key={id} type="button" role="menuitemradio" aria-checked={id === polish?.id} onClick={() => reword(id)}><span>{builtIn(name)}</span>{id === polish?.id && <Icon name="check" size={13} />}</button>)}</div>}
     <div className="float" role="status">
