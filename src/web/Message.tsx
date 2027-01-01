@@ -405,7 +405,8 @@ export const Message = memo(function Message({ item, runtime, modelLabel, stream
   const onPick = pickById && ((range: boolean) => pickById(item.id, range));
   const [copied, setCopied] = useState<"" | "ok" | "fail">("");
   const [preview, setPreview] = useState<{ src: string; name: string }>();
-  const status = item.status ? statusLabels[item.status] : "";
+  const label = item.status && statusLabels[item.status];
+  const status = item.stopReason === "interjected" ? say("插话，停在这里") : label && say(label);
   const conventions = useMemo(() => item.role === "assistant" ? splitConventions(item.content) : { body: item.content, conventions: [] }, [item.content, item.role]);
   const picking = onPick !== undefined;
   const pickProps = picking ? {
@@ -496,7 +497,7 @@ export const Message = memo(function Message({ item, runtime, modelLabel, stream
         <Icon name="agents" size={14} />{note.workers.length ? say("收到 {items} 的结果", { items }) : say("下派 {count} 项 · {items}", { count: note.items.length, items })}
         {files > 0 && say(" · 改了 {files} 个文件", { files })}{note.truncated ? say(" · 未全部完成") : ""}<Icon name="chevronRight" size={13} /></button>;
     })}
-    {status && <p role="status" className={"turn-status " + (item.status ?? "")}>{status && say(status)}{item.error ? " · " + inLanguage(item.error) : ""}</p>}
+    {status && <p role="status" className={"turn-status " + (item.status ?? "")}>{status}{item.error ? " · " + inLanguage(item.error) : ""}</p>}
     {!streaming && !picking && <div className={"message-actions" + (onRetry ? " latest" : "")}>
       {item.content && <button type="button" title={copied === "fail" ? say("复制失败") : say("复制 Markdown")} aria-label={say("复制")} onClick={async () => {
         try { await navigator.clipboard.writeText(plainLayers(item.content)); setCopied("ok"); }

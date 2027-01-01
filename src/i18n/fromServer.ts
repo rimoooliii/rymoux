@@ -1,6 +1,10 @@
 // What the server and the Mac app say, in English (see inLanguage in index.ts). They speak Chinese, which agents read too;
 // the page puts it into English where it is shown. {gaps} are recognised by the text around them.
 export const fromServer: Record<string, string | readonly [one: string, other: string]> = {
+  "Codex 未提供支持音频输入的模型": "Codex has no model with audio input",
+  "语音处理失败": "Couldn’t process speech",
+  "语音处理超时": "Speech processing timed out",
+  "当前轮次已结束": "This turn has already ended",
   // 会话与请求
   "未能发送桌面通知": "Could not send the desktop notification",
   "上一轮未能保存，请先发一条消息恢复会话": "The previous turn could not be saved. Send a message to resume this conversation.",

@@ -31,7 +31,7 @@ export function workspaceImagePath(value: string, cwd: string | undefined, origi
  * buttons, or a double click; drag to move the figure at any size; ← and → (or the arrows) step through the figures of the same
  * conversation, in reading order.
  */
-function ImageDialog({ src, label, open, close, from }: { src: string; label: string; open?: () => void; close: () => void; from?: HTMLElement | null }) {
+export function ImageDialog({ src, label, open, close, from }: { src: string; label: string; open?: () => void; close: () => void; from?: HTMLElement | null }) {
   const dialog = useRef<HTMLDialogElement>(null);
   const stage = useRef<HTMLDivElement>(null);
   const [figures] = useState(() => {

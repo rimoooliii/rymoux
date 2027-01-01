@@ -113,10 +113,10 @@ export async function fileSnapshot(root: string, limit = 30_000, area?: string) 
   await walk(root, 0);
   return snapshot;
 }
-export async function turnFiles(root: string, before: Map<string, number>, exclude: Iterable<string>, text: string, area?: string) {
+export async function turnFiles(root: string, before: Map<string, number>, exclude: Iterable<string>, text: string, area?: string, accept?: (path: string) => boolean) {
   const after = await fileSnapshot(root, undefined, area);
   const skip = new Set([...exclude, ...referencedPaths(root, text)]);
-  const files = [...after].filter(([path, mtime]) => !skip.has(path) && !path.startsWith(area ? area + "/figures/" : "figures/") && (before.has(path)
+  const files = [...after].filter(([path, mtime]) => !skip.has(path) && (!accept || accept(path)) && !path.startsWith(area ? area + "/figures/" : "figures/") && (before.has(path)
     ? before.get(path) !== mtime && (binaryDocuments.test(path) || isCode(path)) : true));
   // Documents, then text, then code, each newest first; a render that rewrote a whole site shows its first few.
   const rank = (path: string) => binaryDocuments.test(path) ? 0 : textDocuments.test(path) ? 1 : 2;
@@ -138,7 +138,7 @@ export async function writtenElsewhere(root: string, written: Iterable<string>, 
   return found.slice(0, 8);
 }
 
-export async function turnFigures(root: string, before: Map<string, number>, toolPaths: Iterable<string>, startedAt: number, text: string, area?: string) {
+export async function turnFigures(root: string, before: Map<string, number>, toolPaths: Iterable<string>, startedAt: number, text: string, area?: string, accept?: (path: string) => boolean) {
   const changed = new Map<string, number>();
   const after = await figureSnapshot(root, area);
   for (const [path, mtime] of after) if (mtime !== before.get(path)) changed.set(path, mtime);
@@ -153,7 +153,7 @@ export async function turnFigures(root: string, before: Map<string, number>, too
   }
   if (!changed.size) return [];
   for (const path of referencedPaths(root, text)) changed.delete(path);
-  return [...changed].sort(([a, first], [b, second]) => second - first || a.localeCompare(b)).slice(0, 6).map(([path]) => path);
+  return [...changed].filter(([path]) => !accept || accept(path)).sort(([a, first], [b, second]) => second - first || a.localeCompare(b)).slice(0, 6).map(([path]) => path);
 }
 
 export function referencedPaths(root: string, text: string) {

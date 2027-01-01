@@ -17,7 +17,7 @@ export interface Binding {
   agentsMdMtime?: number; inFlight: boolean;
 }
 /** lastSyncedSeq: this session's own messages the agent has seen; parentSyncedSeq (side sessions): main-session messages it has seen. */
-export type RuntimeBinding = Binding & { lastSyncedSeq: number; parentSyncedSeq?: number };
+export type RuntimeBinding = Binding & { lastSyncedSeq: number; parentSyncedSeq?: number; sentHints?: string[] };
 export type SessionKind = "main" | "side";
 export interface SessionMeta {
   id: string; title: string; cwd?: string; roleId: string; runtimeId: string;

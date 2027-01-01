@@ -7,7 +7,7 @@ import katex from "katex";
 import type { Attachment, Role, SessionMeta, SessionSummary } from "../server/types.js";
 import { api, type Inflight, type RuntimeInfo, type SessionView, type Status } from "./api.js";
 import { useStable } from "./hooks.js";
-import { isQueued, reconnectQueue, sendAfterTurn, unqueue, watchQueued } from "./queued.js";
+import { interruption, setInterruption, isQueued, reconnectQueue, sendAfterTurn, unqueue, watchQueued } from "./queued.js";
 import { subscribe } from "./stream.js";
 import { quotedText, splitQuoted, type Quoted } from "./quoted.js";
 import { Composer } from "./Composer.js";
@@ -217,6 +217,10 @@ export function SessionPane({ sessionId, status, roles, refreshStatus, refreshSe
     .map((runtime) => collaboration && runtime.sideOptions?.length ? { ...runtime, options: runtime.sideOptions } : runtime), [status?.runtimes, Boolean(collaboration)]);
   const sideDefault = runtimes.find(({ id, available }) => id !== collaboration?.parentRuntime && available) ?? runtimes[0];
   const runtimeId = meta?.runtimeId ?? runtimeOverride ?? (collaboration ? sideDefault?.id : previous?.runtimeId ?? status?.runtime?.id) ?? "";
+  const interject = Boolean(pageSystem.command && (runtimeId === "codex" || runtimeId === "google"));
+  const pending = useSyncExternalStore(watchQueued, () => interruption(sessionId));
+  const canAttach = !saving && !choosing && !pending && (!inflight || interject);
+  const decide = (send: boolean) => api(path + "/interruption", "POST", { key: pending?.key, send }).catch(report);
   const runtime = runtimes.find(({ id }) => id === runtimeId);
   const choices = supportedChoices(runtime?.options ?? [], (meta?.configChoices ?? draftChoices)[runtimeId] ?? {});
   const messages = view?.messages ?? emptyMessages;
@@ -351,7 +355,7 @@ export function SessionPane({ sessionId, status, roles, refreshStatus, refreshSe
   // First what it would touch, then the user's word; files changed again since stay as they are unless ticked.
   const undoTurn = useStable(async (message: string, redo: boolean) => {
     try {
-      await codeColumn.flush(collaboration?.parentId ?? sessionId, cwd);
+      await codeColumn.flush(collaboration?.parentId ?? sessionId);
       const { paths, later, blocked = [], uncertain = [], version } = await api<{
         paths: string[]; later: string[]; blocked?: string[]; uncertain?: string[]; version?: string;
       }>(path + "/undo", "POST", { message, redo, ...(pageSystem.command && { review: true }) });
@@ -460,12 +464,12 @@ export function SessionPane({ sessionId, status, roles, refreshStatus, refreshSe
     } catch (reason) { report(reason); }
     finally { setChoosing(false); }
   }
-  async function send(afterTurn = false) {
+  async function send(afterTurn = false, interrupt?: { key: string; startedAt: number }) {
     if (saving || choosing || (inflight && !afterTurn) || !runtimeId || (!draft.trim() && !files.length && !quotes.length && !editing?.attachments.length)) return;
     setSaving(true);
     setError("");
     try {
-      await codeColumn.flush(collaboration?.parentId ?? sessionId, cwd);
+      await codeColumn.flush(collaboration?.parentId ?? sessionId);
       if (runtimeId === "deepseek") await desktopHandlers()?.deepseekKey?.postMessage("unlock");
       if (!sessionId && !created.current) {
         created.current = await api<SessionMeta>("/sessions", "POST", { cwd, runtimeId, roleId: draftRole, choices, parentId: collaboration?.parentId });
@@ -500,8 +504,9 @@ export function SessionPane({ sessionId, status, roles, refreshStatus, refreshSe
       const text = [...quotes.map(quotedText), draft].filter(Boolean).join("\n\n");
       if (!sessionId && draftSpecs.length) created.current = await api<SessionMeta>(target, "PATCH", { specs: draftSpecs });
       // The user may have edited the file while an upload or the new conversation was being prepared.
-      if (pageSystem.command && (!sessionId || files.length || runtimeId === "deepseek")) await codeColumn.flush(collaboration?.parentId ?? sessionId, cwd);
-      await api(target + (replaces ? "/revise" : "/turns"), "POST", { ...(replaces && { messageId: replaces }), text, attachments, freshNative, ...(codeShown && codeSharing && { view: codeColumn.view(collaboration!.parentId, codeShown.files, codeShown.active) }), ...((replaces || onceSpecs.length) && { specs: onceSpecs }) });
+      if (pageSystem.command && (!sessionId || files.length || runtimeId === "deepseek")) await codeColumn.flush(collaboration?.parentId ?? sessionId);
+      const result = await api<{ cancelled?: boolean }>(target + (replaces ? "/revise" : "/turns"), "POST", { interrupt, ...(replaces && { messageId: replaces }), text, attachments, freshNative, ...(codeShown && codeSharing && { view: codeColumn.view(collaboration!.parentId, codeShown.files, codeShown.active) }), ...((replaces || onceSpecs.length) && { specs: onceSpecs }) });
+      if (result?.cancelled) return;
       setEditing(undefined);
       setOnceSpecs([]);
       const last = Object.fromEntries((runtime?.options ?? []).filter((item) => ["model", "model_config", "thought_level", "mode"].includes(item.category ?? ""))
@@ -522,11 +527,15 @@ export function SessionPane({ sessionId, status, roles, refreshStatus, refreshSe
   const sendQueued = useStable(() => send(true));
   const queued = useSyncExternalStore(watchQueued, () => isQueued(sessionId));
   function submit() {
-    if (queued || saving || choosing) return;
+    if (queued || saving || choosing || interruption(sessionId)) return;
     if (!inflight) { void send(); return; }
     if (pageSystem.command && sessionId && runtimeId && (draft.trim() || files.length || quotes.length)) {
       persist();
-      sendAfterTurn(sessionId, inflight.startedAt, sendQueued);
+      if (interject) {
+        const request = { startedAt: inflight.startedAt, key: crypto.randomUUID() };
+        setInterruption(sessionId, request);
+        void send(true, request).finally(() => setInterruption(sessionId));
+      } else sendAfterTurn(sessionId, inflight.startedAt, sendQueued);
     }
   }
   const startEdit = useStable((messageId: string) => {
@@ -548,7 +557,7 @@ export function SessionPane({ sessionId, status, roles, refreshStatus, refreshSe
     setSaving(true);
     setError("");
     try {
-      await codeColumn.flush(collaboration?.parentId ?? sessionId, cwd);
+      await codeColumn.flush(collaboration?.parentId ?? sessionId);
       const target = messages.at(-1)?.runtimeId ?? runtimeId;
       if (target === "deepseek") await desktopHandlers()?.deepseekKey?.postMessage("unlock");
       await api(path + "/revise", "POST", { messageId }); return true;
@@ -669,14 +678,14 @@ export function SessionPane({ sessionId, status, roles, refreshStatus, refreshSe
     </button>;
   const setMode = (id: string, value: string) => chooseOption(id, value);
 
-  const acceptsFiles = (event: ReactDragEvent) => event.dataTransfer.types.includes("Files") && !busy;
+  const acceptsFiles = (event: ReactDragEvent) => event.dataTransfer.types.includes("Files") && canAttach;
   return <main ref={pane} className={"main" + (fresh ? " fresh" : "") + (collaboration ? " side-session" : "")} inert={covered}
     onDragEnter={(event) => { if (!acceptsFiles(event)) return; event.preventDefault(); dragDepth.current++; setDropping(true); }}
     onDragOver={(event) => { if (acceptsFiles(event)) { event.preventDefault(); event.dataTransfer.dropEffect = "copy"; } }}
     onDragLeave={() => { dragDepth.current = Math.max(0, dragDepth.current - 1); if (!dragDepth.current) setDropping(false); }}
     onDrop={(event) => {
       dragDepth.current = 0; setDropping(false);
-      if (event.defaultPrevented || !event.dataTransfer.files.length || busy || selecting) return;
+      if (event.defaultPrevented || !event.dataTransfer.files.length || !canAttach || selecting) return;
       event.preventDefault();
       setFiles((previous) => [...previous, ...Array.from(event.dataTransfer.files)]);
       setFocusToken((value) => value + 1);
@@ -720,23 +729,24 @@ export function SessionPane({ sessionId, status, roles, refreshStatus, refreshSe
           onSelect={() => void exportChat(format, messages.filter(({ id }) => picked.includes(id)).map(({ id }) => id)).then(stopSelecting).catch(report)} />)}</>}
       </Dropdown>
     </div>{error && <ErrorNotice text={error} close={() => setError("")} />}</footer> :
-    <Composer sessionId={sessionId} quoted={quotes.length > 0 || Boolean(editing?.attachments.length)} draft={draft} files={files} update={(value) => {
+    <Composer voiceKey={pageSystem.command && runtimeId === "codex" ? draftKey : undefined} visible={visible} interject={interject} sessionId={sessionId} quoted={quotes.length > 0 || Boolean(editing?.attachments.length)} draft={draft} files={files} update={(value) => {
       unqueue(sessionId);
+      latest.current = { text: value, files };
       if (!value && draft) {
         markDraftCleared(draftKey);
         latest.current = { text: "", files };
       }
       setDraft(value);
-    }} attach={(next) => { if (!busy) setFiles((previous) => [...previous, ...next]); }}
+    }} attach={(next) => { if (canAttach) setFiles((previous) => [...previous, ...next]); }}
       focusToken={focusToken} placeholder={fresh ? (collaboration ? say("问点什么…") : say("今天写点什么？")) : say("回复…")}
       leftControls={<>
         <ModeMenu runtime={runtime} choices={choices} kind={kind} disabled={busy} setOption={setMode} />
         <RoleMenu roles={roles} projectRoles={project.roles} value={roleValue} disabled={busy} manage={manageRoles}
           select={(id) => { if (sessionId) void patch({ roleId: id }).catch(report); else setDraftRole(id); }} />
-        <SpecMenu specs={specLibrary} scopeOf={scopeOf} choose={(id, scope) => void chooseSpec(id, scope)} project={Boolean(cwd)} disabled={busy} />
+        <SpecMenu voice={Boolean(pageSystem.command && runtimeId === "codex")} specs={specLibrary} scopeOf={scopeOf} choose={(id, scope) => void chooseSpec(id, scope)} project={Boolean(cwd)} disabled={busy} />
       </>}
       removeFile={(index) => { unqueue(sessionId); setFiles((previous) => previous.filter((_, i) => i !== index)); }} submit={submit}
-      stop={stopRef.current} running={Boolean(inflight)} queued={queued} disabled={saving || choosing}
+      stop={stopRef.current} running={Boolean(inflight)} queued={queued} disabled={saving || choosing || !!pending}
       context={collaboration && (sharing || codeShown) && <div className="shared-row">
         {codeShown && (codeSharing ? <div className="shared-context"><Icon name="code" size={13} /><span title={codeShown.files.join("\n")}>{codeShown.active ? say("共享代码：{file}", { file: fileName(codeShown.active) }) : say("共享代码界面@@状态")}</span><button type="button" aria-label={say("取消共享代码界面")} onClick={() => setCodeSharing(false)}><Icon name="close" size={13} /></button></div>
           : <button type="button" className="shared-context off" title={say("把代码界面里正在看的内容一起发给它")} onClick={() => setCodeSharing(true)}><Icon name="code" size={13} /><span>{say("共享代码界面")}</span></button>)}
@@ -745,6 +755,11 @@ export function SessionPane({ sessionId, status, roles, refreshStatus, refreshSe
         onClick={() => { if (sessionId) void patch({ sharedParent: false }).catch(report); else setDraftSharing(false); }}><Icon name="close" size={13} /></button></div>}
       </div>}
       notice={<>
+        {pending && inflight?.waitingForTool === pending.key &&
+          <div className="queued-note" role="status">{say("工具结束后插话")}
+            <button type="button" onClick={() => void decide(true)}>{say("立刻打断")}</button>
+            <button type="button" onClick={() => void decide(false)}>{say("取消")}</button>
+          </div>}
         {queued && <div className="queued-note" role="status">{say("已排队，回复完成后发送")}<button type="button" onClick={() => unqueue(sessionId)}>{say("取消排队")}</button></div>}
         {editing && <div className="shared-context editing-message" role="status"><Icon name="edit" size={13} /><span>{say("正在修改上一条消息，发送后替换原来的")}</span><button type="button" onClick={cancelEdit}>{say("取消")}</button></div>}
         {editing && editing.attachments.length > 0 && <div className="attachments">{editing.attachments.map((file) => <div className="file" key={file.path}><Icon name="paperclip" inline /><span>{file.name}</span>

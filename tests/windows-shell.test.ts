@@ -77,7 +77,7 @@ test("the package check rejects retired window assets and commands without flagg
     await writeFile(join(dir, "companion.html"), "");
     expect(() => check(dir)).toThrow("Unexpected desktop component");
     const exe = join(dir, "program.exe");
-    for (const bytes of [Buffer.from("allow-companion"), Buffer.from("watchCompanion", "utf16le"),
+    for (const bytes of [Buffer.from("resize_mya"), Buffer.from("mya_visible", "utf16le"), Buffer.from("allow-companion"), Buffer.from("watchCompanion", "utf16le"),
       Buffer.concat([Buffer.from([1]), Buffer.from("companion/desktop.html", "utf16le")])]) {
       await writeFile(exe, bytes);
       expect(() => check(exe)).toThrow("Unexpected window commands");

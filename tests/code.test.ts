@@ -82,12 +82,13 @@ test("only the working folder's files; binary files are not text", async () => {
   expect((await call(id + "/tree")).body.map(({ name }: { name: string }) => name)).toEqual(["src", "data.bin", "link.txt"]);
 });
 
-test("each conversation hears once about the user's own edits, and only the user's", async () => {
+test("the editor and its side tab hear about hand edits once, without leaking them to another main conversation", async () => {
   const { store, call, turn, prompts } = await setup();
   const file = join(project, "a.py");
   await writeFile(file, "x = 1\ny = 1\n");
   const main = await store.create({ cwd: project }, "claude"), other = await store.create({ cwd: project }, "codex");
-  await turn(main.id, "开始"); await turn(other.id, "开始");
+  const side = await store.create({ cwd: project, parentId: main.id }, "codex");
+  await turn(main.id, "开始"); await turn(other.id, "开始"); await turn(side.id, "开始");
   let { hash } = (await call(main.id + "/code?path=a.py")).body;
   for (const text of ["x = 2\ny = 1\n", "x = 3\ny = 1\n"]) hash = (await call(main.id + "/code", "PUT", { path: "a.py", text, hash })).body.hash;
   await turn(main.id, "继续");
@@ -100,6 +101,11 @@ test("each conversation hears once about the user's own edits, and only the user
   hash = (await call(main.id + "/code?path=a.py")).body.hash;
   await call(main.id + "/code", "PUT", { path: "a.py", text: "x = 4\ny = 7\n", hash });
   await turn(other.id, "看看");
+  if (onWindows) {
+    expect(prompts.at(-1)).not.toContain("动手改了");
+    expect((await store.messages(other.id)).at(-2)?.edits).toBeUndefined();
+  }
+  await turn(side.id, "看看");
   expect(prompts.at(-1)).toContain("-x = 1\n+x = 3");
   expect(prompts.at(-1)).toContain("-x = 3\n+x = 4");
   expect(prompts.at(-1)).not.toContain("+y = 7");
@@ -195,6 +201,12 @@ test("runs a file with the confirmed command, stops what it started, and clears 
   const later = new Date(Date.now() + 5); await utimes(join(project, "mine.csv"), later, later);
   await run("node src/go.mjs b");
   const results = (await call(id + "/results")).body;
+  if (onWindows) {
+    const neighbour = await store.create({ cwd: project }, "codex");
+    expect((await call(neighbour.id + "/results")).body).toMatchObject({ files: [], old: [], stale: false });
+    expect((await call(neighbour.id + "/results", "POST", { remove: ["levels-a.csv"] })).status).toBe(400);
+    expect(await readFile(join(project, "levels-a.csv"), "utf8")).toBe("1\n");
+  }
   expect(results).toMatchObject({ files: ["levels-b.csv"], stale: false, old: [{ path: "levels-a.csv", replaced: true }] });
   // Code edited after the run: the results are out of date.
   const { hash } = (await call(id + "/code?path=src/go.mjs")).body;
@@ -326,4 +338,50 @@ test("a side conversation is told what the code column shows; the same view agai
   await writeFile(join(root, "secret.txt"), "秘密内容");
   expect(await ask(side.id, "看", { files: [], active: join(root, "secret.txt") })).not.toContain("秘密内容");
   expect(await ask(main.id, "看", short)).not.toContain("a = 1");
+});
+
+test.runIf(onWindows)("overlapping turns keep separate deliveries, result bars and cleanup rights after the first finishes", async () => {
+  let release!: () => void;
+  const wait = new Promise<void>(resolve => { release = resolve; });
+  let entered = false;
+  const { store, runner, call, turn } = await setup(async (text, emit) => {
+    const first = text.includes("alpha-turn");
+    if (first) { entered = true; await wait; }
+    const name = first ? "alpha.pdf" : "beta.pdf";
+    await writeFile(join(project, name), name);
+    emit({ type: "tool", id: "edit", kind: "edit", paths: [join(project, name)], status: "completed", title: name });
+    if (!first) await writeFile(join(project, "unknown.pdf"), "unknown");
+  });
+  const a = await store.create({ cwd: project }, "codex"), b = await store.create({ cwd: project }, "claude");
+  try {
+    expect((await call(a.id + "/turns", "POST", { text: "alpha-turn" })).status).toBe(202);
+    await vi.waitFor(() => expect(entered).toBe(true));
+    expect((await call(b.id + "/new-file", "POST", { path: "manual.py" })).status).toBe(200);
+    await turn(b.id, "beta-turn");
+    await mkdir(join(project, a.fileArea!, "output"), { recursive: true });
+    await writeFile(join(project, a.fileArea!, "output/report.md"), "dedicated");
+    release();
+    await runner.settle();
+    for (const [id, mine, theirs] of [[a.id, "alpha.pdf", "beta.pdf"], [b.id, "beta.pdf", "alpha.pdf"]]) {
+      const expected = id === a.id ? [mine, a.fileArea + "/output/report.md"] : [mine];
+      expect((await store.messages(id)).at(-1)?.files).toEqual(expected);
+      expect((await call(id + "/outputs")).body.files.map((f: { path: string }) => f.path)).toEqual(expected);
+      expect((await call(id + "/results")).body).toMatchObject({ files: [mine], old: [] });
+      expect((await call(id + "/results", "POST", { remove: [theirs] })).status).toBe(400);
+    }
+  } finally { release(); await runner.settle(); runner.close(); }
+});
+
+test("tool hints follow the request without replacing the role or repeating on resume", async () => {
+  const { store, turn, prompts } = await setup();
+  const session = await store.create({ cwd: project, title: "示例" }, "codex");
+  await turn(session.id, "你好");
+  expect(prompts[0]).not.toMatch(/rx npm test|delegate_wait|可用档次/);
+  expect(prompts[0]).toContain("只在当前工作目录内进行");
+  expect(prompts[0].length).toBeLessThan(1200);
+  await turn(session.id, "运行测试");
+  expect(prompts[1]).toContain("rx npm test");
+  expect(prompts[1]).not.toContain("角色设定已更新");
+  await turn(session.id, "再运行测试");
+  expect(prompts[2]).not.toMatch(/rx npm test|角色设定已更新/);
 });

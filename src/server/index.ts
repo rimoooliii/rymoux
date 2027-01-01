@@ -4,7 +4,7 @@ import { Runs, suggestCommand } from "./run.js";
 import { Terminals } from "./terminals.js";
 import { currentText, forgetOlder, folderStore, keep, plan, switchTo, textIn, versionStore, VersionsGone } from "./versions.js";
 import { codeFile } from "./codeFiles.js";
-import { Folders } from "./folders.js";
+import { editorOwner, Folders } from "./folders.js";
 import { displayTitle, historyTitle } from "./title.js";
 import { createReadStream, existsSync } from "node:fs";
 import { execFile } from "node:child_process";
@@ -30,6 +30,7 @@ import { secretReads } from "./agents/claude.js";
 import { modelEffort } from "./modes.js";
 import { pruneCopies, toPosix } from "./workspace.js";
 import { AcpRuntime, agentEnv } from "./acp.js";
+import { VoiceSessions } from "./voice.js";
 import { CodexRuntime, coldCodexOptions } from "./codex.js";
 import { DeepSeekRuntime, deepSeekKey, desktopDeepSeekKey, setDesktopDeepSeekKey } from "./deepseek.js";
 import { exportFormats, exportSession, type ExportFormat } from "./export.js";
@@ -190,11 +191,12 @@ export async function createApp(opts: { store: Store; port: number; token: strin
   });
   runner.hooks = delegations;
   const folders = new Folders(store.root);
-  runner.news = (folder, since) => folders.news(folder, since);
-  runner.made = (folder, made, created, code) => folders.made(folder, made, created, { code });
+  runner.news = (folder, since, meta) => folders.news(folder, since, editorOwner(meta));
+  runner.made = (folder, made, created, code, meta) => folders.made(folder, made, created, { code, owner: editorOwner(meta) });
   const runs = new Runs();
   const terminals = new Terminals(store.root);
-  runner.closing = () => { runs.close(); terminals.closeAll(); };
+  const voices = new VoiceSessions();
+  runner.closing = () => { voices.close(); runs.close(); terminals.closeAll(); };
   await pruneCopies(join(store.root, "snapshots"));
   runner.watch((id, event) => { if (event.type === "error") errors.add("回合", event.message); });
   delegations.setApprovals(settings.mcpApprovals ?? []);
@@ -229,7 +231,7 @@ export async function createApp(opts: { store: Store; port: number; token: strin
   });
   async function sessionFor(id: string) { return validSession(id) ? store.get(id) : undefined; }
   const changing = new Map<string, Set<string | symbol>>();
-  const outsideUpdate = (path: string) => /\/(stop|permission|close-side|open|terminal\/\w+)$/.test(path)
+  const outsideUpdate = (path: string) => /\/(stop|permission|interruption|close-side|open|terminal\/\w+)$/.test(path)
     || (!system.turnReview && /\/(code|terminal)$/.test(path));
   // A project change spans multiple families. Guard the snapshot from concurrent creates and edits.
   let projectChange = false;
@@ -358,6 +360,24 @@ export async function createApp(opts: { store: Store; port: number; token: strin
     } catch (error) {
       if (error instanceof DelegateError) throw new InputError(error.message);
       throw error;
+    }
+  });
+  app.post("/api/voice/:key", bodyLimit({ maxSize: 3 * 1024 * 1024 }), async c => {
+    const key = c.req.param("key");
+    if (!system.turnReview || !/^[a-f0-9-]{36}$/.test(key) || !c.req.header("content-type")?.startsWith("application/json"))
+      throw new InputError("无效操作");
+    const { audio, text, style, close } = await c.req.json<{ audio?: string; text: string; style?: string; close?: boolean }>();
+    if (close === true) { voices.close(key); return c.json({ ok: true }); }
+    const config = settings.runtimes.find(r => r.id === "codex" && r.kind === "app-server");
+    if (!config) return c.json({ error: "当前 Runtime 不可用" }, 503);
+    const valid = audio !== undefined ? typeof audio === "string" && /^data:audio\/wav;base64,UklGR[A-Za-z0-9+/]+=*$/.test(audio)
+      : typeof text === "string" && text.trim() && (style === undefined || (typeof style === "string" && style.length <= 40000));
+    if (!valid) throw new InputError("无效操作");
+    try {
+      return c.json({ text: await voices.run(key, config, audio ? { audio } : { text, style }) });
+    } catch (error) {
+      const reason = error instanceof Error ? error.message : "";
+      return c.json({ error: ["Codex 未提供支持音频输入的模型", "语音处理超时"].includes(reason) ? reason : "语音处理失败" }, 503);
     }
   });
   app.post("/api/references/verify", bodyLimit({ maxSize: 4096 }), async c => {
@@ -964,7 +984,7 @@ export async function createApp(opts: { store: Store; port: number; token: strin
   app.post("/api/sessions/:id/attachments", bodyLimit({ maxSize: 50 * 1024 * 1024,
     onError: (c) => c.json({ error: "附件超过 50 MB" }, 413) }), async (c) => {
     const meta = c.var.session;
-    if (runner.isRunning(meta.id)) throw new Conflict("请先停止当前轮次");
+    if (runner.isRunning(meta.id) && !(system.turnReview && ["codex", "google"].includes(meta.runtimeId))) throw new Conflict("请先停止当前轮次");
     const { file } = await c.req.parseBody();
     if (!(file instanceof File)) throw new InputError("请选择附件");
     if (meta.fileArea) {
@@ -1083,7 +1103,7 @@ export async function createApp(opts: { store: Store; port: number; token: strin
     if ("moved" in saved) return moved();
     if ("stale" in saved) return c.json({ error: "文件在别处被改过", file: saved.stale }, 409);
     if (system.turnReview) runner.userEdited(join(await realpath(root), inside));
-    await folders.edited(await realpath(sessionRoot(c.var.session)), name, saved.before, text);
+    await folders.edited(await realpath(sessionRoot(c.var.session)), name, saved.before, text, undefined, editorOwner(c.var.session));
     return c.json({ hash: saved.hash });
   });
   // Running a file: the command the user confirmed for it, or a suggestion to confirm.
@@ -1099,7 +1119,7 @@ export async function createApp(opts: { store: Store; port: number; token: strin
     const meta = c.var.session, root = await realpath(sessionRoot(meta)), script = await codePath(meta, path);
     await folders.setCommand(root, script, command.trim());
     if (runs.running(meta.id)) throw new Conflict("上一次运行还没结束");
-    return new Response(runs.start(meta.id, root, command.trim(), recordsOf(meta), (files, before) => folders.made(root, files, (file) => !before.has(file), { script })),
+    return new Response(runs.start(meta.id, root, command.trim(), recordsOf(meta), (files, before) => folders.made(root, files, (file) => !before.has(file), { script, owner: editorOwner(meta) }), runner.watchRun(root, meta.fileArea)),
       { headers: { "Content-Type": "application/x-ndjson; charset=utf-8", "Cache-Control": "no-store" } });
   });
   // The terminal: opening it streams its output; typing and resizing come as requests of their own, in order.
@@ -1142,18 +1162,17 @@ export async function createApp(opts: { store: Store; port: number; token: strin
   });
   app.post("/api/sessions/:id/run/stop", (c) => { runs.stop(c.var.session.id); return c.json({ ok: true }); });
   // The results of the working folder: which are the latest, which are left from before, and clearing those away.
-  app.get("/api/sessions/:id/results", async (c) => c.json(await folders.results(await realpath(sessionRoot(c.var.session)))));
+  app.get("/api/sessions/:id/results", async (c) => c.json(await folders.results(await realpath(sessionRoot(c.var.session)), editorOwner(c.var.session))));
   app.post("/api/sessions/:id/results", async (c) => {
     const { remove, cwd } = await c.req.json<{ remove?: string[]; cwd?: string }>();
     checkCodeFolder(c.var.session, cwd);
     const meta = c.var.session, root = await realpath(sessionRoot(meta));
-    const old = new Set((await folders.results(root)).old.map(({ path }) => path));
+    const old = new Set((await folders.results(root, editorOwner(meta))).old.map(({ path }) => path));
     if (!Array.isArray(remove) || remove.some((path) => !old.has(path))) throw new InputError("只能清理旧的结果文件");
-    await trashFiles(root, remove);
+    if (!await folders.settled(root, remove, editorOwner(meta), () => trashFiles(root, remove))) throw new Conflict("只能清理旧的结果文件");
     for (const path of remove) runner.userEdited(join(root, path));
-    await folders.settled(root, remove);
     if (meta.cwd) await forgetOlder(await versionStore(meta.cwd, store.root));
-    return c.json(await folders.results(root));
+    return c.json(await folders.results(root, editorOwner(meta)));
   });
   app.post("/api/sessions/:id/trash", async (c) => {
     const { path, cwd } = await c.req.json<{ path?: string; cwd?: string }>();
@@ -1193,7 +1212,7 @@ export async function createApp(opts: { store: Store; port: number; token: strin
     const next = await switchTo(versions, to, chosen, now);
     await keep(versions, message, now, next);
     await folders.setUndone(folder, message, redo ? undefined : { from: now, to: next, ...(system.turnReview && { paths: chosen }) });
-    for (const { path, before, after } of texts) if (after !== undefined && !path.startsWith("..") && codeFile.test(path)) await folders.edited(folder, path, before, after, true);
+    for (const { path, before, after } of texts) if (after !== undefined && !path.startsWith("..") && codeFile.test(path)) await folders.edited(folder, path, before, after, true, editorOwner(meta));
     return c.json({ paths: chosen, later: [] });
   });
   app.post("/api/sessions/:id/open", async (c) => {
@@ -1291,15 +1310,26 @@ export async function createApp(opts: { store: Store; port: number; token: strin
     return { path: attachment.path, name: attachment.name, kind: file.type.image ? "image" as const : "file" as const,
       mimeType: file.type.mime, size: file.size };
   }));
+  app.post("/api/sessions/:id/interruption", async c => {
+    const { key, send } = await c.req.json<{ key: string; send: boolean }>();
+    if (typeof key !== "string" || typeof send !== "boolean") throw new InputError("无效的修改请求");
+    runner.decideInterruption(c.var.session.id, key, send);
+    return c.json({ ok: true });
+  });
   app.post("/api/sessions/:id/turns", async (c) => {
-    const { text, attachments = [], freshNative, specs, view } = await c.req.json<{ text?: string; attachments?: Attachment[]; freshNative?: boolean; specs?: string[]; view?: unknown }>();
+    const { text, attachments = [], freshNative, specs, view, interrupt } = await c.req.json<{ interrupt?: { startedAt: number; key: string }; text?: string; attachments?: Attachment[]; freshNative?: boolean; specs?: string[]; view?: unknown }>();
     if (specs !== undefined && !validSpecs(specs)) throw new InputError("无效规范");
     if (!Array.isArray(attachments) || typeof text !== "string" || (!text.trim() && !attachments.length)) throw new InputError("请输入消息或添加附件");
     const checked = await checkedAttachments(c.var.session, attachments);
     settings = await store.settings();
     const config = settings.runtimes.find((runtime) => runtime.id === c.var.session.runtimeId);
     if (!config) return c.json({ error: "当前 Runtime 不可用" }, 503);
-    return c.json(await runner.start(c.var.session, text, config, checked, { freshNative: freshNative === true, ...(specs?.length && { specs }), view: await sharedView(c.var.session, view) }), 202);
+    const update = { freshNative: freshNative === true, ...(specs?.length && { specs }), view: await sharedView(c.var.session, view) };
+    if (interrupt) {
+      if (!Number.isSafeInteger(interrupt.startedAt) || typeof interrupt.key !== "string") throw new InputError("无效的修改请求");
+      return c.json(await runner.interrupt(c.var.session, interrupt.startedAt, interrupt.key, text, config, checked, update), 202);
+    }
+    return c.json(await runner.start(c.var.session, text, config, checked, update), 202);
   });
   app.post("/api/sessions/:id/revise", async (c) => {
     const meta = c.var.session;

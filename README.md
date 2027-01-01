@@ -4,7 +4,7 @@ English · [中文](README.zh-CN.md)
 
 Talk to AI, edit project files and read PDFs in one interface, then check line by line what each round has changed. Rymoux uses the command-line agents signed in on your computer, and you can switch between them within the same conversation.
 
-**[Download Windows 0.0.2 · x64](https://github.com/rimoooliii/rymoux/releases/download/windows-v0.0.2/Rymoux_0.0.2_x64-setup.exe)** · [SHA-256](https://github.com/rimoooliii/rymoux/releases/download/windows-v0.0.2/Rymoux_0.0.2_x64-setup.exe.sha256) · [Release notes](https://github.com/rimoooliii/rymoux/releases/tag/windows-v0.0.2) · [Report a problem](https://github.com/rimoooliii/rymoux/issues)
+**[Download Windows 0.1.0 · x64](https://github.com/rimoooliii/rymoux/releases/download/windows-v0.1.0/Rymoux_0.1.0_x64-setup.exe)** · [SHA-256](https://github.com/rimoooliii/rymoux/releases/download/windows-v0.1.0/Rymoux_0.1.0_x64-setup.exe.sha256) · [Release notes](https://github.com/rimoooliii/rymoux/releases/tag/windows-v0.1.0) · [Report a problem](https://github.com/rimoooliii/rymoux/issues)
 
 ![The list of conversations, a conversation, a solar system page in the code column and an independent check in the side panel, all open](https://rimoooliii.github.io/rymoux/img/workspace-win-en.jpg)
 
@@ -19,7 +19,8 @@ Talk to AI, edit project files and read PDFs in one interface, then check line b
 
 ## Features
 
-- **Project conversations**: choose a working folder for each conversation and add requirements at any time. Press Enter during a reply to queue the next message. If the round does not end normally, the message stays as a draft.
+- **Project conversations**: choose a working folder for each conversation and add requirements at any time. With Codex and Antigravity, press Enter during a reply to change direction or ask a question. When a tool is running, you can wait for it to finish, interrupt it now or cancel the new message. Other agents keep the existing queue.
+- **Dictation** in Codex conversations uses the microphone button or a tap of the right Ctrl key. Enter stops recording. Review the text before sending it. Choose a voice editing style under Guidelines. Unfinished audio stays in the local draft for retry or deletion. Successful transcription removes the audio from the draft.
 - **Files and previews**: edit code beside the conversation, switch Markdown between source and preview, zoom pictures and PDFs. Tabs and reading positions come back with the conversation.
 - **Checking changes**: see the differences round by round. Undoing keeps files you have edited by hand since. If saving meets a conflict, you can compare both versions.
 - **Side panel**: let another agent check a result independently while the main conversation goes on.
@@ -28,12 +29,12 @@ Talk to AI, edit project files and read PDFs in one interface, then check line b
 
 For **Windows 10 1809 or later**, including Windows 11. Intel and AMD x64 computers use the same installer.
 
-1. Download the installer and the `.sha256` file of the same name from the [Windows 0.0.2 release page](https://github.com/rimoooliii/rymoux/releases/tag/windows-v0.0.2) into the same folder.
+1. Download the installer and the `.sha256` file of the same name from the [Windows 0.1.0 release page](https://github.com/rimoooliii/rymoux/releases/tag/windows-v0.1.0) into the same folder.
 2. The installer is not signed. Open PowerShell in that folder and run the commands below. `True` means that the file matches the published checksum. If the result is `False`, do not run it.
 3. Run the installer once you trust its source. Before updating, let replies finish and quit Rymoux. Conversations and settings are kept.
 
 ```powershell
-$file = '.\Rymoux_0.0.2_x64-setup.exe'
+$file = '.\Rymoux_0.1.0_x64-setup.exe'
 $expected = ((Get-Content -LiteralPath "$file.sha256" -Raw).Trim() -split '\s+')[0]
 (Get-FileHash -LiteralPath $file -Algorithm SHA256).Hash -eq $expected
 ```
@@ -83,7 +84,7 @@ npm test
 npm run build:windows
 ```
 
-The installer and its checksum go to `dist/windows/`. Building the branch gives you the current source. To reproduce the released version, use the tag [windows-v0.0.2](https://github.com/rimoooliii/rymoux/tree/windows-v0.0.2).
+The installer and its checksum go to `dist/windows/`. Building the branch gives you the current source. To reproduce the released version, use the tag [windows-v0.1.0](https://github.com/rimoooliii/rymoux/tree/windows-v0.1.0).
 
 [Design](docs/design.md) · [Features and known limits](docs/windows.md#功能对照表) · [Work log](docs/worklog.md) (all in Chinese)
 

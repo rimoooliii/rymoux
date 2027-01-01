@@ -10,6 +10,15 @@ const changed = () => { for (const watcher of watchers) watcher(); };
 export const watchQueued = (watcher: () => void) => { watchers.add(watcher); return () => { watchers.delete(watcher); }; };
 export const isQueued = (id?: string) => id !== undefined && waiting.has(id);
 
+// The server owns the handoff. Keep the controls available after a pane remounts.
+const interruptions = new Map<string, { key: string; startedAt: number }>();
+export const interruption = (id?: string) => id ? interruptions.get(id) : undefined;
+export function setInterruption(id: string, value?: { key: string; startedAt: number }) {
+  if (value) interruptions.set(id, value);
+  else interruptions.delete(id);
+  changed();
+}
+
 export function sendAfterTurn(id: string, startedAt: number, send: () => Promise<void>) {
   unqueue(id);
   const look = () => void settle(id).catch(() => undefined); // looked at again once the server is back

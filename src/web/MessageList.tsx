@@ -72,7 +72,11 @@ export const MessageList = memo(function MessageList({ target, visible, sessionI
       try {
         if (!node.naturalWidth || !node.naturalHeight) throw new Error();
         const canvas = document.createElement("canvas");
-        const scale = Math.min(1, 4096 / Math.max(node.naturalWidth, node.naturalHeight));
+        // SVGs often have only a small intrinsic viewport. Rasterize at reading
+        // resolution when saving, while leaving ordinary photos at native size.
+        const edge = Math.max(node.naturalWidth, node.naturalHeight);
+        const vector = node.closest(".image-figure[data-vector]") || /\.svg$/i.test(new URL(node.src).searchParams.get("path") ?? "");
+        const scale = Math.min(4096, vector ? Math.max(3072, edge) : edge) / edge;
         canvas.width = Math.max(1, Math.round(node.naturalWidth * scale));
         canvas.height = Math.max(1, Math.round(node.naturalHeight * scale));
         canvas.getContext("2d")!.drawImage(node, 0, 0, canvas.width, canvas.height);

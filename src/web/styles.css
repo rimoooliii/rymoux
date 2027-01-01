@@ -468,9 +468,13 @@ button.file:hover { border-color: var(--faint); }
 .file button.file-preview { width: auto; height: auto; cursor: zoom-in; }
 
 /* permission card */
-section.permission { display: grid; gap: 8px; padding: 12px 14px; border-radius: 14px; background: var(--surface); box-shadow: var(--shadow-input); border: 0.5px solid var(--border-strong); font-size: 13.5px; }
+section.permission { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; padding: 12px 14px; border-radius: 14px; background: var(--surface); box-shadow: var(--shadow-input); border: 0.5px solid var(--border-strong); font-size: 13.5px; }
 .desktop-version { margin-left: 12px; font: 12px var(--sans); color: var(--muted); }
 .requirements-mark { flex: none; width: 6px; height: 6px; border-radius: 50%; background: var(--accent); }
+.composer .voice-note { padding: 7px 12px 0; flex-wrap: wrap; gap: 6px; }
+.voice-note .voice-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--danger); }
+.composer .voice-button { width: 30px; height: 30px; flex: none; margin-inline: 1px 3px; }
+.composer .voice-button[aria-pressed="true"] { color: var(--danger); background: var(--hover); }
 .queued-note { display: flex; align-items: center; gap: 10px; font-size: 12px; color: var(--muted); padding: 4px 10px; }
 .queued-note button, .composer .queue-next { color: var(--accent); font-size: 12px; border-radius: 8px; padding: 5px 8px; white-space: nowrap; }
 .queued-note button:hover, .composer .queue-next:hover { background: var(--accent-soft); }
@@ -481,10 +485,12 @@ section.permission { display: grid; gap: 8px; padding: 12px 14px; border-radius:
 .exit-summary { color: var(--muted); font-size: 12px; font-variant-numeric: tabular-nums; }
 .activity:has(.exit-summary) summary { min-height: 26px; height: auto; flex-wrap: wrap; }
 .activity:has(.exit-summary) .tool-name { min-width: 0; overflow-wrap: anywhere; }
+.permission-request { min-width: 0; display: grid; gap: 8px; max-height: min(28vh, 240px); overflow: auto; scrollbar-gutter: stable; }
+.permission-request > * { min-width: 0; }
 .permission-head { display: flex; align-items: center; gap: 6px; font-size: 12.5px; color: var(--accent); font-weight: 500; }
 .permission strong { font-weight: 500; font-family: var(--mono); font-size: 12.5px; overflow-wrap: anywhere; color: var(--text); }
 .permission summary { cursor: pointer; font-size: 12.5px; color: var(--muted); }
-.permission pre { margin: 6px 0 0; font: 12px/1.5 var(--mono); background: var(--sunken); border-radius: 8px; padding: 8px 10px; overflow: auto; max-height: 240px; }
+.permission pre { white-space: pre-wrap; overflow-wrap: anywhere; margin: 6px 0 0; font: 12px/1.5 var(--mono); background: var(--sunken); border-radius: 8px; padding: 8px 10px; }
 .permission-actions { display: flex; flex-wrap: wrap; gap: 6px; }
 .permission-actions button { height: 30px; padding: 0 12px; border-radius: 8px; border: 1px solid var(--border-strong); background: var(--surface); font-size: 13px; }
 .permission-actions button:hover { background: var(--sunken); }
@@ -1036,6 +1042,7 @@ section.permission { display: grid; gap: 8px; padding: 12px 14px; border-radius:
 .result-row small { display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; color: var(--muted); }
 .result-row mark, .result-head mark, .thread .message.located { background: var(--active); color: var(--text); }
 .thread .message.located { outline: 1px solid var(--border-strong); }
+.card-zoom { display: block; width: 100%; padding: 0; cursor: zoom-in; }
 .card-picture { display: block; max-width: 100%; max-height: 34vh; object-fit: contain; margin: 8px auto; }
 .card-links { max-height: 24vh; overflow: auto; }
 .selection-quote { flex-wrap: wrap; max-width: calc(100vw - 12px); }

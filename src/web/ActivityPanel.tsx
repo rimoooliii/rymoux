@@ -150,7 +150,7 @@ export function ActivityButton({ session, runtimes, open, setOpen, activity, rep
         {(side ? ["files", "figures"] as const : ["delegation", "files", "figures"] as const).map((id) =>
           <button key={id} type="button" role="tab" aria-selected={tab === id} aria-checked={tab === id} onClick={() => setTab(id)}>{{ delegation: say("下派"), files: say("文件"), figures: say("图片") }[id]}</button>)}
       </div>
-      {tab !== "delegation" ? (session ? <Outputs session={session} kind={tab} report={report} openCode={openCode && ((path) => { openCode(path); setOpen(false); })} /> : <p className="menu-hint">{say("发出第一条消息后，这里会列出交付的文件和图片。")}</p>) : <>
+      {tab !== "delegation" ? (session ? <Outputs key={session} session={session} kind={tab} report={report} openCode={openCode && ((path) => { openCode(path); setOpen(false); })} /> : <p className="menu-hint">{say("发出第一条消息后，这里会列出交付的文件和图片。")}</p>) : <>
       <div className="activity-head">
         <div className="segmented" role="radiogroup" aria-label={say("范围")}>
           <button type="button" role="radio" aria-checked={scope === "session"} onClick={() => setScope("session")}>{say("当前会话")}</button>
@@ -201,7 +201,11 @@ export function SideWorkspace({ session, report, openCode }: { session?: string;
 /** A workspace tab: the files the conversation's replies delivered, or its figures (newest first, still on disk). */
 function Outputs({ session, kind, report, openCode }: { session: string; kind: "files" | "figures"; report: (error: unknown) => void; openCode?: (path: string) => void }) {
   const [data, setData] = useState<{ cwd?: string; files: { path: string }[]; figures: { path: string }[] }>();
-  useEffect(() => { void api<NonNullable<typeof data>>(`/sessions/${session}/outputs`).then(setData).catch(report); }, [session, kind]);
+  useEffect(() => {
+    let live = true;
+    void api<NonNullable<typeof data>>(`/sessions/${session}/outputs`).then(next => { if (live) setData(next); }).catch(error => { if (live) report(error); });
+    return () => { live = false; };
+  }, [session, kind]);
   const open: OpenFile = (path, how = {}) => {
     if (path && openCode && !how.reveal && !how.system && !how.app && !opaqueFile.test(path)) return openCode(path);
     void api(`/sessions/${session}/open`, "POST", { path, reveal: how.reveal, app: how.app }).catch(report);

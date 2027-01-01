@@ -12,6 +12,7 @@ const han = /[\u3400-\u9fff]/;
 /** Written for the models, for Rymoux's own files or for its log: Chinese, word for word, on purpose. By file: everything,
  * or what stands in these functions and constants, or begins like this. */
 const kept: Record<string, true | { in?: string[]; begins?: string[] }> = {
+  "voice.ts": { in: ["instructions", "transcribe", "polish"] },
   "delegateText.ts": true, "handoff.ts": true, "historyTools.ts": true, "codeView.ts": true, "mcpBridge.ts": true, "rx.ts": true, "title.ts": true,
   "harness.ts": { in: ["harnessProfile"] }, "antigravity.ts": { in: ["antigravityProfile"] },
   "runner.ts": { in: ["academicLayout", "tableMath", "proactiveFigures", "inkGuidance", "layerGuidance", "fileScope", "destinations", "figureFormats", "titleHead", "titleRules", "titleGuidance", "retitleGuidance", "languageRule", "math", "replyRole", "paths", "viewed", "requestRequirements", "request", "memory", "promptText"],

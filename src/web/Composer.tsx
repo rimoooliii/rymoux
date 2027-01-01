@@ -1,4 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { useVoice } from "./useVoice.js";
 import { pageSystem } from "../system/page.js";
 import { Icon } from "./Icon.js";
 import { ImageAttachment } from "./Figure.js";
@@ -15,9 +16,9 @@ function Preview({ file }: { file: File }) {
   return url ? <ImageAttachment src={url} name={file.name} /> : <Icon name="paperclip" inline />;
 }
 
-export function Composer({ sessionId, quoted, draft, files, update, attach, removeFile, submit, stop, running, queued, disabled, children, notice, context,
+export function Composer({ voiceKey, visible = true, interject, sessionId, quoted, draft, files, update, attach, removeFile, submit, stop, running, queued, disabled, children, notice, context,
   leftControls, focusToken, placeholder = say("回复…") }: {
-  sessionId?: string; quoted?: boolean; draft: string; files: File[]; update: (value: string) => void; attach: (files: File[]) => void;
+  voiceKey?: string; visible?: boolean; interject?: boolean; sessionId?: string; quoted?: boolean; draft: string; files: File[]; update: (value: string) => void; attach: (files: File[]) => void;
   removeFile: (index: number) => void; submit: () => void; stop: () => void; running: boolean; queued?: boolean;
   disabled: boolean; children: ReactNode; notice?: ReactNode; context?: ReactNode;
   leftControls?: ReactNode; focusToken?: number; placeholder?: string;
@@ -29,6 +30,8 @@ export function Composer({ sessionId, quoted, draft, files, update, attach, remo
   const drag = useRef<{ y: number; height: number } | null>(null);
   const composing = useRef(false);
   const compositionEnd = useRef(-Infinity);
+  const voice = useVoice(voiceKey, visible, disabled, draft, update, input, composing);
+  const micLabel = voice.recording ? say("停止录音（右 Ctrl）") : say("语音输入（右 Ctrl）");
   useEffect(() => { input.current?.focus(); }, [sessionId]);
   useEffect(() => {
     if (!focusToken) return;
@@ -73,7 +76,7 @@ export function Composer({ sessionId, quoted, draft, files, update, attach, remo
   }
   return <footer className="composer-area" data-session-id={sessionId}>
     {pageSystem.composerFraction > .4 ? <div className="composer-notices">{notice}</div> : notice}
-    <form className={"composer" + (running ? " busy" : "")} onSubmit={(event) => { event.preventDefault(); if ((!running || pageSystem.command) && !queued && !disabled) submit(); }}
+    <form className={"composer" + (running ? " busy" : "")} onSubmit={(event) => { event.preventDefault(); if (voice.submit() && (!running || pageSystem.command) && !queued && !disabled) submit(); }}
       onDragOver={(event) => { if (event.dataTransfer.types.includes("Files")) event.preventDefault(); }}
       onDrop={(event) => { if (event.dataTransfer.files.length) { event.preventDefault(); attach(Array.from(event.dataTransfer.files)); } }}>
       {adjustable && <div className="composer-resize" role="separator" aria-label={say("调整输入框高度")} tabIndex={0}
@@ -93,16 +96,27 @@ export function Composer({ sessionId, quoted, draft, files, update, attach, remo
           const box = input.current!;
           resize(box.offsetHeight + parseFloat(getComputedStyle(box).lineHeight) * (event.key === "ArrowUp" ? 1 : -1));
         }} />}
+      {voiceKey && (voice.status || voice.failed || voice.restore || voice.error) && <div role="status" className="queued-note voice-note">
+        {voice.recording && <span className="voice-dot" />}
+        {voice.status && <span>{voice.status}</span>}
+        {voice.failed ? <>
+          <span>{voice.failed}</span>
+          <button type="button" onClick={voice.retry}>{say("重试")}</button>
+          <button type="button" onClick={voice.discard}>{say("丢弃")}</button>
+        </> : voice.error || (voice.restore && <button type="button" onClick={voice.restore}>
+          <Icon name={voice.restored ? "redo" : "undo"} inline /> {voice.restored ? say("取消还原") : say("还原")}
+        </button>)}
+      </div>}
       {context}
       {!!files.length && <div className="attachments">{files.map((file, index) => <div className="file" key={file.name + index}>
         <Preview file={file} /><span>{file.name}</span><button type="button" aria-label={say("移除 {name}", { name: file.name })} onClick={() => removeFile(index)}><Icon name="close" size={13} /></button>
       </div>)}</div>}
-      <textarea ref={input} rows={1} aria-label={say("消息")} placeholder={running ? pageSystem.command ? say("继续输入，按 Enter 排队…") : say("正在回复…") : placeholder} value={draft}
-        onChange={(event) => update(event.target.value)}
+      <textarea ref={input} rows={1} aria-label={say("消息")} placeholder={running ? interject ? say("随时输入，按 Enter 插话…") : pageSystem.command ? say("继续输入，按 Enter 排队…") : say("正在回复…") : placeholder} value={draft}
+        onChange={(event) => { voice.change(event.target.value); update(event.target.value); }}
         onCompositionStart={() => { composing.current = true; }}
-        onCompositionEnd={(event) => { composing.current = false; compositionEnd.current = event.timeStamp; }}
+        onCompositionEnd={(event) => { composing.current = false; voice.resume(); compositionEnd.current = event.timeStamp; }}
         onKeyUp={() => { compositionEnd.current = -Infinity; }}
-        onBlur={() => { composing.current = false; compositionEnd.current = -Infinity; }}
+        onBlur={() => { composing.current = false; voice.resume(); compositionEnd.current = -Infinity; }}
         onPaste={(event) => { if (event.clipboardData.files.length) { event.preventDefault(); attach(Array.from(event.clipboardData.files)); } }}
         onKeyDown={(event) => {
           if (event.key !== "Enter" || event.shiftKey) return;
@@ -110,21 +124,25 @@ export function Composer({ sessionId, quoted, draft, files, update, attach, remo
           event.preventDefault();
           // WebKit can dispatch compositionend just before the confirming Enter, in the same keystroke.
           if (event.repeat || event.timeStamp - compositionEnd.current < 50) return;
-          if ((!running || pageSystem.command) && !queued && !disabled) submit();
+          if (voice.submit() && (!running || pageSystem.command) && !queued && !disabled) submit();
         }} />
       <div className="composer-bar">
         <input ref={chooser} type="file" hidden multiple onChange={(event) => {
           attach(Array.from(event.currentTarget.files ?? [])); event.currentTarget.value = "";
         }} />
         <div className="composer-tools">
-          <button type="button" className="attach" title={say("添加附件或截图")} aria-label={say("添加附件")} disabled={running || disabled} onClick={() => chooser.current?.click()}><Icon name="plus" size={17} /></button>
+          <button type="button" className="attach" title={say("添加附件或截图")} aria-label={say("添加附件")} disabled={(running && !interject) || disabled} onClick={() => chooser.current?.click()}><Icon name="plus" size={17} /></button>
           {leftControls}
         </div>
         <div className="composer-actions">
           {children}
-          {pageSystem.command && running && !queued && (draft.trim() || files.length || quoted) && <button type="submit" className="queue-next" disabled={disabled}>{say("排队")}</button>}
+          {voiceKey && <button type="button" className="icon-button voice-button" aria-label={micLabel} title={micLabel}
+            aria-pressed={voice.recording} disabled={voice.disabled} onMouseDown={event => event.preventDefault()} onClick={voice.toggle}>
+            <Icon name={voice.recording ? "stop" : "mic"} size={16} />
+          </button>}
+          {pageSystem.command && running && !queued && (draft.trim() || files.length || quoted) && <button type="submit" className="queue-next" disabled={disabled || voice.locked}>{interject ? say("插话") : say("排队")}</button>}
           {running ? <button type="button" className="send stop" aria-label={say("停止")} title={say("停止")} onClick={stop}><Icon name="stop" size={14} /></button>
-            : <button type="submit" className="send" aria-label={say("发送")} title={say("发送（Enter，Shift + Enter 换行）")} disabled={queued || (!draft.trim() && !files.length && !quoted) || disabled}><Icon name="arrowUp" size={17} /></button>}
+            : <button type="submit" className="send" aria-label={say("发送")} title={say("发送（Enter，Shift + Enter 换行）")} disabled={queued || voice.locked || (!draft.trim() && !files.length && !quoted) || disabled}><Icon name="arrowUp" size={17} /></button>}
         </div>
       </div>
     </form>

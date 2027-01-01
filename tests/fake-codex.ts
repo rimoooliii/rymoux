@@ -2,6 +2,10 @@ import { Readable, Writable } from "node:stream";
 import { agent, ndJsonStream, type AnyMessage } from "@agentclientprotocol/sdk";
 import type { TurnStartParams } from "../src/server/codex-types/v2/TurnStartParams.js";
 
+import type { ThreadStartParams } from "../src/server/codex-types/v2/ThreadStartParams.js";
+
+const voice = process.argv.includes("--voice-test");
+let voiceTurns = 0;
 const cast = <T>(raw: unknown) => raw as T;
 const stream = ndJsonStream(Writable.toWeb(process.stdout), Readable.toWeb(process.stdin) as unknown as ReadableStream<Uint8Array>);
 const writer = stream.writable.getWriter();
@@ -9,12 +13,18 @@ const server = agent()
   .onRequest("initialize", cast<unknown>, () => ({ userAgent: "fake-codex", codexHome: "/tmp", platformFamily: "unix", platformOs: "test" }))
   .onNotification("initialized", cast<unknown>, () => {})
   .onRequest("account/read", cast<unknown>, () => ({ account: { type: "chatgpt" }, requiresOpenaiAuth: true }))
-  .onRequest("model/list", cast<unknown>, () => ({
+  .onRequest("model/list", cast<{ includeHidden: boolean }>, ({ params }) => ({
     data: [{ model: "fixture-model", displayName: "Fixture", isDefault: true, hidden: false,
-      defaultReasoningEffort: "medium", inputModalities: ["text"], supportedReasoningEfforts: [{ reasoningEffort: "medium", description: "Fixture" }] }],
+      defaultReasoningEffort: "medium", inputModalities: ["text"], supportedReasoningEfforts: [{ reasoningEffort: "medium", description: "Fixture" }] },
+      ...voice && params.includeHidden ? [{ model: "voice-fixture", hidden: true, inputModalities: ["audio", "text"], supportedReasoningEfforts: [] }] : []],
     nextCursor: null,
   }))
-  .onRequest("thread/start", cast<unknown>, () => ({ model: "fixture-model", thread: { id: "thread-fixture" } }))
+  .onRequest("thread/start", cast<ThreadStartParams>, ({ params }) => {
+    if (voice && (!params.ephemeral || params.model !== "voice-fixture" || voiceTurns || params.approvalPolicy !== "never" ||
+      params.sandbox !== "read-only" || !process.argv.includes("shell_tool") || !params.baseInstructions || !process.argv.includes("mcp_servers={}")))
+      throw new Error("Unexpected voice thread");
+    return { model: "fixture-model", thread: { id: "thread-fixture" } };
+  })
   .onRequest("thread/resume", cast<unknown>, () => ({ model: "fixture-model", thread: { id: "thread-fixture" } }))
   .onRequest("thread/name/set", cast<{ threadId: string; name: string }>, ({ params }) => {
     if (params.threadId !== "thread-fixture" || params.name !== "量子纠错码原理") throw new Error("Unexpected thread name");
@@ -23,6 +33,14 @@ const server = agent()
   .onRequest("turn/start", cast<TurnStartParams>, async ({ params, client }) => {
     const { threadId } = params;
     const turnId = "turn-fixture";
+    if (voice) {
+      if (params.model !== "voice-fixture" || params.approvalPolicy !== "never") throw new Error("Unexpected voice turn");
+      const audio = params.input.some(b => b.type === "audio" && "url" in b && b.url.startsWith("data:audio/wav;base64,"));
+      const delta = audio ? ++voiceTurns === 1 ? "明天九点" : "不对，可能是三点" :
+        voiceTurns === 2 && params.input.some(b => b.type === "text" && b.text.includes("改成英文")) ? "Maybe three tomorrow" : "wrong thread";
+      await client.notify("item/agentMessage/delta", { threadId, turnId, itemId: "message", delta });
+      return { turn: { id: turnId, status: "completed" } };
+    }
     await client.notify("item/completed", { threadId, turnId, item: { type: "commandExecution", id: "check", command: "npm test", commandActions: [], status: "failed", exitCode: 2 } });
     const item = { type: "agentMessage", id: "note", phase: "commentary", text: "" };
     await client.notify("item/started", { threadId, turnId, item });

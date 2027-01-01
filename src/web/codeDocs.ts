@@ -262,19 +262,18 @@ async function flushDocs(files: Doc[]) {
   if (pending) throw new Error(say("请先处理代码栏中未保存的文件：{path}", { path: pending.path }));
 }
 const saveAll = async () => { await Promise.all([...docs.values()].map(save)); };
-codeColumn.flush = async (session, cwd) => {
+codeColumn.flush = async (session) => {
   if (!pageSystem.command) return saveAll();
   if (session && changingFolder(session)) throw new Error(say("工作目录正在更换，请稍后再试"));
-  // A side conversation uses its parent's editor. Other conversations in the same project share its files.
-  const all = [...docs.values()];
-  await flushDocs(!session && cwd === undefined ? all : all.filter(doc => doc.session === session || (cwd && doc.cwd === cwd)));
+  // Draft conversations have no editor. Only quitting needs to save every session.
+  if (session) await flushDocs(ofSession(session));
 };
 if (pageSystem.command) {
   window.addEventListener("beforeunload", event => {
     if ([...docs.values()].some(doc => doc.status !== "saved")) event.preventDefault();
   });
   beforeQuit(async signal => {
-    try { await codeColumn.flush(); }
+    try { await flushDocs([...docs.values()]); }
     catch (error) {
       const pending = [...docs.values()].find(doc => doc.status !== "saved");
       if (pending && !signal.aborted) window.dispatchEvent(new CustomEvent("rymoux:unsaved", {

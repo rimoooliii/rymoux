@@ -2,6 +2,12 @@
 
 > Windows 提供 Claude Code、Codex、Antigravity 和 DeepSeek Harness 入口，实际可用性取决于已安装的工具及登录状态。Codex 支持按模型选择推理档次。命令退出码只反映工具返回值。参见 [Windows 功能表](windows.md)。
 
+## Windows 0.1.0
+
+- Codex 在模型列表提供音频输入能力时支持听写。一次录音的转写和润色使用同一个临时 app-server 会话。未处理的片段不会在重启后自动上传。
+- Codex 和 Antigravity 支持插话及随消息发送的附件。Claude Code 和 DeepSeek Harness 继续排队发送。
+- 主会话各自跟踪手动修改和交付记录。侧栏与所属主会话共享记录。
+
 ## Windows 0.0.2
 
 - ACP 和 Codex app-server 的回归使用模拟进程。没有对下表的真实账号能力重新评级。
