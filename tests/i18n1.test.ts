@@ -9,7 +9,7 @@ import { builtIn, fromBuiltIn, inLanguage, say, sayIn, setLanguage, titled } fro
 import { english } from "../src/i18n/english.js";
 import { fromServer } from "../src/i18n/fromServer.js";
 import { exportSession } from "../src/server/export.js";
-import { folderGuide } from "../src/server/sessionFolder.js";
+import { places } from "../src/server/guidance.js";
 import { createApp } from "../src/server/index.js";
 import { record, Store } from "../src/server/store.js";
 import { titleFrom } from "../src/server/title.js";
@@ -87,7 +87,7 @@ test("new conversations are asked to keep to the user's language, once; those th
   const { runner } = await createApp({ store, port: 46901, token: "t", factory: (config, emit): Runtime => ({
     alive: true, async start() { return "s"; }, async cancel() {}, respond() {}, kill() {},
     async prompt(_id, input) { prompts.push(input.text); emit({ type: "text", text: "ok" }); return "end_turn"; } }) });
-  const claude = (await store.settings()).runtimes.find(({ id }) => id === "claude")!, sentence = "语言：回复、会话标题和折叠标题都使用用户消息的语言。";
+  const claude = (await store.settings()).runtimes.find(({ id }) => id === "claude")!, sentence = "用用户消息的语言回复，标题也一样。";
   const send = async (id: string) => { await runner.start((await store.get(id))!, "hello", claude); await vi.waitFor(() => expect(runner.isRunning(id)).toBe(false)); return prompts.at(-1)!; };
   const fresh = await store.create({}, "claude");
   const first = await send(fresh.id);
@@ -95,9 +95,9 @@ test("new conversations are asked to keep to the user's language, once; those th
   expect(await send(fresh.id)).not.toContain(sentence);
   // Fixed on its first turn, before this rule existed: the instructions are the same but for the sentence, and for the
   // conversation's own folder (0.5.32), which it does not have either.
-  const ours = folderGuide((await store.get(fresh.id))!.folder!, false);
+  const ours = places((await store.get(fresh.id))!.folder!, false);
   expect(first).toContain(ours);
-  const earlier = first.replace(sentence, "").replace(ours, "").replace("放到本会话文件夹的 figures/，再在回复中引用。", "放到 figures/out/，再在回复中用 ![说明](figures/out/文件名.svg) 引用。");
+  const earlier = first.replace(sentence, "").replace(ours, "").replace("再用 ![说明](路径) 引用。", "再用 ![说明](路径) 引用。生成的图放 figures/out/。");
   const old = await store.create({}, "claude");
   await store.save({ ...(await store.get(old.id))!, replyRules: { academic: true, figures: true } });
   expect((await send(old.id)).replace(/\s+/g, "")).toBe(earlier.replace(/\s+/g, ""));

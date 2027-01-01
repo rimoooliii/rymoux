@@ -5,6 +5,7 @@ import { randomUUID } from "node:crypto";
 import { mkdir, open, readFile, readdir, realpath, rename, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { holds } from "./approvals.js";
+import { defaultPolishes } from "./polishes.js";
 import type { Message, ProjectDisplay, Role, SessionMeta, SessionSummary, Settings, RuntimeConfig } from "./types.js";
 import { agents } from "./agents/index.js";
 import { defaultDelegation, normalizeDelegation } from "./tiers.js";
@@ -17,9 +18,11 @@ export const defaultSettings: Settings = {
   runtimes: Object.values(agents).map(({ config, app }) => app && existsSync(app) ? { ...config, command: app } : config),
 };
 
+/** The built-in role as it was: how formulas are written is among the rules every conversation gets. */
+const formerGeneral = "数学公式请用 `$...$`（行内）和 `$$...$$`（独立）书写。直接回答，不确定时说明。";
 const defaultRoles: Role[] = [{
   id: "general", name: "通用",
-  instructions: "数学公式请用 `$...$`（行内）和 `$$...$$`（独立）书写。直接回答，不确定时说明。",
+  instructions: "直接回答，不确定时说明。",
 }];
 
 export function missing(error: unknown): boolean {
@@ -71,7 +74,7 @@ export class Store {
 
   async init() {
     await mkdir(join(this.root, "sessions"), { recursive: true, mode: 0o700 });
-    for (const [name, value] of [["settings.json", defaultSettings], ["roles.json", defaultRoles]] as const) {
+    for (const [name, value] of [["settings.json", defaultSettings], ["roles.json", defaultRoles], ["polishes.json", defaultPolishes]] as const) {
       const file = join(this.root, name);
       if (await readJson(file) === undefined) await atomicJson(file, value);
     }
@@ -82,6 +85,8 @@ export class Store {
     for (const added of defaultSettings.runtimes) if (!runtimes.some(({ id }) => id === added.id)) runtimes.push({ ...added, readOnlyMode: added.readOnlyMode });
     if (!runtimes.some(({ id }) => id === migrated.activeRuntimeId)) migrated.activeRuntimeId = runtimes.find(({ id }) => id === defaultSettings.activeRuntimeId)?.id ?? runtimes[0].id;
     if (JSON.stringify(stored) !== JSON.stringify(migrated)) await this.saveSettings(migrated);
+    const roles = await this.roles(), general = roles.find(({ id, instructions }) => id === "general" && instructions === formerGeneral);
+    if (general) { general.instructions = defaultRoles[0].instructions; await this.saveRoles(roles); }
     this.histories.clear();
     for (const meta of await this.list()) {
       if (!this.histories.has(meta.id)) await this.indexHistory(meta.id);

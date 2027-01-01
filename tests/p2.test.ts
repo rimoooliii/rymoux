@@ -52,7 +52,7 @@ test("uses app-server model capabilities, thread IDs, native restore, and reply 
     expect(events.map((event) => event.type === "text" ? event.text : "").join("")).toBe("fixture reply\n\nsecond piece");
     expect(events.filter(({ type }) => type === "usage").at(-1)).toEqual({ type: "usage", usage: { input: 1700, cached: 1000, output: 110, cacheWrite: 0 } });
     await runtime.setTitle(id, "量子纠错码原理");
-    expect(await resumed.restore({ cwd, runtimeId: "codex", nativeSessionId: id, roleHash: "fixture", inFlight: false })).toBe(true);
+    expect(await resumed.restore({ cwd, runtimeId: "codex", nativeSessionId: id, inFlight: false })).toBe(true);
   } finally {
     runtime.kill();
     resumed.kill();

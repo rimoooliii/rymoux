@@ -5,7 +5,7 @@ import type { Attachment, Role, SessionMeta, SessionSummary } from "../server/ty
 import { api, type Inflight, type RuntimeInfo, type SessionView, type Status } from "./api.js";
 import { useStable } from "./hooks.js";
 import { subscribe } from "./stream.js";
-import { isQueued, sendAfterTurn, unqueue, watchQueued } from "./queued.js";
+import { callOff, cutIn, cutInNow, isWaiting, watchWaiting } from "./cutIn.js";
 import { quotedText, splitQuoted, type Quoted } from "./quoted.js";
 import { Composer } from "./Composer.js";
 import { desktopHandlers } from "./desktop.js";
@@ -13,7 +13,7 @@ import { Icon } from "./Icon.js";
 import { SessionMemory } from "./SessionMemory.js";
 import { SideWorkspace } from "./ActivityPanel.js";
 import { SpecMenu, type SpecScope } from "./Specs.js";
-import { useSpecs } from "./specStore.js";
+import { usePolish, useSpecs } from "./specStore.js";
 import { MessageList } from "./MessageList.js";
 import { FindBar } from "./FindBar.js";
 import { covered as overlaid } from "./shortcuts.js";
@@ -159,7 +159,7 @@ export function SessionPane({ sessionId, status, roles, refreshStatus, refreshSe
   const [memoryRevision, setMemoryRevision] = useState(0);
   const [project, setProject] = useState<{ macros: Readonly<Record<string, string>>; roles: Role[]; specs?: string[] }>({ macros: emptyMacros, roles: emptyRoles });
   // Specs: the library, and where each is used — this message, this conversation (before it exists: a draft choice), the project.
-  const specLibrary = useSpecs();
+  const specLibrary = useSpecs(), polish = usePolish();
   const [onceSpecs, setOnceSpecs] = useState<string[]>([]);
   const [draftSpecs, setDraftSpecs] = useState<string[]>([]);
   const created = useRef<SessionMeta | undefined>(undefined);
@@ -176,17 +176,21 @@ export function SessionPane({ sessionId, status, roles, refreshStatus, refreshSe
   const latest = useRef({ text: draft, files });
   latest.current = { text: draft, files };
   const restored = useRef(false);
+  /** What was said and not written down when the draft was left: known once its text is back, which it goes after. */
+  const [unwritten, setUnwritten] = useState<ArrayBuffer[]>();
   const persist = useStable(() => { if (draftKey && restored.current) void saveDraft(draftKey, latest.current); });
   useEffect(() => {
     let live = true;
     restored.current = false;
+    setUnwritten(undefined);
     if (!draftKey) return;
     void loadDraft(draftKey).then((saved) => {
       if (!live) return;
       if (saved) { setDraft((current) => current || saved.text); setFiles((current) => current.length ? current : saved.files); }
       restored.current = true;
+      setUnwritten(saved?.speech ?? []);
       // Back before it went out: this pane sends it now.
-      if (isQueued(sessionId)) queueUp();
+      if (isWaiting(sessionId)) speakUp();
     });
     const key = draftKey;
     return () => { live = false; if (restored.current) void saveDraft(key, latest.current); };
@@ -395,6 +399,7 @@ export function SessionPane({ sessionId, status, roles, refreshStatus, refreshSe
     return () => window.removeEventListener("rymoux:memory", reload);
   }, [cwd]);
 
+  const speaks = Boolean(agents[runtimeId]?.dictates && runtime?.available);
   const sessionSpecs = meta ? meta.specs ?? [] : draftSpecs;
   const projectSpecs = project.specs ?? [];
   const scopeOf = (id: string): SpecScope => projectSpecs.includes(id) ? "project" : sessionSpecs.includes(id) ? "session" : onceSpecs.includes(id) ? "message" : "none";
@@ -450,9 +455,9 @@ export function SessionPane({ sessionId, status, roles, refreshStatus, refreshSe
     } catch (reason) { report(reason); }
     finally { setChoosing(false); }
   }
-  /** `queued`: written during the turn that has just ended, which this pane may not have heard of yet. */
-  async function send(queued = false) {
-    if (saving || choosing || (inflight && !queued) || !runtimeId || (!draft.trim() && !files.length && !quotes.length && !editing?.attachments.length)) return;
+  /** `during`: written while a reply was running, which breaks off for it. */
+  async function send(during = false) {
+    if (saving || choosing || (inflight && !during) || !runtimeId || (!draft.trim() && !files.length && !quotes.length && !editing?.attachments.length)) return;
     setSaving(true);
     setError("");
     try {
@@ -475,7 +480,8 @@ export function SessionPane({ sessionId, status, roles, refreshStatus, refreshSe
         created.current = await api<SessionMeta>(target + "/worktree", "POST", {});
       }
       // Sending an edit replaces the message, unless another turn has come after it meanwhile.
-      const replaces = !queued && editing && editing.id === messages.findLast(({ role }) => role === "user")?.id ? editing.id : undefined;
+      const replaces = !during && editing && editing.id === messages.findLast(({ role }) => role === "user")?.id ? editing.id : undefined;
+      if (during) await api(target + "/cut", "POST");
       const attachments: Attachment[] = [...editing?.attachments ?? []];
       for (const file of files) {
         let attachment = uploaded.current.get(file);
@@ -506,9 +512,9 @@ export function SessionPane({ sessionId, status, roles, refreshStatus, refreshSe
     } catch (reason) { report(reason); }
     finally { setSaving(false); }
   }
-  const sendQueued = useStable(() => send(true));
-  const queueUp = () => { if (sessionId) sendAfterTurn(sessionId, sendQueued); };
-  const queued = useSyncExternalStore(watchQueued, () => isQueued(sessionId));
+  const sendDuring = useStable(() => send(true));
+  const speakUp = () => { if (sessionId) cutIn(sessionId, sendDuring); };
+  const held = useSyncExternalStore(watchWaiting, () => isWaiting(sessionId));
   const startEdit = useStable((messageId: string) => {
     const item = messages.find(({ id }) => id === messageId);
     if (!item || busy || editing?.id === messageId) return;
@@ -687,16 +693,17 @@ export function SessionPane({ sessionId, status, roles, refreshStatus, refreshSe
           onSelect={() => void exportChat(format, messages.filter(({ id }) => picked.includes(id)).map(({ id }) => id)).then(stopSelecting).catch(report)} />)}</>}
       </Dropdown>
     </div>{error && <ErrorNotice text={error} close={() => setError("")} />}</footer> :
-    <Composer sessionId={sessionId} quoted={quotes.length > 0 || Boolean(editing?.attachments.length)} draft={draft} files={files} update={(value) => { unqueue(sessionId); setDraft(value); }} attach={(next) => { if (!busy) setFiles((previous) => [...previous, ...next]); }}
+    <Composer sessionId={sessionId} quoted={quotes.length > 0 || Boolean(editing?.attachments.length)} draft={draft} files={files} update={(value) => { callOff(sessionId); setDraft(value); }} attach={(next) => { if (!saving && !choosing) setFiles((previous) => [...previous, ...next]); }}
+      speech={{ draft: draftKey, unwritten, polish, on: speaks, visible, report }}
       focusToken={focusToken} placeholder={fresh ? (collaboration ? say("问点什么…") : say("今天写点什么？")) : say("回复…")}
       leftControls={<>
         <ModeMenu runtime={runtime} choices={choices} kind={kind} disabled={busy} setOption={setMode} />
         <RoleMenu roles={roles} projectRoles={project.roles} value={roleValue} disabled={busy} manage={manageRoles}
           select={(id) => { if (sessionId) void patch({ roleId: id }).catch(report); else setDraftRole(id); }} />
-        <SpecMenu specs={specLibrary} scopeOf={scopeOf} choose={(id, scope) => void chooseSpec(id, scope)} project={Boolean(cwd)} disabled={busy} />
+        <SpecMenu specs={specLibrary} scopeOf={scopeOf} choose={(id, scope) => void chooseSpec(id, scope)} project={Boolean(cwd)} polish={speaks} disabled={busy} />
       </>}
-      removeFile={(index) => setFiles((previous) => previous.filter((_, i) => i !== index))} submit={() => { if (inflight) queueUp(); else void send(); }}
-      stop={stopRef.current} running={Boolean(inflight)} queued={queued} disabled={saving || choosing}
+      removeFile={(index) => setFiles((previous) => previous.filter((_, i) => i !== index))} submit={() => { if (inflight) speakUp(); else void send(); }}
+      stop={stopRef.current} running={Boolean(inflight)} waiting={held} disabled={saving || choosing}
       context={collaboration && (sharing || codeShown) && <div className="shared-row">
         {codeShown && (codeSharing ? <div className="shared-context"><Icon name="code" size={13} /><span title={codeShown.files.join("\n")}>{codeShown.active ? say("共享代码：{file}", { file: fileName(codeShown.active) }) : say("共享代码界面@@状态")}</span><button type="button" aria-label={say("取消共享代码界面")} onClick={() => setCodeSharing(false)}><Icon name="close" size={13} /></button></div>
           : <button type="button" className="shared-context off" title={say("把代码界面里正在看的内容一起发给它")} onClick={() => setCodeSharing(true)}><Icon name="code" size={13} /><span>{say("共享代码界面")}</span></button>)}
@@ -707,7 +714,8 @@ export function SessionPane({ sessionId, status, roles, refreshStatus, refreshSe
         {editing && <div className="shared-context editing-message" role="status"><Icon name="edit" size={13} /><span>{say("正在修改上一条消息，发送后替换原来的")}</span><button type="button" onClick={cancelEdit}>{say("取消")}</button></div>}
         {editing && editing.attachments.length > 0 && <div className="attachments">{editing.attachments.map((file) => <div className="file" key={file.path}><Icon name="paperclip" inline /><span>{file.name}</span>
           <button type="button" aria-label={say("移除 {name}", { name: file.name })} onClick={() => setEditing({ ...editing, attachments: editing.attachments.filter((item) => item !== file) })}><Icon name="close" size={13} /></button></div>)}</div>}
-        {queued && <div className="shared-context editing-message" role="status"><Icon name="arrowUp" size={13} /><span>{say("这一轮结束后发送")}</span><button type="button" onClick={() => unqueue(sessionId)}>{say("取消")}</button></div>}
+        {held && <div className="shared-context editing-message" role="status"><Icon name="arrowUp" size={13} /><span>{say("正在运行的工具一结束就送到")}</span>
+          <button type="button" onClick={() => void cutInNow(sessionId!)}>{say("立刻打断")}</button><button type="button" onClick={() => callOff(sessionId)}>{say("取消")}</button></div>}
         {quotes.length > 0 && dropQuotes && <QuoteBar quotes={quotes} drop={dropQuotes} />}
         {error && <ErrorNotice text={error} close={() => setError("")} />}
         {runtime && !runtime.available && <p role="status" className="notice">{say("{label} 暂不可用 · {reason}", { label: runtime.label, reason: inLanguage(runtime.reason ?? "") })}</p>}</>}>

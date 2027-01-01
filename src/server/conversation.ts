@@ -38,6 +38,9 @@ const isFigure = (path: string) => /\.(?:svg|png|jpe?g|webp)$/i.test(path);
 const unavailable = (error: unknown) => error instanceof FileError ||
   ["ENOENT", "ENOTDIR", "EACCES", "EPERM"].includes((error as NodeJS.ErrnoException).code ?? "");
 
+/** Whether a changed file, by its path and the time it was written, is the turn's own work. */
+export type Mine = (path: string, at?: number) => boolean;
+
 /** `own`: the conversation's folder, whose figures/ counts beside the project's: what is drawn there is shown too. */
 export async function figureSnapshot(root: string, own?: string) {
   const snapshot = new Map<string, number>();
@@ -94,10 +97,10 @@ export async function fileSnapshot(root: string, own?: string, limit = 30_000) {
   await walk(root, 0);
   return snapshot;
 }
-export async function turnFiles(root: string, before: Map<string, number>, exclude: Iterable<string>, text: string, own?: string) {
+export async function turnFiles(root: string, before: Map<string, number>, exclude: Iterable<string>, text: string, own?: string, mine: Mine = () => true) {
   const after = await fileSnapshot(root, own);
   const skip = new Set([...exclude, ...referencedPaths(root, text)]);
-  const files = [...after].filter(([path, mtime]) => !skip.has(path) && !path.startsWith((own ? own + "/" : "") + "figures/") && (before.has(path)
+  const files = [...after].filter(([path, mtime]) => !skip.has(path) && mine(path, mtime) && !path.startsWith((own ? own + "/" : "") + "figures/") && (before.has(path)
     ? before.get(path) !== mtime && (binaryDocuments.test(path) || isCode(path)) : true));
   // Documents, then text, then code, each newest first; a render that rewrote a whole site shows its first few.
   const rank = (path: string) => binaryDocuments.test(path) ? 0 : textDocuments.test(path) ? 1 : 2;
@@ -119,17 +122,17 @@ export async function writtenElsewhere(root: string, written: Iterable<string>, 
   return found.slice(0, 8);
 }
 
-export async function turnFigures(root: string, before: Map<string, number>, toolPaths: Iterable<string>, startedAt: number, text: string, own?: string) {
+export async function turnFigures(root: string, before: Map<string, number>, toolPaths: Iterable<string>, startedAt: number, text: string, own?: string, mine: Mine = () => true) {
   const changed = new Map<string, number>();
   const after = await figureSnapshot(root, own);
-  for (const [path, mtime] of after) if (mtime !== before.get(path)) changed.set(path, mtime);
+  for (const [path, mtime] of after) if (mtime !== before.get(path) && mine(path, mtime)) changed.set(path, mtime);
   for (const raw of toolPaths) {
     const path = workspacePath(root, raw);
     if (!path || !isFigure(path) || !ownFile(path, own) || after.has(path) || path.split("/").some((part) => part.startsWith("."))) continue;
     try {
       const file = await resolveWithin(root, path);
       const info = await stat(file);
-      if (info.isFile() && Math.max(info.birthtimeMs, info.mtimeMs) >= startedAt) changed.set(path, info.mtimeMs);
+      if (info.isFile() && Math.max(info.birthtimeMs, info.mtimeMs) >= startedAt && mine(path, info.mtimeMs)) changed.set(path, info.mtimeMs);
     } catch (error) { if (!unavailable(error)) throw error; }
   }
   if (!changed.size) return [];

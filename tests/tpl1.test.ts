@@ -10,7 +10,7 @@ import { promisify } from "node:util";
 import { expect, onTestFinished, test } from "vitest";
 import { figureSnapshot, fileSnapshot, turnFigures, turnFiles } from "../src/server/conversation.js";
 import { loadProject } from "../src/server/project.js";
-import { folderGuide } from "../src/server/sessionFolder.js";
+import { places } from "../src/server/guidance.js";
 
 const run = promisify(execFile), users = ["attachments", "figures", "output", "tmp", "references"];
 async function folder() {
@@ -62,8 +62,8 @@ test("a conversation with its own folder: a script it writes in the project's fi
 });
 
 test("the agent is told that these folders are the user's; without a project there are none", () => {
-  const guide = folderGuide("rymoux-files/2026-12-24-3f9a2b", true);
-  expect(guide).toContain("项目最外层的 figures/、output/、tmp/、attachments/ 由用户自己决定怎么用");
+  const guide = places("rymoux-files/2026-12-24-3f9a2b", true);
+  expect(guide).toContain("不要在项目最外层新建 figures/、output/、tmp/");
   expect(guide.trimEnd().split("\n").at(-1)).toContain("rymoux-files/2026-12-24-3f9a2b/");
-  expect(folderGuide("rymoux-files/2026-12-24-3f9a2b", false)).not.toContain("项目最外层");
+  expect(places("rymoux-files/2026-12-24-3f9a2b", false)).not.toContain("项目最外层");
 });

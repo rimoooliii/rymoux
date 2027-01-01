@@ -1,5 +1,7 @@
+import { readFile } from "node:fs/promises";
 import { Readable, Writable } from "node:stream";
 import { agent, ndJsonStream, type AnyMessage } from "@agentclientprotocol/sdk";
+import type { ThreadStartParams } from "../src/server/codex-types/v2/ThreadStartParams.js";
 import type { TurnStartParams } from "../src/server/codex-types/v2/TurnStartParams.js";
 
 const cast = <T>(raw: unknown) => raw as T;
@@ -11,10 +13,14 @@ const server = agent()
   .onRequest("account/read", cast<unknown>, () => ({ account: { type: "chatgpt" }, requiresOpenaiAuth: true }))
   .onRequest("model/list", cast<unknown>, () => ({
     data: [{ model: "fixture-model", displayName: "Fixture", isDefault: true, hidden: false,
-      defaultReasoningEffort: "medium", inputModalities: ["text"], supportedReasoningEfforts: [{ reasoningEffort: "medium", description: "Fixture" }] }],
+      defaultReasoningEffort: "medium", inputModalities: ["text"], supportedReasoningEfforts: [{ reasoningEffort: "medium", description: "Fixture" }] },
+    ...(process.argv.includes("--deaf") ? [] : [{ model: "fixture-ears", displayName: "Ears", isDefault: false, hidden: false,
+      defaultReasoningEffort: "medium", inputModalities: ["text", "audio"], supportedReasoningEfforts: [{ reasoningEffort: "low", description: "Fixture" }] }])],
     nextCursor: null,
   }))
-  .onRequest("thread/start", cast<unknown>, () => ({ model: "fixture-model", thread: { id: "thread-fixture" } }))
+  .onRequest("thread/start", cast<ThreadStartParams>, ({ params }) => params.ephemeral
+    ? { model: params.model, thread: { id: `dictation-${process.pid}-${params.model}-${params.approvalPolicy}-${params.sandbox}` } }
+    : { model: "fixture-model", thread: { id: "thread-fixture" } })
   .onRequest("thread/resume", cast<unknown>, () => ({ model: "fixture-model", thread: { id: "thread-fixture" } }))
   .onRequest("thread/name/set", cast<{ threadId: string; name: string }>, ({ params }) => {
     if (params.threadId !== "thread-fixture" || params.name !== "量子纠错码原理") throw new Error("Unexpected thread name");
@@ -29,6 +35,17 @@ const server = agent()
       for (const delta of deltas) await client.notify("item/agentMessage/delta", { threadId, turnId, itemId: id, delta });
       await client.notify("item/completed", { threadId, turnId, item: { ...item, text: deltas.join("") } });
     };
+    const [first] = params.input;
+    if (first.type === "localAudio") {
+      // Says what it was given: the session, the recording, and how hard it was to think about it.
+      const recording = await readFile(first.path, "utf8");
+      if (recording === "broken") await client.notify("turn/completed", { threadId, turn: { id: turnId, status: "failed", error: { message: "stream disconnected" } } });
+      else {
+        await said("message", "final_answer", ` ${threadId}|${params.model}|${params.effort}|`, recording + " ");
+        await client.notify("turn/completed", { threadId, turn: { id: turnId, status: "completed" } });
+      }
+      return { turn: { id: turnId, status: "inProgress" } };
+    }
     await said("remark-1", "commentary", "我先核对", "文件。");
     const command = { type: "commandExecution", id: "command", command: "ls", commandActions: [], status: "completed" };
     await client.notify("item/started", { threadId, turnId, item: { ...command, status: "inProgress" } });

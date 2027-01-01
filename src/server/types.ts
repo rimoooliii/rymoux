@@ -13,7 +13,9 @@ export interface ConfigOption {
 }
 
 export interface Binding {
-  runtimeId: string; nativeSessionId: string; roleHash: string; cwd: string;
+  runtimeId: string; nativeSessionId: string; cwd: string;
+  /** Which of Rymoux's rules its session has been told, by name (see guidance.ts). */
+  told?: Record<string, string>;
   agentsMdMtime?: number; inFlight: boolean;
 }
 /** lastSyncedSeq: this session's own messages the agent has seen; parentSyncedSeq (side sessions): main-session messages it has seen. */
@@ -95,6 +97,8 @@ export interface Message {
   delegations?: DelegationNote[];
   /** Written by Rymoux, not typed by the user: delegation results handed to the main agent. */
   origin?: "delegation";
+  /** A reply that the user's next message broke off. */
+  cut?: true;
 }
 /** `truncated`: at least one worker ran out of budget, was cancelled or failed. */
 /** One delegate call of a turn: its items, and what each changed (files, by which worker and tier). */

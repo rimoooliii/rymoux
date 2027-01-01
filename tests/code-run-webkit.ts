@@ -63,7 +63,7 @@ try {
   const page = await browser.newPage({ viewport: { width: 1280, height: 860 }, deviceScaleFactor: 2 });
   page.setDefaultTimeout(8000);
   const problems: string[] = [];
-  page.on("pageerror", (error) => { if (!/ResizeObserver loop completed/.test(String(error))) problems.push(String(error)); });
+  page.on("pageerror", (error) => { if (!/ResizeObserver loop completed/.test(String(error))) problems.push(error.stack || String(error)); });
   await page.goto(`http://127.0.0.1:${port}/?token=t`);
   await page.locator('.nav-main[title="谐振子能级"]').click();
   const main = page.locator(".pane-slot:not([hidden]) > .main"), code = page.locator(".code-pane"), editor = code.locator(".cm-content"), dialog = page.locator(".dialog");

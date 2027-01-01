@@ -9,34 +9,40 @@ import { folderOf } from "./sessionFolder.js";
 import { atomicJson, readJson, type Store } from "./store.js";
 import type { SessionMeta } from "./types.js";
 
-/** `by`: who wrote the current text. `previous`: the text before the last change, to go back to. */
-export interface Spec { id: string; name: string; text: string; updatedAt: string; by?: "agent"; previous?: { text: string; updatedAt: string } }
+/** `by`: who wrote the current text. `previous`: the text before the last change, to go back to. `kind`: "polish" says how
+ * dictation words what was said (polishes.ts); without it, it is for the agents. */
+export interface Spec { id: string; kind?: "polish"; name: string; text: string; updatedAt: string; by?: "agent"; previous?: { text: string; updatedAt: string } }
 export class SpecError extends Error {}
-const file = (store: Store) => join(store.root, "specs.json");
+const file = (store: Store, kind?: Spec["kind"]) => join(store.root, kind ? "polishes.json" : "specs.json");
 let writes: Promise<unknown> = Promise.resolve();
 
-export async function listSpecs(store: Store) { return (await readJson<Spec[]>(file(store))) ?? []; }
-export async function saveSpec(store: Store, input: { id?: string; name?: unknown; text?: unknown }, by?: "agent") {
+/** Those for the agents, or the polishes. */
+export async function listSpecs(store: Store, kind?: Spec["kind"]) { return (await readJson<Spec[]>(file(store, kind))) ?? []; }
+const kindOf = async (store: Store, id: string) => (await listSpecs(store, "polish")).some((spec) => spec.id === id) ? "polish" as const : undefined;
+export async function saveSpec(store: Store, input: { id?: string; kind?: unknown; name?: unknown; text?: unknown }, by?: "agent") {
   const name = typeof input.name === "string" ? input.name.replace(/\s+/g, " ").trim() : "";
   const text = typeof input.text === "string" ? input.text.trim() : "";
   if (!name || name.length > 60) throw new SpecError("规范需要名称（不超过 60 字）");
   if (!text || text.length > 40_000) throw new SpecError("规范需要内容（不超过 4 万字）");
   const work = writes.then(async () => {
-    const specs = await listSpecs(store);
+    const kind = input.id ? await kindOf(store, input.id) : input.kind === "polish" ? "polish" : undefined, specs = await listSpecs(store, kind);
     if (specs.some((spec) => spec.name === name && spec.id !== input.id)) throw new SpecError("已有同名的规范");
     const id = input.id ?? randomUUID();
     const old = specs.find((spec) => spec.id === input.id);
     if (input.id && !old) throw new SpecError("规范不存在");
     const previous = old && old.text !== text ? { text: old.text, updatedAt: old.updatedAt } : old?.previous;
-    const spec: Spec = { id, name, text, updatedAt: new Date().toISOString(), ...(by && { by }), ...(previous && { previous }) };
-    await atomicJson(file(store), [...specs.filter((item) => item.id !== id), spec]);
+    const spec: Spec = { id, ...(kind && { kind }), name, text, updatedAt: new Date().toISOString(), ...(by && { by }), ...(previous && { previous }) };
+    await atomicJson(file(store, kind), [...specs.filter((item) => item.id !== id), spec]);
     return spec;
   });
   writes = work.catch(() => undefined);
   return work;
 }
 export async function removeSpec(store: Store, id: string) {
-  const work = writes.then(async () => atomicJson(file(store), (await listSpecs(store)).filter((spec) => spec.id !== id)));
+  const work = writes.then(async () => {
+    const kind = await kindOf(store, id);
+    await atomicJson(file(store, kind), (await listSpecs(store, kind)).filter((spec) => spec.id !== id));
+  });
   writes = work.catch(() => undefined);
   await work;
 }

@@ -1,11 +1,11 @@
 import { CodexRuntime } from "./codex.js";
 import { titleFrom } from "./title.js";
-import { keep, snapshot as versionOf, versionStore, type VersionStore } from "./versions.js";
+import { keep, onlyMine, snapshot as versionOf, versionStore, type VersionStore } from "./versions.js";
 import { codeFile, resultFile } from "./codeFiles.js";
 import { EventEmitter } from "node:events";
 import { realpath } from "node:fs/promises";
 import { createHash, randomUUID } from "node:crypto";
-import { folderGuide, folderOf, guardFolders, settleFolder, unguardFolders } from "./sessionFolder.js";
+import { folderOf, guardFolders, settleFolder, unguardFolders } from "./sessionFolder.js";
 import { fileSnapshot, writtenElsewhere, figureSnapshot, gitOverview, involvedPaths, turnFigures, turnFiles } from "./conversation.js";
 import { buildHandoff, editsNote, movedNote, relocatedNote, reportLabel, requestBlock, sinceLast } from "./handoff.js";
 import { academicWriting, loadProject, rulesCarryFigures, rulesMtime } from "./project.js";
@@ -15,35 +15,13 @@ import { agents } from "./agents/index.js";
 import { Approvals, commandFolder, commandRules, lasting, onlyLooks } from "./approvals.js";
 import { secretFile } from "./secrets.js";
 import { record, type Store } from "./store.js";
-import { delegateGuidance, historyGuidance, rxGuidance } from "./delegateText.js";
+import { news, parts, retitleGuidance, titleGuidance, told, written } from "./guidance.js";
 import { overlayTree, normalizePath, within } from "./workspace.js";
 import { review } from "./commands.js";
 import { activeSpecs, listSpecs, specBlock } from "./specs.js";
 import type { AgentHost, Attachment, DelegationNote, Message, Moved, Permission, Remark, RunEvent, Runtime, RuntimeBinding, RuntimeConfig, RuntimeFactory, SessionKind, SessionMeta, ToolActivity, TurnInput, TurnStatus, TurnUsage, UserEdit } from "./types.js";
 
 // The academic writing requirements: a project switch, fixed per session (see SessionMeta.replyRules).
-const academicLayout = [
-  "逐行编号用独立行间公式或 align* 环境，禁止在 aligned 中使用 \\tag。",
-  "默认采用高信息密度的学术正文，用户明确指定的格式优先。合并相关论述，少用标题、分隔线和单句段落，可用行内加粗短标题。同类信息优先用紧凑表格，省略套话和重复总结。",
-  "定义、条件、短等式和中间计算默认用行内 $...$。仅重要结论、长公式或关键推导用 $$...$$。相关短式优先用 \\quad 或 \\qquad 并列，连续推导优先在一个 aligned 环境内用 & 对齐。保持公式紧邻相关正文，过长则按逻辑拆行。",
-  "完整保留符号定义、关键步骤及其依据、成立条件、物理解释和所需引用。沿用用户的符号体系，区分严格结论、近似和直觉，逻辑完整性优先于排版紧凑。",
-].join("\n");
-const tableMath = "表格里的公式不要用 |，绝对值和狄拉克符号用 \\lvert \\rvert、\\langle \\rangle。";
-const proactiveFigures = "Rymoux 会在对话中直接显示图片，不要说无法显示，也不要让用户自己去打开文件。讲解中有值得画的内容时，例如物理过程、几何或空间关系、函数和曲线的行为、能级与能带、相图、受力与电路、数据对比、推导的整体结构，要主动画图。把图放在讲解中对应的位置，先给图，再围绕图展开分析；一次回答可以有多张图。纯文字问答、简短确认和纯符号推导不必画图。";
-const inkGuidance = "可以用颜色标出少量值得区分的短语，语法：:key[重点结论]、:term[首次出现、正在定义的术语]、:ok[已核对成立的结果]、:warn[易错点、成立条件或需要注意的地方]。克制使用：一条回复通常不超过三四处，只标短语，不给整句整段上色，不用于标题、表头和代码块；公式可以放进去，例如 :key[$E=mc^2$]。";
-const layerGuidance = [
-  "回答较长（约 600 字以上，或有多步推导、多个要点）时分层书写，让人只读核心句就能跟上思路：每个要点先用一句完整的话写出它的结论，紧接着把支撑它的推导、中间计算、验算、代码、长表格或背景放进折叠块：",
-  ":::detail[这一步的结论，一句完整的话，可以含公式]",
-  "细节内容（可以有多段、公式、列表和代码）",
-  ":::",
-  "检验标准：只读折叠块外的文字，应能看懂论证脉络、知道结论和下一步该做什么。结论、最终公式、做出的决定、注意事项和需要用户回答的问题都写在折叠块外。折叠块的方括号里写这一步得出了什么（例如“对极化求和后只剩 L^{μν}H_{μν} 一项”），不要只写“推导”“细节”这类标题。折叠块不嵌套。短回答不要分层。",
-].join("\n");
-// Agents' own find/ls/rg over the home folder made macOS ask Rymoux for Desktop, Downloads, Photos and more (TCC log, 2026-12-13/14).
-const fileScope = "文件范围：查找、列出或搜索文件只在当前工作目录内进行。不要遍历主目录（~、/Users/…），也不要进入工作目录以外的桌面、文稿、下载、图片、影片、音乐、~/Library、iCloud 云盘和 /Volumes：这些位置会让 macOS 弹出隐私授权。提到代码的位置时写成 `相对路径:行号`（如 `src/a.py:12`），用户点它就能打开。重新计算时覆盖同名的结果文件，不另存 _v2、_final 之类的副本，除非用户要求保留。缺少库或依赖时先说明要装什么，装进项目自己的环境（如 .venv），不改系统的 Python。找程序或库的位置用 which、command -v 或语言自身的查询（如 python -c 'import x; print(x.__file__)'）。用户明确给出的工作目录以外的路径，只访问那个路径本身。";
-const figureFormats = "画法：简单示意图直接输出 ```svg 代码块，不画外框和背景卡片，背景透明或纯白，文字不压线，μ、ν、′ 等符号用正确的 Unicode 字符。流程图用 ```mermaid。需要精确的物理图（函数图、能带、相图、费曼图等）时，用 matplotlib 或 TikZ 生成 SVG，放到 figures/out/，再在回复中用 ![说明](figures/out/文件名.svg) 引用。";
-/** The same for a conversation with a folder of its own; which one it is comes last in the instructions (folderGuide). */
-const figureFormatsInFolder = figureFormats.replace("放到 figures/out/，再在回复中用 ![说明](figures/out/文件名.svg) 引用。", "放到本会话文件夹的 figures/，再在回复中引用。");
-
 interface InFlight {
   sessionId: string; text: string; tools: ToolActivity[]; remarks: Remark[]; permissions: Permission[];
   phase: "starting" | "thinking"; startedAt: number; thought: string;
@@ -68,6 +46,7 @@ export interface TurnHooks {
   guide(meta: SessionMeta): Promise<string>;
   delivered(sessionId: string): { notes: DelegationNote[]; overlay: { tree: string; paths: string[] }[] };
 }
+const lookingKinds = new Set(["read", "search", "fetch", "think"]);
 const editKinds = new Set(["edit", "delete", "move"]);
 const webTool = /web.?search|web.?fetch|read.?url|search.?web|fetch.?url|browse|google.?search/i;
 /** Rymoux's answer to a worker's permission request, by its policy. */
@@ -97,12 +76,17 @@ const optionOf = (permission: Permission, kind: "allow_once" | "reject_once") =>
 /** The extra choice on a permission card (see approvals.ts): answered "allow once" now and from then on, or for a day. */
 export const alwaysOption = { optionId: "rymoux-always", name: "总是允许", kind: "allow_always" };
 export const rememberOption = { optionId: "rymoux-remember", name: "允许 24 小时", kind: "allow_always" };
+/** A tool call that may write files, from its start (or the permission for it) to its end. */
+interface Stretch { from: number; to?: number }
+interface Neighbour { ran: Stretch[]; said: string }
 interface Running extends InFlight {
   titleLine?: string;
   /** The conversation's own folder (see sessionFolder.ts). */
   folder?: string;
-  /** What other conversations working in the same folder changed during this turn. */
+  /** What others changed in the same folder during this turn: other conversations' edit tools, and the user by hand. */
   others: Set<string>;
+  /** When this turn's tools ran, and what is known of those of other conversations that ended meanwhile (see `mine`). */
+  ran: Map<string, Stretch>; past: Neighbour[];
   title?: string;
   /** This turn names the conversation again. */
   retitle?: boolean;
@@ -122,7 +106,7 @@ interface Running extends InFlight {
   /** The turn has changed files (not only asked to): the page puts the code column away. `editCalls`: its edit tool calls. */
   editing?: boolean; editCalls: Set<string>;
   label: string; warnedNeighbours?: boolean;
-  stopped: boolean; forced: boolean; timer?: ReturnType<typeof setTimeout>;
+  stopped: boolean; forced: boolean; cut?: boolean; timer?: ReturnType<typeof setTimeout>;
   finished?: Promise<void>;
 }
 interface LiveBinding { id: string; runtime: Runtime }
@@ -162,14 +146,8 @@ function splitTitle(text: string): { before: string; title?: string; rest: strin
   }
   return { before: text, rest: "" };
 }
-const titleHead = "仅这一次，回复首行先输出 RYMOUX_TITLE: 会话标题，然后换行写正文。";
-const titleRules = "遇到引用、核对或转发时提取材料本身的主题，不用任务指令作标题。首词必须是具体主题名词或专有名词，简明扼要，通常 6–12 字，最多 16 个字符。例：康普顿散射截面推导。有网页、视频或文件时按其内容的主题命名，不用网址或文件名；要先打开才知道主题时，打开之前的说明里不写标题，看完后、正文之前再单独一行输出。不要以动词、问句或客套话开头，不用 Markdown、引号或句末标点。后续轮次只写正文。";
-const titleGuidance = titleHead + "主会话和侧栏会话都要概括本次内容。" + titleRules;
-/** New conversations only (see replyRules): one that began without it keeps the instructions its agent already has. */
-const languageRule = "语言：回复、会话标题和折叠标题都使用用户消息的语言。";
 /** The first name is made before there is much to name; by the third turn the subject is known. */
 const retitleTurn = 3;
-const retitleGuidance = (title: string) => titleHead + "对话已经进行了几轮，现在的名字是「" + title + "」。按到目前为止的整段对话重新概括主题，让人只看名字就能认出谈了什么；现在的名字已经准确时原样输出。" + titleRules;
 
 export class Runner {
   // Session IDs are unique across main conversations and side tabs.
@@ -183,11 +161,11 @@ export class Runner {
   private agentKeys = new Map<string, Runtime>();
   hooks?: TurnHooks;
   /** Told which result files a turn wrote (`created`: that were not there before), and whether it wrote code. */
-  made?: (folder: string, made: string[], created: (path: string) => boolean, code: boolean) => Promise<unknown>;
+  made?: (folder: string, by: string, made: string[], created: (path: string) => boolean, code: boolean) => Promise<unknown>;
   /** Ends what else runs for the page when the server closes. */
   closing?: () => void;
-  /** The hand edits of a folder that a conversation has not been told about. */
-  news?: (folder: string, since: number | undefined) => Promise<{ seq: number; edits: UserEdit[] }>;
+  /** The hand edits made in a conversation that its agent has not been told about. */
+  news?: (folder: string, by: string, since: number | undefined) => Promise<{ seq: number; edits: UserEdit[] }>;
   readonly approvals: Approvals;
   constructor(private store: Store, private factory: RuntimeFactory, private cancelDeadline = 10_000, private hosts?: Hosts) { this.approvals = new Approvals(store); }
   get busy() { return this.active.size !== 0; }
@@ -273,6 +251,32 @@ export class Runner {
     return this.neighbours(active).find((other) => paths.some((path) => other.edited.has(path)));
   }
 
+  private known(active: Running): Neighbour {
+    return { ran: [...active.ran.values()].map((stretch) => ({ ...stretch, to: stretch.to ?? Date.now() })), said: [active.text, ...active.tools.map(({ title, command }) => title + " " + (command ?? ""))].join("\n") };
+  }
+  /** The other conversations that worked in this turn's folder while it ran. */
+  private meanwhile(active: Running) {
+    return [...active.past, ...[...this.active.values()].filter((other) => other !== active && other.cwd === active.cwd && this.family(other) !== this.family(active)).map((other) => this.known(other))];
+  }
+  /** Whether a file in the folder, with the time it was written, is this turn's work. What a program writes is named by no
+   * tool: it belongs to the conversation whose command ran then, and when both had one running, to the one that speaks of it. */
+  private mine(active: Running) {
+    const own = this.known(active), others = this.meanwhile(active);
+    const during = ({ ran }: Neighbour, at: number) => ran.some(({ from, to }) => at >= from - 500 && at <= to! + 500);
+    return (path: string, at?: number) => {
+      if (active.edited.has(path)) return true;
+      if (active.others.has(path)) return false;
+      const theirs = at === undefined ? [] : others.filter((other) => during(other, at));
+      if (!theirs.length) return true;
+      const name = path.slice(path.lastIndexOf("/") + 1);
+      return during(own, at!) && (own.said.includes(name) || !theirs.some(({ said }) => said.includes(name)));
+    };
+  }
+  /** The user changed these files of a folder, by hand or by running something: no running turn's work. */
+  touched(cwd: string, paths: string[]) {
+    for (const active of this.active.values()) if (active.cwd === cwd) for (const path of paths) active.others.add(path);
+  }
+
   snapshot(id: string): InFlight | undefined {
     const active = this.active.get(id);
     if (!active) return;
@@ -356,6 +360,11 @@ export class Runner {
     if (event.type === "tool") {
       for (const path of event.paths ?? []) active.toolPaths.add(path);
       if (editKinds.has(event.kind ?? "")) active.editCalls.add(event.id);
+      const id = event.id, stretch = active.ran.get(id) ?? (active.tools.some((tool) => tool.id === id) ? undefined : { from: Date.now() });
+      if (stretch && !lookingKinds.has(event.kind ?? "")) {
+        if (["completed", "failed"].includes(event.status ?? "")) stretch.to ??= Date.now();
+        active.ran.set(id, stretch);
+      } else active.ran.delete(id);
       if (active.editCalls.has(event.id) && event.status && !["pending", "failed"].includes(event.status)) active.editing = true;
       if (editKinds.has(event.kind ?? "")) {
         const relativePaths = (event.paths ?? []).map((path) => normalizePath(active.cwds, path)).filter((path): path is string => path !== undefined);
@@ -446,7 +455,7 @@ export class Runner {
   async start(meta: SessionMeta, userText: string, config: RuntimeConfig, attachments: Attachment[] = [], revision?: TurnUpdate) {
     const kind = meta.kind ?? "main";
     if (this.active.has(meta.id)) throw new Conflict("已有一轮对话正在运行");
-    const active: Running = { sessionId: meta.id, kind, parentId: meta.parentId, text: "", thought: "", phase: "starting", startedAt: Date.now(), tools: [], remarks: [], others: new Set(), toolPaths: new Set(), written: new Set(), edited: new Set(), editCalls: new Set(), label: meta.title, permissions: [],
+    const active: Running = { sessionId: meta.id, kind, parentId: meta.parentId, text: "", thought: "", phase: "starting", startedAt: Date.now(), tools: [], remarks: [], others: new Set(), ran: new Map(), past: [], toolPaths: new Set(), written: new Set(), edited: new Set(), editCalls: new Set(), label: meta.title, permissions: [],
       stopped: false, forced: false, writes: false, autoFigures: false, runtimeId: config.id, worker: Boolean(meta.worker), cwds: [],
       delegatedBy: revision?.worker?.delegatedBy, policy: revision?.worker?.policy, delegations: [] };
     this.active.set(meta.id, active);
@@ -491,8 +500,8 @@ export class Runner {
         const asked = (await this.store.messages(meta.id)).filter(({ id, role, origin }) => role === "user" && !origin && id !== revision?.reuse?.id && !revision?.supersede?.includes(id));
         if (asked.length + 1 >= retitleTurn) { active.titleLine = ""; active.retitle = true; }
       }
-      if (this.news && !active.worker) {
-        const { seq, edits } = await this.news(active.cwd, meta.editsSeen ?? ((await this.store.messages(meta.id)).length ? 0 : undefined));
+      if (this.news && active.kind === "main") {
+        const { seq, edits } = await this.news(active.cwd, meta.id, meta.editsSeen ?? ((await this.store.messages(meta.id)).length ? 0 : undefined));
         meta.editsSeen = seq;
         if (edits.length) userMessage.edits = [...userMessage.edits ?? [], ...edits];
       }
@@ -551,7 +560,6 @@ export class Runner {
       const global = await this.store.roles();
       const project = await loadProject(meta.cwd);
       const selectedRole = [...project.roles, ...global].find((value) => value.id === meta.roleId) ?? global.find((value) => value.id === "general")!;
-      const math = "数学公式请用 $...$（行内）和 $$...$$（独立）书写。";
       roleName = selectedRole.name;
       // A session that already ran keeps the rules it started with (all of them, before this switch existed).
       if (!meta.replyRules) {
@@ -561,16 +569,13 @@ export class Runner {
           : { academic: await academicWriting(meta.cwd, projectPath ? (await this.store.projects())[projectPath]?.academicWriting : undefined), figures: !await rulesCarryFigures(meta.cwd), language: true };
       }
       const rules = meta.replyRules;
-      const guidance = [rules.academic && rules.figures && settings.proactiveFigures !== false && proactiveFigures, rules.figures && (folder ? figureFormatsInFolder : figureFormats), settings.inkColors !== false && inkGuidance,
-        settings.layeredReplies !== false && layerGuidance, rxGuidance, historyGuidance,
-        active.kind === "main" && this.hosts && this.hooks && await this.hooks.guide(meta), rules.language && languageRule,
-        agent?.manner?.(meta.configChoices[config.id]?.model ?? settings.configCache[config.id]?.find(({ category }) => category === "model")?.currentValue)].filter(Boolean).join("\n");
-      // Specs in use for the project and for this conversation go with the role (sent again only when they change).
+      // Specs in use for the project and for this conversation are among the rules: sent again only when they change.
       const inUse = active.worker ? [] : await activeSpecs(this.store, meta);
-      const replyRole = { ...selectedRole, instructions: [math, rules.academic && academicLayout, tableMath, fileScope, guidance, selectedRole.instructions,
-        inUse.length > 0 && "以下规范对这个会话有效，回答时遵守：\n" + inUse.map(specBlock).join("\n"),
-        folder && !active.worker && folderGuide(folder, Boolean(meta.cwd))].filter((part) => part !== false).join("\n") };
-      const roleHash = createHash("sha256").update(JSON.stringify(replyRole)).digest("hex");
+      const list = parts({ academic: rules.academic, figures: rules.figures, proactive: settings.proactiveFigures !== false, ink: settings.inkColors !== false, layers: settings.layeredReplies !== false,
+        language: rules.language === true, folder, project: Boolean(meta.cwd), writes: active.writes, role: selectedRole.instructions, specs: inUse.map(specBlock),
+        tiers: active.kind === "main" && this.hosts && this.hooks ? await this.hooks.guide(meta) : undefined,
+        manner: agent?.manner?.(meta.configChoices[config.id]?.model ?? settings.configCache[config.id]?.find(({ category }) => category === "model")?.currentValue) });
+      const replyRole = { ...selectedRole, instructions: written(list) };
       if (active.stopped) { status = "cancelled"; return; }
       const runtime = this.acquire(active, config);
       active.runtime = runtime;
@@ -590,7 +595,8 @@ export class Runner {
       const viewed = user.view?.text && nativeId && binding && history.findLast(({ view }) => view)?.view?.text === user.view.text ? "[代码界面和上一条消息时一样。]" : user.view?.text;
       // Specs picked for this message only travel with it.
       const once = user.specs?.length ? (await listSpecs(this.store)).filter(({ id }) => user.specs!.includes(id)) : [];
-      const request = [user.origin === "delegation" && "[" + reportLabel + "，不是用户发言]", user.content, ...paths, movedNote(user.moved), editsNote(user.edits), viewed,
+      const request = [user.origin === "delegation" && "[" + reportLabel + "，不是用户发言]",
+        !user.origin && history.at(-1)?.cut && "[你的上一条回复进行到一半，用户发来了这条消息，那条回复就停在了那里。如果是改方向，照新的做；如果只是补充或提问，先处理它，再把没做完的接着做完。]", user.content, ...paths, movedNote(user.moved), editsNote(user.edits), viewed,
         once.length > 0 && "这条消息按以下规范处理：\n" + once.map(specBlock).join("\n")].filter(Boolean).join("\n");
       let promptText = requestBlock(request);
       const agentsMdMtime = await rulesMtime(cwd);
@@ -604,7 +610,8 @@ export class Runner {
         sentContext = promptText;
       } else if (nativeId && binding) {
         session = "resumed";
-        promptText = [binding.roleHash !== roleHash && "<role>\n角色设定已更新，从这一轮起按以下要求回复：\n" + replyRole.instructions + "\n</role>",
+        const changed = news(list, binding.told);
+        promptText = [changed && "<role>\n" + changed + "\n</role>",
           binding.agentsMdMtime !== agentsMdMtime && "AGENTS.md 已更新，请重新读取后再继续。",
           binding.relocated && meta.relocated && relocatedNote(meta.relocated),
           sinceLast(history, binding.lastSyncedSeq, settings.handoff.maxChars, names, meta.id), requestBlock(request)].filter(Boolean).join("\n");
@@ -633,7 +640,7 @@ export class Runner {
         if (parent) {
           const mainHistory = await this.store.messages(parent.id);
           const shared = !seen || !reusable ? buildHandoff({
-            role: replyRole, cwd: parent.cwd ?? this.store.sessionDir(parent.id), messages: mainHistory,
+            cwd: parent.cwd ?? this.store.sessionDir(parent.id), messages: mainHistory,
             pinned: parent.pinnedMessageIds, request: "请把主会话当作旁听背景。", budget: settings.handoff, names,
             details: { title: parent.title, git: await gitOverview(parent.cwd), paths: involvedPaths(mainHistory), session: parent.id },
           }).text : sinceLast(mainHistory, seen, settings.handoff.maxChars, names, parent.id);
@@ -649,7 +656,7 @@ export class Runner {
         promptText = (active.retitle ? retitleGuidance(meta.title) : titleGuidance) + "\n\n" + promptText;
       }
       active.nativeId = nativeId;
-      nextBinding = { runtimeId: config.id, nativeSessionId: nativeId, cwd, roleHash, agentsMdMtime, inFlight: false, lastSyncedSeq: 0 };
+      nextBinding = { runtimeId: config.id, nativeSessionId: nativeId, cwd, told: told(list), agentsMdMtime, inFlight: false, lastSyncedSeq: 0 };
       this.bindings.set(bindingKey, { id: nativeId, runtime });
       const choices = { ...meta.configChoices[config.id] };
       // Rymoux's own mode never reaches the agent as an option; it is told in words which one holds.
@@ -743,7 +750,8 @@ export class Runner {
             const overlay = delivered?.overlay.filter(({ paths }) => paths.length) ?? [];
             const { store: versions } = snapshot, outside = versions.gitDir !== undefined;
             const before = overlay.length && !outside ? await overlayTree(versions.root, snapshot.before, overlay) : snapshot.before;
-            const after = await versionOf(versions);
+            let after = await versionOf(versions);
+            if (after && active.cwd && (active.others.size || this.meanwhile(active).length)) after = await onlyMine(versions, before, after, active.cwd, this.mine(active));
             if (after) changes = { before, after, ...(outside && { outside }) };
             if (after && after !== before) await keep(versions, user.id, before, after);
           }
@@ -752,15 +760,15 @@ export class Runner {
           }
         }
         const workdir = meta.cwd || this.store.sessionDir(meta.id);
-        const mine = (path: string) => active.edited.has(path) || !active.others.has(path);
-        const figures = figuresBefore ? (await turnFigures(workdir, figuresBefore,
-          [...active.toolPaths, ...involvedPaths([{ tools: active.tools }])], figureStart, active.text, active.folder)).filter(mine) : [];
-        const files = filesBefore ? [...(await turnFiles(workdir, filesBefore, figures, active.text, active.folder).catch(() => [])).filter(mine),
+        const mine = this.mine(active);
+        const figures = figuresBefore ? await turnFigures(workdir, figuresBefore,
+          [...active.toolPaths, ...involvedPaths([{ tools: active.tools }])], figureStart, active.text, active.folder, mine) : [];
+        const files = filesBefore ? [...await turnFiles(workdir, filesBefore, figures, active.text, active.folder, mine).catch(() => []),
           ...await writtenElsewhere(workdir, active.written, active.startedAt).catch(() => [])].slice(0, 30) : [];
-        if (meta.cwd && active.cwd) await this.made?.(active.cwd, [...files, ...figures].filter((path) => !path.startsWith("/") && resultFile.test(path)),
+        if (meta.cwd && active.cwd) await this.made?.(active.cwd, meta.parentId ?? meta.id, [...files, ...figures].filter((path) => !path.startsWith("/") && resultFile.test(path)),
           (path) => !filesBefore?.has(path) && !figuresBefore?.has(path), files.some((path) => codeFile.test(path)));
         const reply = record("assistant", active.text, {
-          runtimeId: config.id, roleName, model, status, error, sentContext, session, usage: active.usage, tools: active.tools.length ? active.tools : undefined, remarks: active.remarks.length ? active.remarks : undefined,
+          runtimeId: config.id, roleName, model, status, ...(active.cut && status === "cancelled" && { cut: true as const }), error, sentContext, session, usage: active.usage, tools: active.tools.length ? active.tools : undefined, remarks: active.remarks.length ? active.remarks : undefined,
           ...(figures.length ? { figures } : {}), ...(files.length ? { files } : {}), ...(changes && { changes }),
           ...((active.delegations.length || delivered?.notes.length) && { delegations: [...active.delegations, ...delivered?.notes ?? []] }),
         });
@@ -775,15 +783,19 @@ export class Runner {
         await this.store.save(updated);
       } finally {
         this.active.delete(meta.id);
+        const left = this.known(active);
+        for (const other of this.active.values()) if (other.cwd === active.cwd && this.family(other) !== this.family(active)) other.past.push(left);
         if (active.folder && meta.cwd && active.writes && ![...this.active.values()].some((other) => other.cwd === active.cwd)) await unguardFolders(meta.cwd).catch(() => {});
         this.emit(meta.id, { type: "turn_ended" });
       }
     }
   }
 
-  async stopAndWait(id: string) {
+  /** `cut`: for a message of the user's that comes next. */
+  async stopAndWait(id: string, cut = false) {
     const active = this.active.get(id);
     if (!active) return;
+    active.cut = cut;
     await this.stop(id);
     await active.finished;
   }
@@ -807,6 +819,8 @@ export class Runner {
     const permission = active.permissions[index];
     if (!permission || (optionId !== null && !permission.options.some((option) => option.optionId === optionId))) return false;
     active.permissions.splice(index, 1);
+    // What waited for the answer has not run before it.
+    for (const stretch of active.ran.values()) if (!stretch.to) stretch.from = Date.now();
     // "总是允许" and "允许 24 小时" are Rymoux's own choices: remembered for this project, runtime, server and tool; the agent hears
     // only "allow once", so it never writes allow-always rules into the project or the user's home.
     if (optionId === rememberOption.optionId || optionId === alwaysOption.optionId) {

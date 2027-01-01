@@ -12,7 +12,9 @@ import type { Approval, Permission } from "./types.js";
 import { normalizePath } from "./workspace.js";
 
 /** They only read, and go along with an allowed command (cd src && npm test | tail -20). */
-const readers = new Set(["cd", "cat", "ls", "head", "tail", "wc", "sort", "uniq", "cut", "grep", "rg", "find", "echo", "printf", "pwd", "true", "which", "tree", "du", "file", "stat", "diff", "cmp", "jq"]);
+const readers = new Set(["cd", "cat", "ls", "head", "tail", "wc", "sort", "uniq", "cut", "grep", "rg", "find", "echo", "printf", "pwd", "true", "which", "tree", "du", "file", "stat", "diff", "cmp", "jq", "sed -n", "command -v"]);
+/** sed printing lines by their numbers, the way agents read a part of a file: nothing else of sed only looks. */
+const lineNumbers = /^\d+(?:,\d+)?p(?:;\d+(?:,\d+)?p)*$/;
 /** The options that make one of them write or run something. */
 const readerActs: Record<string, RegExp> = { sort: /^(?:-[a-zA-Z]*o|--o|--co)/, tree: /^(?:-o|--output)/, rg: /^--(?:pre(?!-glob)|hostname-bin)/, file: /^(?:-[a-zA-Z]*C|--compile)/, find: /^-(?:exec|ok|delete|fprint|fls)/ };
 /** Those that may take in hidden files, where keys are kept: not without a question. */
@@ -55,6 +57,8 @@ function ruleOf(words: string[], cwd: string): string | undefined {
     if (!system && !installed) return own && !outward([own, ...args]) ? "./" + own : undefined;
     name = (system ?? installed)![1];
   }
+  if (name === "sed" && args[0] === "-n" && lineNumbers.test(args[1] ?? "") && !args.slice(2).some((arg) => arg.startsWith("-"))) return "sed -n";
+  if (name === "command" && args.length === 2 && args[0] === "-v" && bare.test(args[1])) return "command -v";
   if (never.has(name)) return;
   // Without a folder it goes to the home folder.
   if (name === "cd" && (args.length !== 1 || args[0].startsWith("-"))) return;

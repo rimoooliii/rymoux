@@ -71,7 +71,7 @@ test("publishes a concise first-turn title before completion without leaking a s
     expect((await turn("继续")).status).toBe(202);
     await runner.settle();
     expect(prompts).toHaveLength(2);
-    expect(prompts[0]).toContain("名词");
+    expect(prompts[0]).toContain("用具体主题开头");
     expect(prompts[1]).not.toContain("RYMOUX_TITLE:");
     expect((await store.get(session.id))?.title).toBe("康普顿散射截面推导");
   } finally { runner.close(); await rm(root, { recursive: true, force: true }); }

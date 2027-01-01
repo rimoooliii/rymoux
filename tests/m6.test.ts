@@ -67,7 +67,7 @@ test("migrates legacy sequences and groups sessions by work directory without ed
     const cwd = join(root, "Physics");
     await mkdir(cwd);
     const main = await store.create({ cwd }, claude.id);
-    await store.save({ ...main, binding: { cwd, runtimeId: claude.id, nativeSessionId: "legacy", roleHash: "hash", inFlight: false } });
+    await store.save({ ...main, binding: { cwd, runtimeId: claude.id, nativeSessionId: "legacy", inFlight: false } });
     const history = [record("user", "old question"), record("assistant", "old answer")];
     await writeFile(join(store.sessionDir(main.id), "messages.jsonl"), history.map((item) => JSON.stringify(item)).join("\n") + "\n");
     expect((await store.get(main.id))?.bindings?.claude).toMatchObject({ nativeSessionId: "legacy", lastSyncedSeq: 2 });

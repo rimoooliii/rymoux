@@ -30,7 +30,7 @@ const write = async (path: string, text: string) => { await mkdir(dirname(path),
 const { app, runner } = await createApp({ store, port, token: "t", factory: (config, emit): Runtime => ({
   alive: true, async start() { return config.id; }, async restore() { return true; }, async cancel() {}, respond() {}, kill() {},
   async prompt(_id, input) {
-    const own = /本会话的文件夹：(.+?)\/（/.exec(input.text)?.[1];
+    const own = /本会话的文件夹：(.+?)\/。/.exec(input.text)?.[1];
     if (own) {
       await write(join(input.cwd, own, "output/十二月月报.pdf"), "%PDF-1.4 虚构");
       await write(join(input.cwd, own, "output/明细.csv"), "茶,杯数\n龙井,12\n");
@@ -48,7 +48,7 @@ try {
   const page = await browser.newPage({ viewport: { width: 1280, height: 820 }, deviceScaleFactor: 2 });
   page.setDefaultTimeout(8000);
   const problems: string[] = [];
-  page.on("pageerror", (error) => { if (!/ResizeObserver loop completed/.test(String(error))) problems.push(String(error)); });
+  page.on("pageerror", (error) => { if (!/ResizeObserver loop completed/.test(String(error))) problems.push(error.stack || String(error)); });
   await page.goto(`http://127.0.0.1:${port}/?token=t`);
   await page.locator(".project-row", { hasText: "茶馆账本" }).hover();
   await page.locator('button[aria-label="在 茶馆账本 中新建会话"]').click();

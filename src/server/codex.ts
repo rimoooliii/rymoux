@@ -249,8 +249,28 @@ export class CodexRuntime implements Runtime {
     return this.options;
   }
 
+  /** A session that only writes down recordings, with the first model that can hear. Codex keeps no record of it, and it
+   * has none of the tools, settings and instructions that the others bring along: they would be paid for with each piece.
+   * Without a connection it gives up after a few attempts; Codex would otherwise wait for the network, and the user with it. */
+  async listen(cwd: string, instructions: string) {
+    const peer = await this.connect(cwd);
+    const model = this.models.find(({ inputModalities }) => inputModalities.includes("audio"));
+    if (!model) throw new Error("这个版本的 Codex 没有能听录音的模型，更新 Codex 后再试");
+    const { thread } = await peer.agent.request<ThreadStartResponse, ThreadStartParams>("thread/start", {
+      cwd, ephemeral: true, model: model.model, sandbox: "read-only", approvalPolicy: "never", baseInstructions: instructions,
+      config: { web_search: "disabled", project_doc_max_bytes: 0, ...Object.fromEntries(
+        ["shell_tool", "unified_exec", "apps", "plugins", "multi_agent", "code_mode_host", "image_generation", "unbounded_connection_retries"].map((name) => ["features." + name, false])) },
+    });
+    this.selected.set(thread.id, { model: model.model, effort: model.supportedReasoningEfforts[0]?.reasoningEffort });
+    return thread.id;
+  }
+  /** A recording, or something to read. */
+  hear(id: string, said: { path: string } | { text: string }) {
+    const { model, effort } = this.selected.get(id)!;
+    return this.turn({ threadId: id, input: ["path" in said ? { type: "localAudio", ...said } : { type: "text", ...said, text_elements: [] }], model, effort });
+  }
+
   async prompt(id: string, input: TurnInput) {
-    const peer = this.peer!;
     const choice = this.selected.get(id) ?? {};
     const model = this.models.find((item) => item.model === choice.model) ?? this.models.find((item) => item.isDefault);
     const level = model?.supportedReasoningEfforts.find((entry) => entry.reasoningEffort === choice.effort);
@@ -262,19 +282,24 @@ export class CodexRuntime implements Runtime {
         blocks.push({ type: "localImage", path: file.absolute });
       }
     }
+    return this.turn({
+      threadId: id, input: blocks,
+      model: model?.model, effort: level?.reasoningEffort,
+      approvalPolicy: choice.mode === "untrusted" ? "untrusted" : "on-request", approvalsReviewer: "user",
+      sandboxPolicy: workspaceWrite
+        ? { type: "workspaceWrite", writableRoots: [input.cwd, ...this.host?.writableRoots ?? []], networkAccess: false, excludeSlashTmp: true, excludeTmpdirEnvVar: true }
+        : { type: "readOnly", networkAccess: false },
+    });
+  }
+
+  private async turn(params: TurnStartParams) {
+    const peer = this.peer!, id = params.threadId;
     const pendingTurn = new Promise<TurnCompletedNotification>((resolve) => {
       this.active = { threadId: id, interrupted: false, resolve };
       this.remarks.clear(); this.answering = undefined;
     });
     try {
-      const { turn } = await peer.agent.request<TurnStartResponse, TurnStartParams>("turn/start", {
-        threadId: id, input: blocks,
-        model: model?.model, effort: level?.reasoningEffort,
-        approvalPolicy: choice.mode === "untrusted" ? "untrusted" : "on-request", approvalsReviewer: "user",
-        sandboxPolicy: workspaceWrite
-          ? { type: "workspaceWrite", writableRoots: [input.cwd, ...this.host?.writableRoots ?? []], networkAccess: false, excludeSlashTmp: true, excludeTmpdirEnvVar: true }
-          : { type: "readOnly", networkAccess: false },
-      });
+      const { turn } = await peer.agent.request<TurnStartResponse, TurnStartParams>("turn/start", params);
       this.active!.turnId = turn.id;
       if (this.active!.interrupted && turn.status === "inProgress") await this.cancel(id);
       const completed = turn.status === "inProgress"

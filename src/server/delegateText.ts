@@ -7,7 +7,7 @@ const ids = { type: "array", items: { type: "string" }, description: "下派项�
 export const delegationTools = [
   {
     name: "delegate",
-    description: "把任务派给 worker 并立即返回各项编号，不等完成。worker 是独立的 agent：能读文件，按档次联网，只能改 writes 里的文件，能跑命令（长输出用 rx）。结果用 delegate_wait 取；回合结束时还没取的，Rymoux 会在完成后作为新消息交给你。",
+    description: "把任务派给 worker 并立即返回各项编号，不等完成。worker 是独立的 agent：能读文件，按档次联网，只能改 writes 里的文件，能跑命令（长输出用 rx）。你的会话只读时，它也只能读。问题还没定义清楚、改错代价大，或者材料已经在你的上下文里时，不要派。任务说明写清目标、范围、writes、完成标准和要交回什么；诊断类的把当前的怀疑写进 context。结果用 delegate_wait 取；回合结束时还没取的，Rymoux 会在完成后作为新消息交给你。",
     inputSchema: {
       type: "object",
       properties: {
@@ -68,7 +68,7 @@ export const delegationTools = [
 export const historyTools = [
   {
     name: "search_history",
-    description: "搜索以前的会话原文（只读）。默认搜当前项目的全部会话；scope=session 只搜当前会话及其侧栏会话；scope=all 搜全部项目。可以用空格分开写几个词，每个词都要出现在同一条消息或它的会话标题里。公式按 TeX 源码搜，空格不计。返回会话标题、日期、id、消息序号和命中片段，以及符合的收藏卡片（注明用户是否核对过）。",
+    description: "搜索以前的会话原文（只读）；用户提到以前讨论过的内容时用，再用 read_history 读命中位置前后的原文。默认搜当前项目的全部会话；scope=session 只搜当前会话及其侧栏会话；scope=all 搜全部项目。可以用空格分开写几个词，每个词都要出现在同一条消息或它的会话标题里。公式按 TeX 源码搜，空格不计。返回会话标题、日期、id、消息序号和命中片段，以及符合的收藏卡片（注明用户是否核对过）。",
     inputSchema: {
       type: "object",
       properties: {
@@ -96,7 +96,7 @@ export const historyTools = [
   },
   {
     name: "list_sessions",
-    description: "列出会话（只读）：默认当前项目的全部主会话和侧栏会话，scope=all 列出全部。返回标题、id、类型、更新日期；再用 read_history 读原文。",
+    description: "列出会话（只读）；用户让你看本项目别的会话或侧栏里的讨论时直接用，不必再问。默认当前项目的全部主会话和侧栏会话，scope=all 列出全部。返回标题、id、类型、更新日期；再用 read_history 读原文。",
     inputSchema: { type: "object", properties: { scope: { type: "string", enum: ["project", "all"], description: "project（默认）或 all" } } },
   },
   {
@@ -129,9 +129,6 @@ export const specTools = [
   },
 ] as const;
 
-/** Fixed guidance on the original history and on conventions, for every session (MEM1). */
-export const historyGuidance = "会话历史：原文全部保留，不预先总结。用户提到以前讨论过的内容时，先用 search_history 查原文、再用 read_history 读命中位置前后的原文，然后回答，并注明出处（会话标题、日期、消息序号）；查不到就直说。用户让你看本会话、侧栏或本项目其他会话里的讨论时，直接用 list_sessions 和 read_history 读，不必再问。规范：用户保存的规范（写作规范等）用 list_specs、read_spec 查阅；附在指令里的规范要遵守；用户让你新建、保存或更新规范时，用 save_spec 直接存入规范库。约定：只有用户明确提出需要长期遵守的约定时，才在回复末尾单独一行写 :remember[约定内容]（一句话），由用户决定是否记下；不要自己判断添加，也不要直接改 AGENTS.md 来记约定。";
-
 /** Sent first in every worker's first turn. Nothing that varies (time, paths, ids) may appear in it. */
 export const workerPreamble = `<rymoux-worker>
 你是一名 worker，替主 agent 完成最后 <task> 里的一项任务。
@@ -155,14 +152,7 @@ observations 最多 20 条，sources 最多 10 条，hypotheses 最多 5 条。�
 export const workerFollowUp = "<rymoux-worker-message>\n这是同一项任务的后续消息，规则和输出格式不变，最后只输出 JSON 对象。\n</rymoux-worker-message>\n";
 export const workerContinue = "继续完成任务。";
 
-/** Fixed part of the main agents' delegation guidance; the session's tier list follows it. */
-export const delegateGuidance = `下派（delegate 等工具）：可以把任务派给 worker 并行完成。
-- 同时满足三条才下派：要读或要做的远多于要交回的结论；所需材料不在你当前的上下文里；结果可以核对。问题还没定义清楚、改错代价大、或者材料已经在你的上下文里时，自己做。
-- 任务说明写清楚：目标、范围、writes、完成标准（done_when）、要交回什么。done_when 写成 worker 能用 rx 原样运行的一条命令；worker 没用 rx 跑过的，结果标为未检查。诊断类任务把你当前的怀疑写进 context。
-- worker 的权限不超过你：你的会话是只读模式时，worker 也只能读。
-- 派出去以后继续做你自己能做的事；需要结果时调用 delegate_wait，优先用 any。worker 提问时用 delegate_message 回答。
-- 不要碰被锁定的文件。worker 交回改动后，先看 diff 再继续。重要的改动，可以另派一个不同档次的 worker 做独立审查。
-- 下派的结果是线索，不是结论：verified 为 false 的引用要自己核对，hypotheses 要自己验证。`;
-
-/** For every agent that runs commands. */
-export const rxGuidance = "长输出：跑测试、构建、lint、编译 LaTeX 等可能输出很长的命令时，用 rx 包一层，例如 rx npm test。rx 照常执行命令并返回同样的退出码，只打印退出码、去重后的错误（带文件和行号）、末尾几行和完整日志的路径；需要细节时再读日志。";
+// What the main agent has to know about delegating is said when it comes to that: how to describe a task in the tool,
+// what to do meanwhile in the tool's answer, and how far to trust a result with the result.
+export const whileDelegated = "已排队，不等完成。继续做你自己能做的事，需要结果时调用 delegate_wait（优先用 any）；worker 提问时用 delegate_message 回答。被锁定的文件不要碰。回合结束后还没取的，完成时会作为新消息交给你。";
+export const onResults = "这些是线索，不是结论：verified 为 false 的引用要自己核对，hypotheses 要自己验证。有改动时先看 diff 再继续；重要的改动可以另派一个不同档次的 worker 做独立审查。";

@@ -3,7 +3,9 @@
 // "side:<parent>:<tab>" for a side tab that has not been sent yet (dropped at the next start, with its tab).
 import type { CodeRef } from "./codeLink.js";
 export interface StoredQuote { text: string; sourceId?: string; formulaSource?: string; code?: CodeRef }
-export interface Draft { text: string; files: File[]; quotes: StoredQuote[] }
+/** `speech`: recordings that are not written down yet (dictation.ts), as plain data: a stored file would be gone once the
+ * record is written again. */
+export interface Draft { text: string; files: File[]; quotes: StoredQuote[]; speech?: ArrayBuffer[] }
 
 let opening: Promise<IDBDatabase | undefined> | undefined;
 function database() {
@@ -60,7 +62,7 @@ export function saveDraft(key: string, part: Partial<Draft>) {
     const request = store.get(key);
     request.onsuccess = () => {
       const next: Draft = { text: "", files: [], quotes: [], ...(request.result as Draft | undefined), ...part };
-      const write = !next.text && !next.files.length && !next.quotes.length ? store.delete(key) : store.put(next, key);
+      const write = !next.text && !next.files.length && !next.quotes.length && !next.speech?.length ? store.delete(key) : store.put(next, key);
       write.onsuccess = () => resolve();
       write.onerror = () => resolve();
     };

@@ -63,17 +63,3 @@ export async function sizeOf(folder: string): Promise<{ files: number; bytes: nu
   }
   return { files, bytes };
 }
-
-/** For the agent, at the very end of its instructions, so that what comes before stays the same for every conversation. */
-export function folderGuide(folder: string, project: boolean) {
-  return ["文件放哪里（项目的 AGENTS.md 另有规定时，以它为准）：",
-    project && "- 项目里的其他文件会用到它，或者用户指定了位置：放在项目原来的地方。",
-    project && "- 用户要你写的程序（脚本、模块、测试和它们的配置）属于项目：按项目现有的结构放，没有现成的结构就放在工作目录最外层。程序运行时生成的图和数据放在程序旁边的 results/，代码里不要写本会话文件夹的路径。",
-    (project ? "- 其余的都" : "- 生成的文件都") + "放进本会话的文件夹，路径见下。讲解用的图和画图脚本放 figures/，交付给用户的文件放 output/，编译产物、渲染检查、临时脚本等中间文件放 tmp/，需要时自己建子文件夹。用户上传的在 uploads/，不要改动。",
-    project && "- 项目最外层的 figures/、output/、tmp/、attachments/ 由用户自己决定怎么用：除了更新项目文件已经在引用的内容，用户没有指定就不要新建这些文件夹，也不要往里放东西。",
-    "- 即使某个技能或工具的说明让你用 output/、tmp/（例如 output/pdf、tmp/pdfs），也改放本会话文件夹里的对应位置。",
-    project && `- 需要讲义、参考资料时，先看 ${sharedFolder}/。用户说某份资料以后都要用，就复制到那里；已有同名而内容不同的文件时换个名字，不要覆盖。`,
-    project && `- ${filesRoot}/ 里其他会话的文件夹，用户提到时才读。`,
-    `本会话的文件夹：${folder}/（相对于工作目录）。在回复里引用这里的图片和文件时，写从工作目录开始的完整相对路径，例如 ![说明](${folder}/figures/文件名.svg)。`,
-  ].filter(Boolean).join("\n");
-}

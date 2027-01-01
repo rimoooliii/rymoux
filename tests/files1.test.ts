@@ -11,7 +11,7 @@ import { isFigureWork } from "../src/server/figureWork.js";
 import { createApp } from "../src/server/index.js";
 import { listSessionsTool } from "../src/server/specs.js";
 import { record, Store } from "../src/server/store.js";
-import { folderGuide } from "../src/server/sessionFolder.js";
+import { places } from "../src/server/guidance.js";
 import type { RunEvent, Runtime, SessionMeta } from "../src/server/types.js";
 
 let root: string, cwd: string, other: string, trash: string, store: Store, context: Awaited<ReturnType<typeof createApp>>;
@@ -109,7 +109,7 @@ test("two conversations at work in one folder: same names side by side, each rep
   const files = [await upload(one, "数据.csv", "甲"), await upload(two, "数据.csv", "乙")];
   let arrived = 0;
   works = async (folder, prompt, emit) => {
-    const own = /本会话的文件夹：(.+?)\/（/.exec(prompt)![1], mine = own === await folderOf(one) ? "甲" : "乙";
+    const own = /本会话的文件夹：(.+?)\/。/.exec(prompt)![1], mine = own === await folderOf(one) ? "甲" : "乙";
     for (const path of ["figures/图.svg", "figures/图.py", "output/报告.pdf", "tmp/草稿.pdf"]) await write(join(folder, own, path), mine);
     if (mine === "甲") await write(join(folder, "正文.md"), "项目文件");
     emit({ type: "text", text: `![图](${own}/figures/图.svg)` });
@@ -153,15 +153,15 @@ test("the ignore rules: a search of the project passes the conversations' folder
 
 test("what the agent is told: at the very end, once settled for good; another agent reads the same path; earlier conversations as before", async () => {
   const { id } = await newSession(), another = (await newSession()).id;
-  works = async (folder, prompt) => { const own = /本会话的文件夹：(.+?)\/（/.exec(prompt)?.[1]; if (own) await write(join(folder, own, "output/结果.txt"), "42"); };
+  works = async (folder, prompt) => { const own = /本会话的文件夹：(.+?)\/。/.exec(prompt)?.[1]; if (own) await write(join(folder, own, "output/结果.txt"), "42"); };
   await say(id, "算一下");
   await say(another, "算一下");
   const role = (text: string) => /<role>\n([\s\S]*?)\n<\/role>/.exec(text)?.[1] ?? text.split("<request>")[0];
   const [a, b] = prompts.map(({ text }) => text), own = await folderOf(id);
-  expect(a).toContain("即使某个技能或工具的说明让你用 output/、tmp/");
+  expect(a).toContain("技能说明里的 output/、tmp/ 也指这里");
   // A program the user asked for is the project's, not the conversation's; without a project there is no such place.
-  expect(a).toMatch(/用户要你写的程序[^\n]*放在工作目录最外层[^\n]*results\//);
-  expect(folderGuide("rymoux-files/x", false)).not.toContain("用户要你写的程序");
+  expect(a).toMatch(/用户要的程序[^\n]*放最外层[^\n]*results\//);
+  expect(places("rymoux-files/x", false)).not.toContain("用户要的程序");
   // The same for every conversation up to its own folder's name.
   const until = a.indexOf("本会话的文件夹：");
   expect(until).toBeGreaterThan(0);
@@ -184,7 +184,7 @@ test("what the agent is told: at the very end, once settled for good; another ag
   await say(before, "继续");
   expect((await store.get(before))!.folder).toBeUndefined();
   expect(prompts.at(-1)!.text).not.toContain("rymoux-files");
-  expect(prompts.at(-1)!.text).toContain("放到 figures/out/，再在回复中用 ![说明](figures/out/文件名.svg) 引用。");
+  expect(prompts.at(-1)!.text).toContain("生成的图放 figures/out/。");
 });
 
 test("figures need no approval in the conversation's own figures/; elsewhere they do, the project's figures/ included (0.5.36)", () => {
@@ -238,8 +238,8 @@ test("moved to another project: its files go along and open, the rest is named, 
   expect([existsSync(join(cwd, own)), existsSync(join(trash, basename(own), "tmp/编译.log")), existsSync(join(cwd, "src/模型.py")), existsSync(join(other, "src"))]).toEqual([false, true, true, false]);
   expect(await readdir(join(other, "rymoux-files"))).toEqual(expect.arrayContaining([".gitignore", ".ignore"]));
 
-  // Edits made there after it came reach it, also of a file edited before; the earlier one does not, nor the old project's.
-  await save(there, "b.py", "b = 3\n");
+  // Edits made in it after it came reach it, also of a file edited before; another conversation's do not, nor the old project's.
+  await save(id, "b.py", "b = 3\n");
   await say(id, "继续");
   const told = prompts.at(-1)!.text;
   expect(told).toContain(`[这个会话从 ${cwd} 移到了现在的工作目录`);
@@ -379,7 +379,7 @@ test("a turn taken back leaves intermediate files alone and brings the conversat
   const { id } = await newSession();
   await write(join(cwd, "a.md"), "一");
   works = async (folder, prompt, emit) => {
-    const own = /本会话的文件夹：(.+?)\/（/.exec(prompt)![1];
+    const own = /本会话的文件夹：(.+?)\/。/.exec(prompt)![1];
     await write(join(folder, own, "output/报告.md"), "报告"); await write(join(folder, own, "tmp/草稿.txt"), "草稿"); await write(join(folder, "a.md"), "二");
     emit({ type: "text", text: "好" });
   };

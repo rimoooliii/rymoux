@@ -95,17 +95,17 @@ test("academic writing: on without a folder and in a book, off in a code project
   }
   const [codePrompt, bookPrompt] = prompts.map(({ text }) => text);
   expect(codePrompt).not.toContain("学术正文");
-  expect(codePrompt).not.toContain("要主动画图");
-  expect(codePrompt).toContain("表格里的公式不要用 |");
+  expect(codePrompt).not.toContain("主动画图");
+  expect(codePrompt).toContain("表格里不写 |");
   expect(bookPrompt).toContain("学术正文");
-  expect(bookPrompt).not.toContain("Rymoux 会在对话中直接显示图片");
+  expect(bookPrompt).not.toContain("图片能在对话里直接显示");
   expect((await store.get(inCode.id))?.replyRules).toEqual({ academic: false, figures: true, language: true });
   // Turning the switch on reaches new sessions only: the running one keeps its prompt (and its cache).
   await call("/api/projects", { method: "PUT", body: { path: code, academicWriting: true } });
   expect(((await (await call("/api/projects")).json()) as Record<string, { academicWriting: boolean }>)[await import("node:fs/promises").then(({ realpath }) => realpath(code))].academicWriting).toBe(true);
   await call(`/api/sessions/${inCode.id}/turns`, { method: "POST", body: { text: "再来" } });
   await vi.waitFor(() => expect(runner.isRunning(inCode.id)).toBe(false));
-  expect(prompts.at(-1)!.text).not.toContain("角色设定已更新");
+  expect(prompts.at(-1)!.text).not.toContain("<role>");
   const fresh = await store.create({ cwd: code }, "claude");
   await call(`/api/sessions/${fresh.id}/turns`, { method: "POST", body: { text: "你好" } });
   await vi.waitFor(() => expect(runner.isRunning(fresh.id)).toBe(false));

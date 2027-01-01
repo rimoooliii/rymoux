@@ -48,8 +48,9 @@ function completeTurns(messages: Message[]) {
 
 /** Where the rest of a conversation is: the original messages, through Rymoux's own tools. */
 const earlier = (session: string) => `需要更早的内容时，用 read_history（session_id: ${session}，from_seq: 1）按顺序读原文，或用 search_history 按关键词找。`;
+/** `role`: not for a side conversation's view of its main one, which has its rules beside this. */
 export function buildHandoff(input: {
-  role: Role; cwd: string; messages: Message[]; pinned: string[]; request: string;
+  role?: Role; cwd: string; messages: Message[]; pinned: string[]; request: string;
   budget: Settings["handoff"]; names?: Record<string, string>;
   /** `session`: the conversation's id, for reading what is not in here. */
   details?: { title: string; git?: string; paths: string[]; session: string };
@@ -63,9 +64,9 @@ export function buildHandoff(input: {
     details?.paths.length && "本会话涉及的文件：\n" + details.paths.map(escapeTags).join("\n"),
     details && "这里只有最近几轮。" + earlier(details.session),
   ].filter(Boolean).join("\n");
-  const top = [block("role", escapeTags(role.instructions)),
+  const top = [role && block("role", escapeTags(role.instructions)),
     block("handoff", overview),
-    block("pinned", pins.map((message) => summarize(message, names)).join("\n"))].join("\n");
+    pins.length > 0 && block("pinned", pins.map((message) => summarize(message, names)).join("\n"))].filter(Boolean).join("\n");
   const bottom = block("request", escapeTags(request));
   const format = (history: string[]) => [top, block("recent", history.join("\n")), bottom].join("\n");
   const history: string[] = [];

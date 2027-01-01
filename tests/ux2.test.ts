@@ -51,8 +51,8 @@ test("records new and modified figures once per turn and responds to the figure 
     await runner.start(session, "画图", probeConfig);
     await runner.settle();
     expect((await store.messages(session.id)).at(-1)?.figures?.sort()).toEqual(["figures/out/edited.svg", "tool.png"]);
-    expect(prompts[0]).toContain("要主动画图");
-    expect(prompts[0]).toContain("只在当前工作目录内进行");
+    expect(prompts[0]).toContain("主动画图");
+    expect(prompts[0]).toContain("只在工作目录里查找文件");
 
     const patch = await app.request("/api/settings", { method: "PATCH", headers, body: JSON.stringify({ proactiveFigures: false }) });
     expect(patch.ok).toBe(true);
@@ -61,9 +61,10 @@ test("records new and modified figures once per turn and responds to the figure 
     await runner.start(session, "确认", probeConfig);
     await runner.settle();
     expect((await store.messages(session.id)).at(-1)?.figures).toBeUndefined();
-    expect(prompts[1]).not.toContain("要主动画图");
-    expect(prompts[1]).toContain("画法：");
-    expect(prompts[1]).toContain("角色设定已更新");
+    expect(prompts[1]).not.toContain("主动画图");
+    // Only the part that changed goes out again.
+    expect(prompts[1]).toContain("以下要求有更新，其余不变：\n图片能在对话里直接显示");
+    expect(prompts[1]).not.toContain("只在工作目录里查找文件");
     expect((await store.messages(session.id)).at(-1)?.session).toBe("resumed");
     expect(starts).toBe(1);
   } finally { runner.close(); await rm(root, { recursive: true, force: true }); }

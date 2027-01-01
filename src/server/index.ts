@@ -28,6 +28,7 @@ import { agents, withModes } from "./agents/index.js";
 import { pruneCopies } from "./workspace.js";
 import { AcpRuntime, agentEnv } from "./acp.js";
 import { CodexRuntime, coldCodexOptions } from "./codex.js";
+import { Dictation } from "./dictation.js";
 import { exportFormats, exportSession, type ExportFormat } from "./export.js";
 import { Conflict, errorMessage, Runner, type Hosts } from "./runner.js";
 import { DelegateError, Delegations } from "./delegate.js";
@@ -91,6 +92,16 @@ async function refreshModels(store: Store, runtimeId: string) {
   } finally { runtime.kill(); await rm(cwd, { recursive: true, force: true }); }
 }
 
+/** The commands that update what is older than Rymoux knows it. */
+export async function outdated(programs: { command: string; run: string; version?: string }[]) {
+  const parts = (version: string) => /\d+\.\d+\.\d+/.exec(version)?.[0].split(".").map((part) => part.padStart(6, "0")).join(".") ?? "";
+  const found = await Promise.all(programs.map(async ({ command, run, version }) => {
+    const installed = version && parts((await promisify(execFile)(command, ["--version"], { shell: false, timeout: 5000 }).catch(() => ({ stdout: "" }))).stdout);
+    return installed && installed < parts(version) ? run : undefined;
+  }));
+  return found.filter((run) => run !== undefined);
+}
+
 function findCommand(command: string) {
   const candidates = isAbsolute(command) ? [command] : (process.env.PATH ?? "").split(delimiter).map((path) => join(path, command));
   return candidates.find((path) => { try { accessSync(path, constants.X_OK); return true; } catch { return false; } });
@@ -121,7 +132,7 @@ function redact(value: unknown): string {
 /** The interface language, for what is written here in full: exported files, diagnostics, a page's error. The page says which. */
 const spoken = (c: Context): Language => getCookie(c, "rymoux-language") === "en" ? "en" : "zh";
 
-export async function createApp(opts: { store: Store; port: number; token: string; factory?: RuntimeFactory; delegationWindow?: number; firstRun?: boolean }) {
+export async function createApp(opts: { store: Store; port: number; token: string; factory?: RuntimeFactory; delegationWindow?: number; firstRun?: boolean; dictation?: Pick<Dictation, "open" | "write" | "polish" | "close"> }) {
   const { store, port, token } = opts;
   await store.init();
   const errors = new ErrorLog(store.root);
@@ -189,11 +200,12 @@ export async function createApp(opts: { store: Store; port: number; token: strin
   });
   runner.hooks = delegations;
   const folders = new Folders(store.root);
-  runner.news = (folder, since) => folders.news(folder, since);
-  runner.made = (folder, made, created, code) => folders.made(folder, made, created, { code });
+  runner.news = (folder, by, since) => folders.news(folder, by, since);
+  runner.made = (folder, by, made, created, code) => folders.made(folder, by, made, created, { code });
   const runs = new Runs();
   const terminals = new Terminals(store.root);
-  runner.closing = () => { runs.close(); terminals.closeAll(); };
+  const dictation = opts.dictation ?? new Dictation((emit) => new CodexRuntime(settings.runtimes.find(({ id }) => agents[id]?.dictates)!, emit, (packet) => log("dictation", packet)));
+  runner.closing = () => { runs.close(); terminals.closeAll(); dictation.close(); };
   await pruneCopies(join(store.root, "snapshots"));
   const kept = await store.list(), ids = new Set(kept.map(({ id }) => id));
   for (const root of new Set(kept.flatMap(({ cwd, worktree }) => [cwd, worktree?.repoRoot]))) if (root) await clearCopies(root, ids).catch((error) => errors.add("旧的对话副本", errorMessage(error)));
@@ -431,7 +443,9 @@ export async function createApp(opts: { store: Store; port: number; token: strin
       const signIn = "在终端运行下面的命令完成登录。", login = [signInWith(guide.login)];
       try {
         const { stdout, stderr } = await promisify(execFile)(name, args, { shell: false, timeout: 5000, maxBuffer: 64 * 1024 });
-        return agent.signedIn.yes(stdout, stderr) ? result("connected") : result("signed-out", signIn, login);
+        if (!agent.signedIn.yes(stdout, stderr)) return result("signed-out", signIn, login);
+        const behind = await outdated(guide.install);
+        return behind.length ? result("connected", "连接它的程序有新版本，更新后才有最新的模型。在终端运行下面的命令，再重新打开 Rymoux。", behind) : result("connected");
       } catch (reason) {
         const failure = reason as { stdout?: string; stderr?: string };
         return /not (?:logged|signed) in|authentication required|"loggedIn"\s*:\s*false|please.*(?:login|sign in)/i.test((failure.stdout ?? "") + (failure.stderr ?? ""))
@@ -564,7 +578,7 @@ export async function createApp(opts: { store: Store; port: number; token: strin
     const real = await realpath(cwd).catch(() => cwd);
     return (await store.projects())[real]?.specs ?? [];
   }
-  app.get("/api/specs", async (c) => c.json(await listSpecs(store)));
+  app.get("/api/specs", async (c) => c.json([...await listSpecs(store), ...await listSpecs(store, "polish")]));
   app.post("/api/specs", async (c) => {
     try { return c.json(await saveSpec(store, await c.req.json())); }
     catch (error) { if (error instanceof SpecError) throw new InputError(error.message); throw error; }
@@ -948,6 +962,8 @@ export async function createApp(opts: { store: Store; port: number; token: strin
     return c.body(Readable.toWeb(createReadStream(file.absolute)) as unknown as ReadableStream<Uint8Array>);
   });
   // The code column: folders one level at a time, a file's text, and saving it over exactly the version that was read.
+  /** The main conversation whose code column this is. */
+  const mainOf = (meta: SessionMeta) => meta.parentId ?? meta.id;
   // Without a working folder the agent works in the session's own folder, beside Rymoux's records of it.
   const recordsOf = (meta: SessionMeta) => (path: string) => !meta.cwd && /^(?:meta\.json|messages\.jsonl)(?:\.|$)/.test(path);
   /** Where a file the page names lies: in the working folder, or outside it when the user dropped it on the column or a
@@ -1009,7 +1025,7 @@ export async function createApp(opts: { store: Store; port: number; token: strin
     const { path } = await c.req.json<{ path?: string }>(), root = await realpath(sessionRoot(c.var.session));
     if (typeof path !== "string") throw new InputError("无效的文件路径");
     const made = await createCode(root, path);
-    if (made.created) await folders.created(root, made.path);
+    if (made.created) { runner.touched(root, [made.path]); await folders.created(root, mainOf(c.var.session), made.path); }
     return c.json(made, made.created ? 201 : 200);
   });
   app.put("/api/sessions/:id/code", bodyLimit({ maxSize: 8 * 1024 * 1024, onError: (c) => c.json({ error: "文件超过 2 MB，请用本机程序编辑" }, 413) }), async (c) => {
@@ -1018,7 +1034,9 @@ export async function createApp(opts: { store: Store; port: number; token: strin
     const { root, inside, name } = await place(c.var.session, path);
     const saved = await writeCode(root, inside, text, hash);
     if ("stale" in saved) return c.json({ error: "文件在别处被改过", file: saved.stale }, 409);
-    await folders.edited(await realpath(sessionRoot(c.var.session)), name, saved.before, text);
+    const folder = await realpath(sessionRoot(c.var.session));
+    runner.touched(folder, [name]);
+    await folders.edited(folder, mainOf(c.var.session), name, saved.before, text);
     return c.json({ hash: saved.hash });
   });
   // Running a file: the command the user confirmed for it, or a suggestion to confirm.
@@ -1034,7 +1052,7 @@ export async function createApp(opts: { store: Store; port: number; token: strin
     await folders.setCommand(root, script, command.trim());
     const records = recordsOf(meta), shown = await concerning(meta);
     if (runs.running(meta.id)) throw new Conflict("上一次运行还没结束");
-    return new Response(runs.start(meta.id, root, command.trim(), (file) => records(file) || !shown(file), (files, before) => folders.made(root, files, (file) => !before.has(file), { script })),
+    return new Response(runs.start(meta.id, root, command.trim(), (file) => records(file) || !shown(file), (files, before) => { runner.touched(root, files); return folders.made(root, mainOf(meta), files, (file) => !before.has(file), { script }); }),
       { headers: { "Content-Type": "application/x-ndjson; charset=utf-8", "Cache-Control": "no-store" } });
   });
   // The terminal: opening it streams its output; typing and resizing come as requests of their own, in order.
@@ -1079,16 +1097,16 @@ export async function createApp(opts: { store: Store; port: number; token: strin
   // The results of the working folder: which are the latest, which are left from before, and clearing those away.
   // Other conversations' own files are not among them.
   const concerning = async (meta: SessionMeta) => { const folder = await folderOf(store, meta); return (path: string) => !othersFile(path, folder); };
-  app.get("/api/sessions/:id/results", async (c) => c.json(await folders.results(await realpath(sessionRoot(c.var.session)), await concerning(c.var.session))));
+  app.get("/api/sessions/:id/results", async (c) => c.json(await folders.results(await realpath(sessionRoot(c.var.session)), mainOf(c.var.session))));
   app.post("/api/sessions/:id/results", async (c) => {
     const { remove } = await c.req.json<{ remove?: string[] }>();
-    const meta = c.var.session, root = await realpath(sessionRoot(meta)), shown = await concerning(meta);
-    const old = new Set((await folders.results(root, shown)).old.map(({ path }) => path));
+    const meta = c.var.session, root = await realpath(sessionRoot(meta)), by = mainOf(meta);
+    const old = new Set((await folders.results(root, by)).old.map(({ path }) => path));
     if (!Array.isArray(remove) || remove.some((path) => !old.has(path))) throw new InputError("只能清理旧的结果文件");
     await trashFiles(root, remove);
-    await folders.settled(root, remove, shown);
+    await folders.settled(root, by, remove);
     if (meta.cwd) await forgetOlder(await versionStore(meta.cwd, store.root));
-    return c.json(await folders.results(root, shown));
+    return c.json(await folders.results(root, by));
   });
   app.post("/api/sessions/:id/trash", async (c) => {
     const { root, inside } = await place(c.var.session, (await c.req.json<{ path?: string }>()).path);
@@ -1114,7 +1132,7 @@ export async function createApp(opts: { store: Store; port: number; token: strin
     const next = await switchTo(versions, to, chosen);
     await keep(versions, message, now, next);
     await folders.setUndone(folder, message, redo ? undefined : { from: now, to: next });
-    for (const { path, before, after } of texts) if (after !== undefined && !path.startsWith("..") && codeFile.test(path)) await folders.edited(folder, path, before, after, true);
+    for (const { path, before, after } of texts) if (after !== undefined && !path.startsWith("..") && codeFile.test(path)) await folders.edited(folder, mainOf(meta), path, before, after, true);
     return c.json({ paths: chosen, later: [] });
   });
   app.post("/api/sessions/:id/open", async (c) => {
@@ -1239,6 +1257,8 @@ export async function createApp(opts: { store: Store; port: number; token: strin
     return c.json(await runner.start(meta, text ?? user.content, config, files, { supersede, reuse: retry ? user : undefined, options, specs: specs ?? user.specs, edits: user.edits, moved: user.moved, view: await sharedView(meta, view) }), 202);
   });
   app.post("/api/sessions/:id/stop", async (c) => { await runner.stop(c.var.session.id); return c.json({ ok: true }); });
+  // For the user's next message, which follows as soon as this answers.
+  app.post("/api/sessions/:id/cut", async (c) => { await runner.stopAndWait(c.var.session.id, true); return c.json({ ok: true }); });
   app.post("/api/sessions/:id/close-side", (c) => {
     const meta = c.var.session;
     if (meta.kind !== "side") throw new InputError("只有侧栏会话可关闭进程");
@@ -1253,6 +1273,14 @@ export async function createApp(opts: { store: Store; port: number; token: strin
   // One event stream for the whole page (a browser allows only ~6 connections per host, so not one per pane).
   // Text and thought go out as deltas numbered per session; structural events carry the whole in-flight state and the
   // activity map the sidebar uses.
+  // Speech for a composer, piece by piece (a minute at most is under 3 MB). Opened as the recording starts, so that the
+  // first piece does not wait for it.
+  app.post("/api/dictation/open", async (c) => { await dictation.open(); return c.json({ ok: true }); });
+  app.post("/api/dictation", bodyLimit({ maxSize: 4 * 1024 * 1024 }), async (c) => c.json({ text: await dictation.write(new Uint8Array(await c.req.arrayBuffer())) }));
+  app.post("/api/dictation/polish", bodyLimit({ maxSize: 256 * 1024 }), async (c) => {
+    const { text, polish } = await c.req.json<{ text: string; polish?: string }>();
+    return c.json({ text: await dictation.polish(text, (await listSpecs(store, "polish")).find(({ id }) => id === polish)?.text) });
+  });
   app.get("/api/stream", (c) => streamSSE(c, async (stream) => {
     const unsubscribe = runner.watch((sessionId, event, seq) => {
       const delta = event.type === "text" || event.type === "thought";
@@ -1271,7 +1299,7 @@ export async function createApp(opts: { store: Store; port: number; token: strin
   app.get("/", serveStatic({ path: join(assetRoot, "index.html") }));
   app.get("/dev/render", serveStatic({ path: join(assetRoot, "index.html") }));
   app.get("/dev/typography", serveStatic({ path: join(assetRoot, "index.html") }));
-  // A new Antigravity version can bring new models (Gemini Helium came with agy 1.6): read its model list once per
+  // A new version of Antigravity, or of the adapter of Claude Code, can bring new models: read the model list once per
   // version, in the background, so that the pickers offer them before the first turn.
   if (!opts.factory) for (const [id, { modelsByVersion }] of Object.entries(agents)) if (modelsByVersion) {
     void refreshModels(store, id).then((changed) => { if (changed) runner.announce("", { type: "models", runtimeId: id }); }).catch(() => undefined);

@@ -24,6 +24,7 @@ export const fromServer: Record<string, string | readonly [one: string, other: s
   "在终端依次运行下面的命令，再点“重新检测”。npm 随 Node.js 安装（nodejs.org）。": "Run these commands in a terminal in order, then choose “Check again”. npm comes with Node.js (nodejs.org).",
   "在终端依次运行下面的命令，再点“重新检测”。": "Run these commands in a terminal in order, then choose “Check again”.",
   "使用 DeepSeek Harness 自己的凭据。选择此 Agent 加载模型，发送时验证账号。": "Uses DeepSeek Harness’s own credentials. Choose this agent to load its models; the account is verified when you send.",
+  "连接它的程序有新版本，更新后才有最新的模型。在终端运行下面的命令，再重新打开 Rymoux。": "The program that connects it has a new version, which brings the latest models. Run this command in a terminal, then open Rymoux again.",
   "在终端运行下面的命令完成登录。": "Run this command in a terminal to sign in.",
   "检查本机命令或网络后重新检测。": "Check the command on this Mac or the network, then check again.",
   "档次和其他设置请分开保存": "Save tiers separately from other settings",
@@ -314,6 +315,8 @@ export const fromServer: Record<string, string | readonly [one: string, other: s
   "请先停止正在运行的会话和下派任务": "Stop the running conversations and delegated tasks first.",
   "复制后的文件和原来的不一致，会话没有移动": "The copied files differ from the originals. The conversation was not moved.",
   "未能写入会话文件夹的忽略规则：{reason}": "The ignore rules for the conversation folders could not be written: {reason}",
+  // 语音输入
+  "这个版本的 Codex 没有能听录音的模型，更新 Codex 后再试": "This version of Codex has no model that can listen. Update Codex and try again.",
   // Mac 应用
   "此页面无法访问 rymoux 本地设置。": "This page has no access to Rymoux’s local settings.",
   "无效的工作目录。": "Not a valid working folder.",

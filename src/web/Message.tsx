@@ -129,7 +129,7 @@ export function delegationReport(content: string) {
     return { round, items: (body.done ?? []).map(({ id, status, summary }) => ({ id, status, summary: (summary ?? "").slice(0, 160) })) };
   } catch { return { round, items: [] }; }
 }
-const statusLabels: Record<string, Label | ""> = { complete: "", cancelled: "已停止", failed: "失败", interrupted: "上次运行中断" };
+const statusLabels: Record<string, Label | ""> = { complete: "", cut: "停在这里，先看你的新消息", cancelled: "已停止", failed: "失败", interrupted: "上次运行中断" };
 const figureRenderers = [{ language: "svg", component: SvgFence }, { language: "mermaid", component: MermaidFence }];
 // Streamdown compares `plugins` by identity and its blocks compare plugin lists by identity: keep them stable, or
 // every render re-parses every block (and re-runs KaTeX) of every message.
@@ -397,7 +397,7 @@ export const Message = memo(function Message({ item, runtime, modelLabel, stream
   const onPick = pickById && ((range: boolean) => pickById(item.id, range));
   const [copied, setCopied] = useState<"" | "ok" | "fail">("");
   const [preview, setPreview] = useState<{ src: string; name: string }>();
-  const status = item.status ? statusLabels[item.status] : "";
+  const status = item.status ? statusLabels[item.cut ? "cut" : item.status] : "";
   const conventions = useMemo(() => item.role === "assistant" ? splitConventions(item.content) : { body: item.content, conventions: [] }, [item.content, item.role]);
   const picking = onPick !== undefined;
   const pickProps = picking ? {

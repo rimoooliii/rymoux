@@ -138,7 +138,7 @@ test("the third turn names the conversation again within its own reply, once; a 
   await store.append(a, record("user", "报告", { origin: "delegation" }));
   // The model may leave the title out: the next turn asks again.
   expect(await turn(a, "正交关系呢", "忘了写")).toEqual({ title: "你好", asked: true, content: "忘了写" });
-  expect(prompts.at(-1)).toContain("现在的名字是「你好」");
+  expect(prompts.at(-1)).toContain("这个会话现在叫「你好」");
   const calls = prompts.length;
   expect(await turn(a, "再讲", "RYMOUX_TITLE: 群表示特征标正交关系\n正文")).toEqual({ title: "群表示特征标正交关系", asked: true, content: "正文" });
   expect(prompts).toHaveLength(calls + 1);

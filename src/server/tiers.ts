@@ -52,7 +52,7 @@ export const abilities = (tier: Pick<Tier, "web" | "writes">) => [tier.web ? "�
  * the guidance (and the agent's cache) unchanged. */
 export function tierGuide(settings: DelegationSettings) {
   const fallback = settings.tiers.find(({ id }) => id === settings.defaultTier) ?? settings.tiers[0];
-  return "可用档次（tier 填名称，不填用默认档「" + fallback.name + "」）：\n" +
+  return "可用档次（不填用默认档「" + fallback.name + "」）：\n" +
     settings.tiers.map((tier) => `- ${tier.name}：${tier.purpose || "（未写用途）"}；${abilities(tier)}`).join("\n");
 }
 

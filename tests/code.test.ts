@@ -1,5 +1,5 @@
-// CODE1: the code column never overwrites a change made elsewhere, stays inside the working folder, and tells every
-// conversation once what the user changed by hand.
+// CODE1: the code column never overwrites a change made elsewhere, stays inside the working folder, and tells the
+// conversation it was done in, and no other, once what the user changed by hand.
 import { execFileSync } from "node:child_process";
 import { existsSync } from "node:fs";
 import { chmod, mkdir, mkdtemp, readdir, readFile, realpath, rm, stat, symlink, utimes, writeFile } from "node:fs/promises";
@@ -77,7 +77,7 @@ test("only the working folder's files; binary files are not text", async () => {
   expect((await call(id + "/tree")).body.map(({ name }: { name: string }) => name)).toEqual(["src", "data.bin", "link.txt"]);
 });
 
-test("each conversation hears once about the user's own edits, and only the user's", async () => {
+test("the conversation an edit was made in hears of it once, and only of the user's; the folder's others do not", async () => {
   const { store, call, turn, prompts } = await setup();
   const file = join(project, "a.py");
   await writeFile(file, "x = 1\ny = 1\n");
@@ -94,10 +94,12 @@ test("each conversation hears once about the user's own edits, and only the user
   await writeFile(file, "x = 3\ny = 7\n");
   hash = (await call(main.id + "/code?path=a.py")).body.hash;
   await call(main.id + "/code", "PUT", { path: "a.py", text: "x = 4\ny = 7\n", hash });
-  await turn(other.id, "看看");
-  expect(prompts.at(-1)).toContain("-x = 1\n+x = 3");
+  await turn(main.id, "看看");
+  expect(prompts.at(-1)).not.toContain("-x = 1\n+x = 3");
   expect(prompts.at(-1)).toContain("-x = 3\n+x = 4");
   expect(prompts.at(-1)).not.toContain("+y = 7");
+  await turn(other.id, "看看");
+  expect(prompts.at(-1)).not.toContain("动手改了");
   // A conversation that starts now reads the files as they are.
   await turn((await store.create({ cwd: project }, "claude")).id, "你好");
   expect(prompts.at(-1)).not.toContain("动手改了");

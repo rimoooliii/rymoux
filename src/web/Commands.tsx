@@ -7,11 +7,11 @@ import type { Shortcut } from "./shortcuts.js";
 import { type Label, say } from "../i18n/index.js";
 import { english } from "../i18n/english.js";
 
-export type Command = Exclude<Shortcut, "help"> | "new" | "settings" | "find" | "model" | "collection" | "specs" | "roles" | "blankTab";
+export type Command = Exclude<Shortcut, "help"> | "new" | "settings" | "find" | "model" | "collection" | "specs" | "roles" | "blankTab" | "dictate";
 const groups: [Label, [id: Command, does: Label, keys: string][]][] = [
   ["去哪里", [["sidebarColumn", "会话列表", "⌘1"], ["mainColumn", "主会话的输入框", "⌘2"], ["codeColumn", "代码栏", "⌘3"], ["sideColumn", "协作侧栏", "⌘4"], ["previous", "上一个会话", "⌥⌘↑"], ["next", "下一个会话", "⌥⌘↓"],
     ["search", "搜索全部对话", "⌘K"], ["collection", "收藏", ""], ["specs", "规范", ""], ["roles", "角色", ""], ["settings", "设置", "⌘,"]]],
-  ["会话", [["new", "新会话", "⌘N"], ["input", "回到输入框；有权限请求时先到那里", "⌘L"], ["attach", "添加附件", "⌘U"], ["model", "模型与推理强度", "⌘⇧I"], ["find", "在对话中查找", "⌘F"],
+  ["会话", [["new", "新会话", "⌘N"], ["input", "回到输入框；有权限请求时先到那里", "⌘L"], ["attach", "添加附件", "⌘U"], ["dictate", "语音输入，在 Codex 会话里：单按右边的 ⌥", "⌥"], ["model", "模型与推理强度", "⌘⇧I"], ["find", "在对话中查找", "⌘F"],
     ["messageUp", "上一条消息", "⌘↑"], ["messageDown", "下一条消息", "⌘↓"], ["nebula", "只看星云", "⌘⇧B"]]],
   ["收起和展开", [["sidebar", "会话列表", "⌘B"], ["code", "代码栏", "⌘J"], ["main", "代码栏旁边的主会话", "⌘⇧J"], ["side", "协作侧栏", "⌘."], ["sideChat", "新的侧栏对话", "⌘;"], ["sideHistory", "侧栏的历史会话", "⌘Y"], ["changes", "文件改动", "⌘⇧D"], ["terminal", "终端", "⌃`"]]],
   ["代码栏", [["files", "展开或收起文件列表", "⌘O"], ["blankTab", "新标签：新建或打开文件", ""], ["run", "运行或停止", "⌘R"], ["source", "渲染后与源文件", "⌘⇧V"], ["tabPrevious", "上一个标签", "⌥⌘←"], ["tabNext", "下一个标签", "⌥⌘→"], ["tabClose", "关闭当前标签（代码栏、侧栏）或面板", "⌘W"]]],

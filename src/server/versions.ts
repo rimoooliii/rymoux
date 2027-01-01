@@ -4,9 +4,9 @@
 import { execFile } from "node:child_process";
 import { createHash } from "node:crypto";
 import { existsSync } from "node:fs";
-import { mkdir, readFile, realpath, rm, writeFile } from "node:fs/promises";
-import { homedir } from "node:os";
-import { join } from "node:path";
+import { mkdir, mkdtemp, readFile, realpath, rm, stat, writeFile } from "node:fs/promises";
+import { homedir, tmpdir } from "node:os";
+import { join, relative } from "node:path";
 import { repositoryRoot, snapshotTree } from "../git/changes.js";
 import { walk } from "./workspace.js";
 
@@ -16,8 +16,8 @@ export const keptTurns = 20;
 const fileLimit = 20_000, sizeLimit = 8 * 1024 * 1024;
 const refs = "refs/rymoux-turns/";
 
-function git(store: VersionStore, args: string[], input?: string) {
-  const env = { ...process.env, LC_ALL: "C", ...(store.gitDir && { GIT_DIR: store.gitDir, GIT_WORK_TREE: store.root }) };
+function git(store: VersionStore, args: string[], input?: string, index?: string) {
+  const env = { ...process.env, LC_ALL: "C", ...(store.gitDir && { GIT_DIR: store.gitDir, GIT_WORK_TREE: store.root }), ...(index && { GIT_INDEX_FILE: index }) };
   return new Promise<string>((resolve, reject) => {
     const child = execFile("git", ["--literal-pathspecs", ...args], { cwd: store.root, shell: false, env, maxBuffer: 256 * 1024 * 1024 },
       (error, stdout) => error ? reject(error) : resolve(stdout));
@@ -96,6 +96,25 @@ export async function forgetOlder(store: VersionStore) {
 async function compare(store: VersionStore, from: string, to: string) {
   const fields = (await git(store, ["diff", "--no-renames", "--name-only", "-z", from, to, "--"])).split("\0");
   return new Set(fields.filter(Boolean));
+}
+/** A turn's `after` with only its own work in it, when others changed the folder meanwhile: their files are as in `before`.
+ * `mine`: whether a file of the working folder `cwd`, by its path there and the time it was written, is the turn's. */
+export async function onlyMine(store: VersionStore, before: string, after: string, cwd: string, mine: (path: string, at?: number) => boolean) {
+  const others: string[] = [];
+  for (const path of await compare(store, before, after)) {
+    const file = join(store.root, path), at = (await stat(file).catch(() => undefined))?.mtimeMs;
+    if (!mine(relative(cwd, file), at)) others.push(path);
+  }
+  if (!others.length) return after;
+  const folder = await mkdtemp(join(tmpdir(), "rymoux-mine-")), index = join(folder, "index");
+  try {
+    await git(store, ["read-tree", after], undefined, index);
+    const was = (await git(store, ["ls-tree", "-r", "-z", before, "--", ...others])).split("\0").filter(Boolean);
+    const there = new Set(was.map((line) => line.slice(line.indexOf("\t") + 1)));
+    const lines = [...others.filter((path) => !there.has(path)).map((path) => "0 " + "0".repeat(before.length) + "\t" + path), ...was.map((line) => line.replace(/^(\d+) \w+ (\w+)\t/, "$1 $2\t"))];
+    await git(store, ["update-index", "-z", "--index-info"], lines.join("\0") + "\0", index);
+    return (await git(store, ["write-tree"], undefined, index)).trim();
+  } finally { await rm(folder, { recursive: true, force: true }); }
 }
 export class VersionsGone extends Error {}
 /** What going from version `from` to `to` would touch; `later`: files changed again since `from`. */

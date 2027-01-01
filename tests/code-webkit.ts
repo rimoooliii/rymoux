@@ -77,7 +77,7 @@ try {
   page.setDefaultTimeout(8000);
   const problems: string[] = [];
   // WebKit reports a layout observer that finishes on the next frame as an error; nothing is wrong then.
-  page.on("pageerror", (error) => { if (!/ResizeObserver loop completed/.test(String(error))) problems.push(String(error)); });
+  page.on("pageerror", (error) => { if (!/ResizeObserver loop completed/.test(String(error))) problems.push(error.stack || String(error)); });
   await page.goto(`http://127.0.0.1:${port}/?token=t`);
   await page.locator('.nav-main[title="谐振子能级"]').click();
   const main = page.locator(".pane-slot:not([hidden]) > .main"), code = page.locator(".code-pane"), editor = code.locator(".cm-content");

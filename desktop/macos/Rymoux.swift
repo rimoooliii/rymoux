@@ -45,6 +45,7 @@ final class Rymoux: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavigat
     private let workspaceMessage = "chooseWorkspace"
     private let backend = Process()
     private let pdfPages = PDFPages()
+    private var rightOption: RightOption?
     private let lifetime = Pipe()
     private var window: ChatWindow!
     private var webView: PageView?
@@ -105,6 +106,9 @@ final class Rymoux: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavigat
     func applicationDidFinishLaunching(_ notification: Notification) {
         UNUserNotificationCenter.current().delegate = self
         buildMenus()
+        rightOption = RightOption { [weak self] in
+            if self?.window.isKeyWindow == true { self?.sendMenuAction("dictate") }
+        }
 
         window = ChatWindow(contentRect: NSRect(x: 0, y: 0, width: 1160, height: 780),
                           styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView], backing: .buffered, defer: false)
@@ -465,6 +469,13 @@ final class Rymoux: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavigat
             panel.nameFieldStringValue = suggestedFilename
         }
         panel.beginSheetModal(for: window) { completionHandler($0 == .OK ? panel.url : nil) }
+    }
+
+    /// Speech for the composer: Rymoux's own page gets the microphone, never the camera. macOS asks the user once itself.
+    func webView(_ webView: WKWebView, requestMediaCapturePermissionFor sender: WKSecurityOrigin, initiatedByFrame frame: WKFrameInfo,
+                 type: WKMediaCaptureType, decisionHandler: @escaping (WKPermissionDecision) -> Void) {
+        let own = frame.isMainFrame && sender.protocol == origin.scheme && sender.host == origin.host && sender.port == origin.port
+        decisionHandler(own && type == .microphone ? .grant : .deny)
     }
 
     func webView(_ webView: WKWebView, runOpenPanelWith parameters: WKOpenPanelParameters,

@@ -8,8 +8,8 @@ export interface Status { runtime: RuntimeInfo | null; runtimes: RuntimeInfo[]; 
 
 export async function api<T>(path: string, method = "GET", data?: unknown, signal?: AbortSignal): Promise<T> {
   const response = await fetch("/api" + path, {
-    method, signal, headers: data === undefined || data instanceof FormData ? undefined : { "Content-Type": "application/json" },
-    body: data === undefined || data instanceof FormData ? data : JSON.stringify(data),
+    method, signal, headers: data === undefined || data instanceof FormData || data instanceof Blob ? undefined : { "Content-Type": "application/json" },
+    body: data === undefined || data instanceof FormData || data instanceof Blob ? data : JSON.stringify(data),
   });
   const body = await response.json().catch(() => null);
   if (!response.ok) throw new Error(body?.error ?? (response.status === 413 ? say("附件超过 50 MB") : say("请求失败")));

@@ -1,6 +1,7 @@
 // The interface in Chinese and English. The Chinese text is the key: what the Chinese interface shows is what the code
 // says, and src/i18n/english.ts holds the English for each. A text without English does not compile, and
 // scripts/check-text.ts (part of npm run check) finds Chinese that bypasses this file.
+import { defaultPolishes } from "../server/polishes.js";
 import { english } from "./english.js";
 import { fromServer } from "./fromServer.js";
 
@@ -86,7 +87,7 @@ export const sayKnown = (text: string) => Object.hasOwn(english, text) ? say(tex
 export const locale = () => current === "zh" ? "zh-CN" : "en-US";
 /** A conversation's name is the user's own; only the one it has before it is named belongs to the interface. */
 export const titled = (title: string) => title === "新会话" ? say("新会话") : title;
-/** The role and tiers Rymoux comes with, by name and purpose, until they are renamed. They are kept in Chinese. */
-const builtIns = ["通用", "主力", "经济", "难度高、需要判断力、改错代价大的调研或改动", "大量阅读和检索、机械改动、跑测试"] as const;
-export const builtIn = (text: string) => builtIns.find((own) => own === text) ? say(text as (typeof builtIns)[number]) : text;
-export const fromBuiltIn = (text: string) => builtIns.find((own) => say(own) === text) ?? text;
+/** The role, tiers and polishes Rymoux comes with, in their words until the user changes them. They are kept in Chinese. */
+const builtIns = ["通用", "主力", "经济", "难度高、需要判断力、改错代价大的调研或改动", "大量阅读和检索、机械改动、跑测试", ...defaultPolishes.flatMap(({ name, text }) => [name, text])];
+export const builtIn = (text: string) => builtIns.includes(text) ? sayKnown(text) : text;
+export const fromBuiltIn = (text: string) => builtIns.find((own) => sayKnown(own) === text) ?? text;

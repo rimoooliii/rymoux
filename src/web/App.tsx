@@ -28,7 +28,7 @@ import { NebulaView, nextNebula } from "./Nebula.js";
 import type { Nebula } from "./nebulae/list.js";
 import { confirmMove, MoveNote, movePreview, sizeText, type MovePreview } from "./moving.js";
 import { askConfirm, askText, DialogHost } from "./ui.js";
-import type { CodeRef } from "./codeLink.js";
+import { codeColumn, type CodeRef } from "./codeLink.js";
 import type { Quoted } from "./quoted.js";
 import type { CodeQuote } from "./CodePane.js";
 import { inLanguage, say, titled } from "../i18n/index.js";
@@ -458,6 +458,8 @@ export function App() {
     if (editing) { if (!switched && !before.editing && codeOpen) { setMainFolded(false); closeCode(selected, true); } }
     // Also when the work ended while another conversation was on screen.
     else if (codeState.parked || (!switched && before.editing)) void reread(selected, true).catch(report);
+    // Another conversation may have the same files open: what was changed there is on disk by now.
+    else if (switched && codeState.files.length) void codeColumn.flush().then(() => reread(selected, false)).catch(report);
   }, [editing, selected]);
   async function reread(id: string, back: boolean) {
     const change = codes[id]?.files.length ? await (await codeDocs()).refreshDocs(id) : undefined;
@@ -677,7 +679,7 @@ export function App() {
     if (command === "changes") return Boolean(project);
     if (["code", "codeColumn", "terminal", "side", "sideColumn", "sideChat", "sideHistory", "files", "blankTab", "find", "messageUp", "messageDown"].includes(command)) return Boolean(selected);
     if (command === "main") return codeOpen;
-    if (command === "run" || command === "source") return Boolean(document.querySelector(`[data-key="${command}"]`));
+    if (command === "run" || command === "source" || command === "dictate") return Boolean(document.querySelector(`[data-key="${command}"]`));
     if (command === "tabNext" || command === "tabPrevious") return Boolean((codeOpen && codeState.active !== undefined) || sideOpen);
     if (command === "tabClose") return codeOpen || sideOpen;
     return true;
@@ -701,7 +703,7 @@ export function App() {
       case "tabNext": case "tabPrevious": return turnTab(command === "tabNext" ? 1 : -1);
       case "tabClose": void closeFront().catch(report); return;
       case "sideHistory": void showSideHistory().catch(report); return;
-      case "run": case "source": case "attach": press(command); return;
+      case "run": case "source": case "attach": case "dictate": press(command); return;
       case "input": {
         // Selected code goes along (the editor answers); a question waiting for an answer comes before the composer.
         const quoted = !window.dispatchEvent(new Event("rymoux:quote-code", { cancelable: true }));
@@ -765,11 +767,14 @@ export function App() {
       if (action === "help") setHelp(true); else perform(action);
     }
     const closing = () => { if (covered()) uncover(); else perform("tabClose"); };
+    // The right ⌥ by itself, which only the Mac app can tell from the start of a shortcut (RightOption.swift).
+    const dictate = () => { if (!covered() && !gazing) perform("dictate"); };
+    window.addEventListener("rymoux:dictate", dictate);
     window.addEventListener("rymoux:close", closing);
     window.addEventListener("rymoux:collaboration", toggleSide);
     window.addEventListener("rymoux:shortcuts", showHelp);
     window.addEventListener("keydown", shortcut);
-    return () => { window.removeEventListener("rymoux:close", closing); window.removeEventListener("rymoux:collaboration", toggleSide); window.removeEventListener("rymoux:shortcuts", showHelp); window.removeEventListener("keydown", shortcut); };
+    return () => { window.removeEventListener("rymoux:dictate", dictate); window.removeEventListener("rymoux:close", closing); window.removeEventListener("rymoux:collaboration", toggleSide); window.removeEventListener("rymoux:shortcuts", showHelp); window.removeEventListener("keydown", shortcut); };
   }, [sideOpen, selected, sides, sessions, sidebar, leftOpen, projectSettings, codes, codeLayout, mainFolded, nebula, gazing, drawer]);
 
   const projects = collectProjects(sessions, projectSettings);

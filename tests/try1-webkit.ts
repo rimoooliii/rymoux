@@ -1,7 +1,6 @@
 // TRY1 in a real page, from using Rymoux for a small project: a zoomed plot (curves cut off by its frame) shows without a
-// blank half; the changes of a turn open at the code, not at a picture's source; the names of open files can be read; and
-// something added while a reply is running goes out when that has ended, wherever the user is by then. Run after npm run
-// build with node --import tsx tests/try1-webkit.ts. The content is made up.
+// blank half; the changes of a turn open at the code, not at a picture's source; and the names of open files can be read.
+// Run after npm run build with node --import tsx tests/try1-webkit.ts. The content is made up.
 import assert from "node:assert/strict";
 import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { createServer, type AddressInfo } from "node:net";
@@ -32,16 +31,11 @@ const store = new Store(join(root, "data"));
 await store.init();
 const main = await store.create({ cwd: project, title: "势垒透射" }, "claude");
 await store.append(main.id, record("user", "先说说思路")); await store.append(main.id, record("assistant", "分步傅里叶法。", { runtimeId: "claude", status: "complete" }));
-const others: string[] = [];
-for (const title of ["菜园", "池塘", "书架", "灯塔", "风车"]) { const { id } = await store.create({ title }, "claude"); others.push(title); await store.append(id, record("user", title)); await store.append(id, record("assistant", "好。", { runtimeId: "claude", status: "complete" })); }
 
-const asked: string[] = [], slow: ((how: "end_turn" | "cancelled" | Error) => void)[] = [];
 const { app, runner } = await createApp({ store, port, token: "t", factory: (config, emit): Runtime => ({
-  alive: true, async start() { return config.id; }, async restore() { return true; }, async cancel() { slow.shift()?.("cancelled"); }, respond() {}, kill() {},
+  alive: true, async start() { return config.id; }, async restore() { return true; }, async cancel() {}, respond() {}, kill() {},
   async prompt(_id, input) {
     const request = input.text.split("<request>\n").at(-1)!.split("\n</request>")[0];
-    asked.push(request);
-    if (request.startsWith("慢慢")) { const how = await new Promise<"end_turn" | "cancelled" | Error>((done) => slow.push(done)); if (how instanceof Error) throw how; if (how === "end_turn") emit({ type: "text", text: "想好了。" }); return how; }
     if (request === "写脚本") {
       await writeFile(join(project, "barrier.py"), "V0, a = 1.0, 1.2\nprint(V0 * a)\n"); await writeFile(join(project, "scan.py"), "from barrier import V0\n");
       await writeFile(join(project, "2026-12-24-transmission-against-energy.md"), "# 透射率\n");
@@ -57,12 +51,10 @@ try {
   const page = await browser.newPage({ viewport: { width: 1420, height: 860 }, deviceScaleFactor: 2 });
   page.setDefaultTimeout(8000);
   const problems: string[] = [];
-  page.on("pageerror", (error) => { if (!/ResizeObserver loop completed/.test(String(error))) problems.push(String(error)); });
+  page.on("pageerror", (error) => { if (!/ResizeObserver loop completed/.test(String(error))) problems.push(error.stack || String(error)); });
   const shot = async (name: string) => { await page.waitForTimeout(400); await page.screenshot({ path: `tasks/evidence/TRY1-${name}.jpg`, type: "jpeg", quality: 80 }); };
   const go = async (title: string) => { await page.locator(`.nav-main[title="${title}"]`).click(); await page.locator(`.nav-row.selected .nav-main[title="${title}"]`).waitFor(); await box.waitFor(); };
   const pane = page.locator(".pane-slot:not([hidden]) > .main"), box = pane.locator("textarea"), code = page.locator(".code-pane"), side = page.locator(".side-pane.open");
-  const note = pane.locator(".editing-message", { hasText: "这一轮结束后发送" });
-  const until = async (what: string, done: () => boolean) => { for (let i = 0; i < 160 && !done(); i++) await page.waitForTimeout(50); assert.ok(done(), what + ": " + JSON.stringify(asked)); };
   await page.goto(`http://127.0.0.1:${port}/?token=t`);
   await go("势垒透射");
 
@@ -100,50 +92,6 @@ try {
   await shot("tabs");
   await page.keyboard.press("Meta+j"); await code.waitFor({ state: "detached" });
 
-  // ---- a word added during a reply
-  const send = async (text: string) => { await box.fill(text); await page.keyboard.press("Enter"); await pane.locator(".send.stop").waitFor(); await until("the agent is at it", () => slow.length > 0 && asked.at(-1) === text); };
-  await send("慢慢想");
-  assert.equal(await pane.locator('button[aria-label="这一轮结束后发送"]').count(), 0, "nothing written yet");
-  await box.fill("图里的字大一点"); await pane.locator('button[aria-label="这一轮结束后发送"]').waitFor();
-  await page.keyboard.press("Enter"); await note.waitFor(); await shot("queued");
-  assert.equal(await box.inputValue(), "图里的字大一点");
-  // Changed or called off, it waits for another Enter.
-  await box.press("End"); await page.keyboard.type("些"); await note.waitFor({ state: "detached" });
-  await pane.locator('button[aria-label="这一轮结束后发送"]').click(); await note.waitFor();
-  await note.locator("button", { hasText: "取消" }).click(); await note.waitFor({ state: "detached" });
-  await box.press("Enter"); await note.waitFor();
-  assert.ok(!asked.includes("图里的字大一点些"));
-  slow.shift()!("end_turn");
-  await until("sent once the reply had ended", () => asked.at(-1) === "图里的字大一点些");
-  await pane.locator("article.assistant", { hasText: "明白了：图里的字大一点些" }).waitFor();
-  assert.deepEqual([await box.inputValue(), await note.count()], ["", 0]);
-  // Stopped or failed: not sent, and still there.
-  for (const end of ["stop", "fail"]) {
-    await send("慢慢想" + end); await box.fill("留在这里" + end); await page.keyboard.press("Enter"); await note.waitFor();
-    if (end === "stop") await pane.locator(".send.stop").click(); else slow.shift()!(new Error("虚构的错误"));
-    await pane.locator(".send.stop").waitFor({ state: "detached" }); await note.waitFor({ state: "detached" }); await page.waitForTimeout(300);
-    assert.deepEqual([await box.inputValue(), asked.some((text) => text.startsWith("留在这里"))], ["留在这里" + end, false]);
-  }
-  // Out of sight, and long enough that its pane is gone; from a side conversation too.
-  await send("慢慢想远处"); await box.fill("我去看别的了"); await page.keyboard.press("Enter"); await note.waitFor();
-  await page.keyboard.press("Meta+;"); const aside = side.locator("textarea").filter({ visible: true }); await aside.waitFor(); await aside.fill("慢慢看"); await page.keyboard.press("Enter"); await side.locator(".send.stop").filter({ visible: true }).waitFor();
-  await until("both are running", () => slow.length === 2);
-  await aside.fill("侧栏也补一句"); await page.keyboard.press("Enter"); await side.locator(".editing-message", { hasText: "这一轮结束后发送" }).filter({ visible: true }).waitFor();
-  for (const title of others) await go(title);
-  for (const done of slow.splice(0)) done("end_turn");
-  await until("both went out", () => asked.some((text) => text.startsWith("我去看别的了")) && asked.some((text) => text.startsWith("侧栏也补一句")));
-  await page.waitForTimeout(600);
-  await go("势垒透射"); await pane.locator("article.user", { hasText: "我去看别的了" }).waitFor(); await page.waitForTimeout(500);
-  assert.equal(await box.inputValue(), "", "sent, so no longer a draft");
-  assert.equal(asked.filter((text) => text.startsWith("我去看别的了")).length, 1);
-  // Gone and back again before it went out: the pane that is there then sends it, once.
-  await send("慢慢想回来"); await box.fill("我回来了"); await page.keyboard.press("Enter"); await note.waitFor();
-  for (const title of others) await go(title);
-  await go("势垒透射"); await note.waitFor(); await page.waitForTimeout(500);
-  assert.equal(await box.inputValue(), "我回来了");
-  slow.shift()!("end_turn");
-  await pane.locator("article.assistant", { hasText: "明白了：我回来了" }).waitFor();
-  assert.deepEqual([await box.inputValue(), asked.filter((text) => text === "我回来了").length], ["", 1]);
   assert.deepEqual(problems, []);
   console.log("TRY1 WebKit: ok");
 } catch (error) {
@@ -151,7 +99,6 @@ try {
   process.exitCode = 1;
 } finally {
   await browser.close();
-  for (const done of slow.splice(0)) done("cancelled");
   server.close();
   runner.close();
   if ("closeAllConnections" in server) server.closeAllConnections();

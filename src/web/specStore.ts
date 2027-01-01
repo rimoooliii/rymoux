@@ -2,6 +2,7 @@
 import { useSyncExternalStore } from "react";
 import type { Spec } from "../server/specs.js";
 import { api } from "./api.js";
+import { readPreference, writePreference } from "./preferences.js";
 
 let specs: Spec[] = [];
 let started = false;
@@ -13,3 +14,14 @@ function subscribe(listener: () => void) {
   return () => { listeners.delete(listener); };
 }
 export const useSpecs = () => useSyncExternalStore(subscribe, () => specs, () => specs);
+
+/** How dictation words what was said: one choice for every conversation, as a habit of the user's. "": light tidying. */
+let polish = readPreference("polish") ?? "";
+export function choosePolish(id: string) {
+  writePreference("polish", polish = id);
+  for (const listener of listeners) listener();
+}
+export function usePolish() {
+  const chosen = useSyncExternalStore(subscribe, () => polish, () => polish);
+  return useSpecs().find(({ id, kind }) => kind === "polish" && id === chosen);
+}

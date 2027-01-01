@@ -8,7 +8,7 @@ import { appendFile, copyFile, mkdir, readFile, readdir, realpath, rename, rm, s
 import { existsSync } from "node:fs";
 import { join, resolve, sep } from "node:path";
 import { report as compressReport, summarize } from "./compress.js";
-import { workerContinue, workerFollowUp, workerPreamble, delegateGuidance } from "./delegateText.js";
+import { onResults, whileDelegated, workerContinue, workerFollowUp, workerPreamble } from "./delegateText.js";
 import { Locks } from "./locks.js";
 import { effectiveMode, modeChoices, modeOption, writesFiles } from "./modes.js";
 import { agents } from "./agents/index.js";
@@ -325,7 +325,7 @@ export class Delegations implements TurnHooks {
     for (const item of created) this.changed(item);
     this.pump();
     return { items: created.map((item) => ({ id: item.id, tier: this.tierOf(settings, item).name, status: item.status, ...(this.note(item) && { note: this.note(item) }) })),
-      note: "已排队，不等完成。需要结果时调用 delegate_wait；回合结束后还没取的，完成时会作为新消息交给你。" };
+      note: whileDelegated };
   }
 
   async wait(parent: string, input: unknown, signal?: AbortSignal) {
@@ -358,7 +358,7 @@ export class Delegations implements TurnHooks {
     const done = ids.map((id) => this.find(state, id)!).filter((item) => ended.has(item.status));
     for (const item of done) this.deliver(item);
     await this.save(parent);
-    return { done: done.map((item) => item.report), pending: ids.map((id) => this.find(state, id)!).filter((item) => !ended.has(item.status)).map((item) => this.brief(item)) };
+    return { ...(done.length && { note: onResults }), done: done.map((item) => item.report), pending: ids.map((id) => this.find(state, id)!).filter((item) => !ended.has(item.status)).map((item) => this.brief(item)) };
   }
 
   async status(parent: string, input: unknown) {
@@ -882,7 +882,7 @@ export class Delegations implements TurnHooks {
     const remaining = state.items.filter((item) => !ended.has(item.status));
     const text = [`【Rymoux · 下派结果】${items.map(({ id }) => "#" + id).join("、")} 已结束（自动续第 ${rounds + 1} 轮，最多 ${settings.autoContinueRounds} 轮）。`,
       "```json", JSON.stringify({ done: items.map((item) => item.report), pending: remaining.map((item) => this.brief(item)) }), "```",
-      remaining.length ? "其余项还在进行，可以继续你的工作，需要时用 delegate_wait。" : "全部下派项都已结束。"].join("\n");
+      remaining.length ? "其余项还在进行，可以继续你的工作，需要时用 delegate_wait。" : "全部下派项都已结束。", onResults].join("\n");
     try { await this.runner.start(meta, text, config, [], { origin: "delegation" }); }
     catch (error) {
       // The user started a turn first: deliver after it.
@@ -930,7 +930,7 @@ export class Delegations implements TurnHooks {
   async guide(meta: SessionMeta) {
     // Fixed on a session's first use: changing tiers later reaches only new sessions.
     meta.delegationGuide ??= tierGuide(await this.settings());
-    return delegateGuidance + "\n" + meta.delegationGuide;
+    return meta.delegationGuide;
   }
   delivered(sessionId: string) {
     // An item continued after a message is delivered again: list it once.

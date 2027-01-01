@@ -1,6 +1,7 @@
-// What Rymoux remembers about a working folder: the changes the user made by hand in the code column, so that every
-// conversation working there hears about them once; which result files agents and runs made there, and when; and the
-// user's command for running a file. One small JSON file per folder, in Rymoux's data folder.
+// What Rymoux remembers about a working folder: the changes the user made by hand in the code column, for the agent of the
+// conversation they were made in; which result files its agents and runs made there, and when; and the user's command for
+// running a file. One small JSON file per folder, in Rymoux's data folder. Several conversations may work in one folder:
+// `by` is the main conversation an entry belongs to, and the others neither hear of it nor show it.
 import { execFile } from "node:child_process";
 import { createHash } from "node:crypto";
 import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
@@ -13,12 +14,12 @@ import { atomicJson, readJson } from "./store.js";
 import type { UserEdit } from "./types.js";
 
 /** One stretch of hand edits of one file. While it is open both texts are kept; once a conversation has heard of it, the patch. */
-interface Entry { seq: number; path: string; undo?: boolean; created?: boolean; before?: string; after?: string; patch?: string }
+interface Entry { seq: number; by?: string; path: string; undo?: boolean; created?: boolean; before?: string; after?: string; patch?: string }
 /** A file an agent or a run made (never one the user put there). `script`: the file whose run made it. */
-interface Result { at: number; script?: string; kept?: boolean }
-/** `codeAt`: when code last changed; `undone`: turns taken back, with what brings them forward again. */
+interface Result { at: number; by?: string; script?: string; kept?: boolean }
+/** `coded`: when a conversation last changed code; `undone`: turns taken back, with what brings them forward again. */
 interface FolderState {
-  folder: string; seq: number; edits: Entry[]; results?: Record<string, Result>; codeAt?: number;
+  folder: string; seq: number; edits: Entry[]; results?: Record<string, Result>; coded?: Record<string, number>;
   commands?: Record<string, string>; undone?: Record<string, { from: string; to: string }>;
 }
 /** `replaced`: a later run of the same script did not make this file again. */
@@ -57,26 +58,27 @@ export class Folders {
   }
 
   /** The user saved `path` (or, with `undo`, took an agent's change of it back). */
-  edited(folder: string, path: string, before: string, after: string, undo?: boolean) {
+  edited(folder: string, by: string, path: string, before: string, after: string, undo?: boolean) {
     if (before === after) return Promise.resolve();
     return this.change(folder, (state) => {
-      const last = state.edits.findLast((entry) => entry.path === path);
+      const last = state.edits.findLast((entry) => entry.path === path && entry.by === by);
       if (last?.after === before && last.undo === undo) {
         last.after = after;
         if (last.before === after && !last.created) state.edits = state.edits.filter((entry) => entry !== last);
-      } else state.edits.push({ seq: ++state.seq, path, before, after, ...(undo && { undo }) });
+      } else state.edits.push({ seq: ++state.seq, by, path, before, after, ...(undo && { undo }) });
       state.edits = state.edits.slice(-keptEdits);
-      if (codeFile.test(path)) state.codeAt = Date.now();
+      if (codeFile.test(path)) (state.coded ??= {})[by] = Date.now();
     });
   }
 
   /** The user made a new file; what is typed into it next joins this. */
-  created(folder: string, path: string) {
-    return this.change(folder, (state) => { state.edits = [...state.edits, { seq: ++state.seq, path, before: "", after: "", created: true }].slice(-keptEdits); });
+  created(folder: string, by: string, path: string) {
+    return this.change(folder, (state) => { state.edits = [...state.edits, { seq: ++state.seq, by, path, before: "", after: "", created: true }].slice(-keptEdits); });
   }
 
-  /** What a conversation that has heard everything up to `since` does not know yet. A new one (`undefined`) reads the files as they are. */
-  news(folder: string, since: number | undefined): Promise<{ seq: number; edits: UserEdit[] }> {
+  /** The edits made in a conversation that its agent, who has heard everything up to `since`, does not know yet. A new one
+   * (`undefined`) reads the files as they are. */
+  news(folder: string, by: string, since: number | undefined): Promise<{ seq: number; edits: UserEdit[] }> {
     return this.change(folder, async (state) => {
       const edits: UserEdit[] = [];
       for (const entry of state.edits) {
@@ -85,13 +87,13 @@ export class Folders {
           entry.patch = patch.length > patchLimit ? "" : patch;
           delete entry.before; delete entry.after;
         }
-        if (since !== undefined && entry.seq > since) edits.push({ path: entry.path, patch: entry.patch!, ...(entry.undo && { undo: true }), ...(entry.created && { created: true }) });
+        if (entry.by === by && since !== undefined && entry.seq > since) edits.push({ path: entry.path, patch: entry.patch!, ...(entry.undo && { undo: true }), ...(entry.created && { created: true }) });
       }
       return { seq: state.seq, edits };
     });
   }
   /** Where a conversation that comes to work here starts from: it hears of what is edited from now on. */
-  async seq(folder: string) { return (await this.news(folder, undefined)).seq; }
+  async seq(folder: string) { return (await this.news(folder, "", undefined)).seq; }
   private async read(folder: string): Promise<FolderState> {
     await this.chain;
     return await readJson<FolderState>(this.file(folder)) ?? { folder, seq: 0, edits: [] };
@@ -99,29 +101,29 @@ export class Folders {
 
   // ---- results
   /** `made`: result files a turn or a run wrote; only `created` ones, and those already known, are its to clean up. */
-  made(folder: string, made: string[], created: (path: string) => boolean, how: { script?: string; code?: boolean } = {}) {
+  made(folder: string, by: string, made: string[], created: (path: string) => boolean, how: { script?: string; code?: boolean } = {}) {
     if (!made.length && !how.code) return Promise.resolve();
     return this.change(folder, (state) => {
       const at = Date.now(), results = state.results ??= {};
       const mine = made.filter((path) => results[path] || created(path));
-      for (const path of mine) results[path] = { at, script: how.script, ...(results[path]?.kept && { kept: true }) };
-      if (!mine.length && how.code) state.codeAt = at;
+      for (const path of mine) results[path] = { at, by, script: how.script, ...(results[path]?.kept && { kept: true }) };
+      if (!mine.length && how.code) (state.coded ??= {})[by] = at;
     });
   }
-  /** `shown`: which paths concern the conversation that asks (not another one's own files). */
-  async results(folder: string, shown: (path: string) => boolean): Promise<FolderResults> {
-    const { results = {}, codeAt = 0 } = await this.read(folder);
-    const all = Object.entries(results).filter(([path]) => shown(path)), latest = newestOf(all.map(([, item]) => item));
+  /** Those of the conversation that asks. */
+  async results(folder: string, by: string): Promise<FolderResults> {
+    const { results = {}, coded } = await this.read(folder), codeAt = coded?.[by] ?? 0;
+    const all = Object.entries(results).filter(([, item]) => item.by === by), latest = newestOf(all.map(([, item]) => item));
     const here = all.filter(([path]) => existsSync(join(folder, path)));
     const newest = (script?: string) => Math.max(...here.filter(([, item]) => item.script === script).map(([, { at }]) => at));
     return { files: here.filter(([, { at }]) => at === latest).map(([path]) => path), at: latest, stale: latest !== undefined && codeAt > latest,
       old: here.filter(([, { at, kept }]) => at !== latest && !kept).map(([path, { at, script }]) => ({ path, at, replaced: script !== undefined && at < newest(script) })).sort((a, b) => b.at - a.at) };
   }
   /** The user settled on the present results: the old ones left are to stay. */
-  settled(folder: string, removed: string[], shown: (path: string) => boolean) {
+  settled(folder: string, by: string, removed: string[]) {
     return this.change(folder, (state) => {
       for (const path of removed) delete state.results?.[path];
-      const items = Object.entries(state.results ?? {}).filter(([path]) => shown(path)).map(([, item]) => item), latest = newestOf(items);
+      const items = Object.values(state.results ?? {}).filter((item) => item.by === by), latest = newestOf(items);
       for (const item of items) if (item.at !== latest) item.kept = true;
     });
   }

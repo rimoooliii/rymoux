@@ -376,6 +376,10 @@ button.nav-row:hover, label.nav-row:hover, .nav-row:has(> .nav-main:hover) { bac
 .thread:not(.selecting) .markdown .katex { cursor: pointer; }
 .markdown .katex-display { margin: 0.4em 0 var(--prose-space); padding: 0.3em 0; overflow-x: auto; overflow-y: hidden; }
 .markdown .katex-display > .katex { width: max-content; min-width: 100%; }
+/* A bar of its own under a formula too long for the column: the system's lies over the last line. */
+.markdown .katex-display::-webkit-scrollbar { height: 7px; }
+.markdown .katex-display::-webkit-scrollbar-thumb { border: 2px solid transparent; border-radius: 4px; background: var(--border-strong) content-box; }
+.markdown .katex-display::-webkit-scrollbar-thumb:hover { background-color: var(--faint); }
 .markdown table .katex { font-size: 1em; }
 .markdown .katex-error {
   font: 0.85em/1.6 var(--mono); color: var(--muted) !important; background: var(--sunken); border-radius: 5px; padding: 0.1em 0.35em;
@@ -480,7 +484,10 @@ button.file:hover { border-color: var(--faint); }
 /* permission card */
 section.permission { display: grid; gap: 8px; padding: 12px 14px; border-radius: 14px; background: var(--surface); box-shadow: var(--shadow-input); border: 0.5px solid var(--border-strong); font-size: 13.5px; }
 .permission-head { display: flex; align-items: center; gap: 6px; font-size: 12.5px; color: var(--accent); font-weight: 500; }
-.permission strong { font-weight: 500; font-family: var(--mono); font-size: 12.5px; overflow-wrap: anywhere; color: var(--text); }
+.permission-head small { margin-left: auto; font-weight: 400; color: var(--muted); }
+.permission-body { display: grid; gap: 8px; max-height: min(32vh, 260px); overflow-y: auto; overscroll-behavior: contain; }
+.permission-body.more { mask-image: linear-gradient(#000 calc(100% - 28px), transparent); -webkit-mask-image: linear-gradient(#000 calc(100% - 28px), transparent); }
+.permission strong { white-space: pre-wrap; font-weight: 500; font-family: var(--mono); font-size: 12.5px; overflow-wrap: anywhere; color: var(--text); }
 .permission summary { cursor: pointer; font-size: 12.5px; color: var(--muted); }
 .permission pre { margin: 6px 0 0; font: 12px/1.5 var(--mono); background: var(--sunken); border-radius: 8px; padding: 8px 10px; overflow: auto; max-height: 240px; }
 .permission-remember { margin: 0; font-size: 12.5px; color: var(--muted); }
@@ -522,6 +529,14 @@ section.permission { display: grid; gap: 8px; padding: 12px 14px; border-radius:
 .model-pill .pill-model { color: var(--text-2); }
 .mode-pill.level-0 { color: #4c7c59; }
 .mode-pill.level-3 > .icon:first-child { color: var(--accent); }
+.mic { display: grid; place-items: center; width: 32px; height: 32px; border-radius: 9px; color: var(--muted); flex: none; transition: background 120ms, color 120ms; }
+.mic:hover { background: var(--hover); color: var(--text); }
+.mic.on { background: var(--accent-soft); box-shadow: var(--rim); color: var(--accent); }
+/* As loud as the voice; dots while nobody speaks. */
+.voice-bars { display: flex; align-items: center; gap: 2px; height: 16px; }
+.voice-bars i { width: 2.5px; height: calc(2.5px + var(--level, 0) * var(--share) * 13.5px); border-radius: 2px; background: currentColor; transition: height 90ms ease-out; }
+.voice-bars i:nth-child(1) { --share: 0.55; } .voice-bars i:nth-child(2) { --share: 1; } .voice-bars i:nth-child(3) { --share: 0.75; } .voice-bars i:nth-child(4) { --share: 0.4; }
+.unpolish { flex: none; animation: fade .18s ease-out; }
 .send { display: grid; place-items: center; width: 32px; height: 32px; margin-left: 4px; border-radius: 9px; background: var(--accent); color: var(--on-accent); flex: none; transition: background 120ms, opacity 120ms; }
 .send:hover:not(:disabled) { background: var(--accent-strong); }
 .send:disabled { opacity: 0.35; }
@@ -532,6 +547,10 @@ section.permission { display: grid; gap: 8px; padding: 12px 14px; border-radius:
 }
 .shared-context span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .shared-context button { display: grid; place-items: center; width: 20px; height: 20px; border-radius: 5px; }
+.shared-context.unwritten { color: var(--danger); background: var(--danger-soft); }
+.unwritten > .icon { flex: none; }
+.unwritten button { flex: none; width: auto; margin-left: -2px; padding: 0 5px; }
+.unwritten button:hover { background: var(--danger-soft); }
 .shared-row { display: flex; flex-wrap: wrap; gap: 6px; padding: 10px 10px 0; }
 .shared-row .shared-context { max-width: 100%; margin: 0; }
 .shared-context.off { padding-right: 8px; background: none; box-shadow: inset 0 0 0 1px var(--border); color: var(--faint); }
@@ -545,7 +564,7 @@ section.permission { display: grid; gap: 8px; padding: 12px 14px; border-radius:
 .notice button { display: grid; place-items: center; width: 22px; height: 22px; border-radius: 6px; color: var(--muted); flex: none; }
 .notice button:hover { background: var(--hover); }
 @container (max-width: calc(520px - 28px)) {
-  .model-pill .pill-agent, .model-pill small, .role-pill > span { display: none; }
+  .model-pill .pill-agent, .model-pill small, :is(.role-pill, .unpolish) > span { display: none; }
 }
 /* English is longer than Chinese: in a narrow composer its pills keep the icon, so that the model's name has room. */
 @container (max-width: 640px) { [lang="en"] .role-pill > span { display: none; } }
@@ -1115,6 +1134,11 @@ section.permission { display: grid; gap: 8px; padding: 12px 14px; border-radius:
 .spec-list strong { font-weight: 500; color: var(--text); }
 .spec-list li span { font-size: 12px; color: var(--muted); }
 .spec-list small { font-size: 11.5px; color: var(--faint); }
+.spec-group { padding: 10px 10px 4px; font-size: 11.5px; color: var(--faint); }
+.spec-group:first-child { padding-top: 2px; }
+.spec-detail header .segmented { width: fit-content; margin: 8px 0 0; }
+.spec-detail header .segmented button { padding: 0 12px; }
+.spec-menu .menu-item small { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .spec-none { padding: 8px 10px; font-size: 12.5px; color: var(--muted); }
 .spec-hint { margin: 10px 12px 12px; padding: 9px; border: 1px dashed var(--border-strong); border-radius: 9px; font-size: 12px; text-align: center; color: var(--muted); }
 .spec-detail { position: relative; display: flex; flex-direction: column; min-width: 0; min-height: 0; }

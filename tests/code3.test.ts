@@ -29,14 +29,14 @@ test("a new file with the folders on its way; one that is there stays; nothing o
 
 test("the agent hears of it once, with what was typed into it since; also when it is still empty", async () => {
   const { root, project } = await folder(), folders = new Folders(join(root, "data"));
-  await folders.created(project, "a.py");
-  await folders.edited(project, "a.py", "", "x = 1\n");
-  await folders.created(project, "b.py");
-  await folders.edited(project, "b.py", "", "y");
-  await folders.edited(project, "b.py", "y", "");
-  const { seq, edits } = await folders.news(project, 0);
+  await folders.created(project, "s", "a.py");
+  await folders.edited(project, "s", "a.py", "", "x = 1\n");
+  await folders.created(project, "s", "b.py");
+  await folders.edited(project, "s", "b.py", "", "y");
+  await folders.edited(project, "s", "b.py", "y", "");
+  const { seq, edits } = await folders.news(project, "s", 0);
   expect(edits).toEqual([{ path: "a.py", patch: expect.stringContaining("+x = 1"), created: true }, { path: "b.py", patch: "", created: true }]);
   expect(editsNote(edits)).toMatch(/新建了 a\.py：\n```diff\n[\s\S]*\+x = 1\n```\n新建了 b\.py，内容请读取文件。$/);
-  await folders.edited(project, "a.py", "x = 1\n", "x = 2\n");
-  expect((await folders.news(project, seq)).edits).toEqual([{ path: "a.py", patch: expect.stringContaining("+x = 2") }]);
+  await folders.edited(project, "s", "a.py", "x = 1\n", "x = 2\n");
+  expect((await folders.news(project, "s", seq)).edits).toEqual([{ path: "a.py", patch: expect.stringContaining("+x = 2") }]);
 });

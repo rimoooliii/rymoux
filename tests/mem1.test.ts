@@ -8,7 +8,7 @@ import { join } from "node:path";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { figureSnapshot, fileSnapshot, turnFigures, turnFiles } from "../src/server/conversation.js";
 import { forget, remember, remembered } from "../src/server/conventions.js";
-import { historyGuidance } from "../src/server/delegateText.js";
+import { historyTools } from "../src/server/delegateText.js";
 import { readHistory, searchHistory } from "../src/server/historyTools.js";
 import { createApp } from "../src/server/index.js";
 import { library, writeCard } from "../src/server/knowledge.js";
@@ -70,7 +70,7 @@ test("read_history: the messages around a hit, a whole conversation page by page
   const long = await readHistory(store, main.id, {});
   expect(long.messages.reduce((sum, { text }) => sum + text.length, 0)).toBeLessThanOrEqual(12_000);
   expect(long.messages.at(-1)!.truncated).toContain("start=");
-  expect(historyGuidance).toContain("先用 search_history 查原文");
+  expect(historyTools[0].description).toContain("用户提到以前讨论过的内容时用");
 });
 
 test("the MCP bridge lists the history tools to every agent and the delegation tools to main sessions only", async () => {

@@ -72,7 +72,9 @@ export const MessageList = memo(function MessageList({ target, visible, sessionI
       try {
         if (!node.naturalWidth || !node.naturalHeight) throw new Error();
         const canvas = document.createElement("canvas");
-        const scale = Math.min(1, 4096 / Math.max(node.naturalWidth, node.naturalHeight));
+        // A drawing is as sharp as it is drawn large, and its own size is often small. (Those made in the page are blobs.)
+        const drawing = node.src.startsWith("blob:") || /\.svg(?:&|$)/i.test(node.src), longest = Math.max(node.naturalWidth, node.naturalHeight);
+        const scale = Math.min(drawing ? Math.max(1, 2400 / longest) : 1, 4096 / longest);
         canvas.width = Math.max(1, Math.round(node.naturalWidth * scale));
         canvas.height = Math.max(1, Math.round(node.naturalHeight * scale));
         canvas.getContext("2d")!.drawImage(node, 0, 0, canvas.width, canvas.height);
