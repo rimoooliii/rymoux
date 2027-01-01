@@ -3,7 +3,7 @@ const REPO = "https://github.com/rimoooliii/rymoux";
 const $ = (s, r = document) => r.querySelector(s), $$ = (s, r = document) => [...r.querySelectorAll(s)];
 const calm = matchMedia("(prefers-reduced-motion: reduce)");
 const wait = (ms) => new Promise((done) => setTimeout(done, ms));
-const src = (name) => `img/${name}.${name.startsWith("sky-") ? "avif" : "webp"}`;
+const src = (name) => `img/${name}.${/^(?:sky|talk)-/.test(name) ? "avif" : "webp"}`;
 
 /* What each picture shows: Chinese, English */
 const ALT = {
@@ -11,6 +11,9 @@ const ALT = {
   "science-light": ["同一个画面的浅色界面", "The same view in light"],
   "agent-menu": ["选择 agent 和模型的菜单打开着", "The menu for agents and models is open"],
   "handover": ["同一个会话里，Claude Code 接着 Codex 的推导回答追问", "In the same conversation, Claude Code answers a question about the derivation Codex wrote"],
+  "talk-on": ["正在录音，说的话出现在输入框里", "Recording: what is said appears in the message box"],
+  "talk-done": ["说完的话写成了提示词，旁边有“还原”按钮", "What was said, put as a prompt, with a button to bring back the original"],
+  "talk-cut": ["回答停在一半，agent 接着处理新消息", "The answer stops halfway and the agent takes up the new message"],
   "solar": ["对话旁边的代码栏里预览太阳系网页", "The solar system page previewed beside the conversation"],
   "evidence": ["回答里列出五条证据，说明 43 角秒不是数值误差", "The answer lists five checks that the 43 arcseconds are not a numerical error"],
   "code-tests": ["文件列表、代码和十二项测试的结果，在对话旁边", "Files, code and the results of twelve tests beside the conversation"],
@@ -66,8 +69,11 @@ async function put(win, name, { from, zoom } = {}) {
   const old = $$("img", plate), img = picture(name);
   await img.decode().catch(() => {});
   if (turn !== win.turn) return;
+  // The whole message box, with the microphone at its end, has to fit into the square part on a phone.
+  const narrow = name.startsWith("talk-") && innerWidth < 760;
+  if (narrow) zoom = { z: 1.1, x: 58, y: 92 };
   const { z = 1, x = 50, y = 50 } = zoom ?? {}, keep = (c) => Math.min(0, Math.max(100 - 100 * z, 50 - c * z));
-  win.style.setProperty("--part", zoom ? .5 : PART[name] ?? .5);
+  win.style.setProperty("--part", narrow ? .594 : zoom ? .5 : PART[name] ?? .5);
   plate.style.transform = z === 1 ? "none" : `translate(${keep(x)}%, ${keep(y)}%) scale(${z})`;
   if (old.at(-1)?.dataset.pic === name) return;
   plate.append(img);
@@ -118,6 +124,7 @@ function stage(id, list, every) {
   nearby.observe(box);
 }
 stage("switch", [["science-dark"], ["agent-menu", { from: [55, 9, 20, 84], zoom: { z: 1.7, x: 64.9, y: 29 } }], ["handover", { zoom: { z: 1.22, x: 50, y: 46 } }]], 4800);
+stage("talk", [["talk-on", { zoom: { z: 1.5, x: 58, y: 92 } }], ["talk-done", { zoom: { z: 1.5, x: 58, y: 92 } }], ["talk-cut", { zoom: { z: 1.22, x: 58, y: 60 } }]], 4800);
 stage("code", [["solar", { from: [45, 0, 55, 100] }], ["evidence"], ["code-tests", { from: [45, 0, 55, 100] }], ["side-check", { from: [62.5, 0, 37.5, 100] }], ["changes", { from: [62.5, 0, 37.5, 100] }]], 5200);
 
 /* One long answer: six places in a picture 16074 pixels high */
