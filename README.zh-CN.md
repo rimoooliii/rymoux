@@ -63,7 +63,7 @@ Rymoux 不带模型，它调用你电脑上装好并登录的 agent，用量算�
 
 | 系统 | 要求 | 下载 |
 |---|---|---|
-| Mac | macOS 13 或更高，Apple 芯片 | [Mac 0.1.2](https://github.com/rimoooliii/rymoux/releases/tag/mac-v0.1.2) |
+| Mac | macOS 13 或更高，Apple 芯片 | [Mac 0.1.3](https://github.com/rimoooliii/rymoux/releases/tag/mac-v0.1.3) |
 | Windows | Windows 10 1809 或更高，64 位（x64） | [Windows 0.1.0](https://github.com/rimoooliii/rymoux/releases/tag/windows-v0.1.0) |
 
 **Mac**：打开 dmg，把 Rymoux 拖进 Applications（应用程序）。安装包没有经过 Apple 公证，第一次打开被拦住时，到“系统设置 → 隐私与安全性”，点“仍要打开”。
