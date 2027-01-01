@@ -13,6 +13,7 @@ const ALT = {
   "handover": ["同一个会话里，Claude Code 接着 Codex 的推导回答追问", "In the same conversation, Claude Code answers a question about the derivation Codex wrote"],
   "talk-on": ["正在录音，说的话出现在输入框里", "Recording: what is said appears in the message box"],
   "talk-done": ["说完的话写成了提示词，旁边有“还原”按钮", "What was said, put as a prompt, with a button to bring back the original"],
+  "talk-else": ["在另一个软件里写字，屏幕下方的小胶囊上有还原、复制和换润色", "Writing in another app; the small capsule at the bottom of the screen has buttons to take back, copy and reword"],
   "talk-cut": ["回答停在一半，agent 接着处理新消息", "The answer stops halfway and the agent takes up the new message"],
   "solar": ["对话旁边的代码栏里预览太阳系网页", "The solar system page previewed beside the conversation"],
   "evidence": ["回答里列出五条证据，说明 43 角秒不是数值误差", "The answer lists five checks that the 43 arcseconds are not a numerical error"],
@@ -71,9 +72,10 @@ async function put(win, name, { from, zoom } = {}) {
   if (turn !== win.turn) return;
   // The whole message box, with the microphone at its end, has to fit into the square part on a phone.
   const narrow = name.startsWith("talk-") && innerWidth < 760;
-  if (narrow) zoom = { z: 1.1, x: 58, y: 92 };
+  const middle = name === "talk-else";
+  if (narrow) zoom = middle ? { z: 1.15, x: 50, y: 92 } : { z: 1.1, x: 58, y: 92 };
   const { z = 1, x = 50, y = 50 } = zoom ?? {}, keep = (c) => Math.min(0, Math.max(100 - 100 * z, 50 - c * z));
-  win.style.setProperty("--part", narrow ? .594 : zoom ? .5 : PART[name] ?? .5);
+  win.style.setProperty("--part", narrow && !middle ? .594 : zoom ? .5 : PART[name] ?? .5);
   plate.style.transform = z === 1 ? "none" : `translate(${keep(x)}%, ${keep(y)}%) scale(${z})`;
   if (old.at(-1)?.dataset.pic === name) return;
   plate.append(img);
@@ -124,7 +126,7 @@ function stage(id, list, every) {
   nearby.observe(box);
 }
 stage("switch", [["science-dark"], ["agent-menu", { from: [55, 9, 20, 84], zoom: { z: 1.7, x: 64.9, y: 29 } }], ["handover", { zoom: { z: 1.22, x: 50, y: 46 } }]], 4800);
-stage("talk", [["talk-on", { zoom: { z: 1.5, x: 58, y: 92 } }], ["talk-done", { zoom: { z: 1.5, x: 58, y: 92 } }], ["talk-cut", { zoom: { z: 1.22, x: 58, y: 60 } }]], 4800);
+stage("talk", [["talk-on", { zoom: { z: 1.5, x: 58, y: 92 } }], ["talk-done", { zoom: { z: 1.5, x: 58, y: 92 } }], ["talk-else", { zoom: { z: 1.6, x: 50, y: 92 } }], ["talk-cut", { zoom: { z: 1.22, x: 58, y: 60 } }]], 4800);
 stage("code", [["solar", { from: [45, 0, 55, 100] }], ["evidence"], ["code-tests", { from: [45, 0, 55, 100] }], ["side-check", { from: [62.5, 0, 37.5, 100] }], ["changes", { from: [62.5, 0, 37.5, 100] }]], 5200);
 
 /* One long answer: six places in a picture 16074 pixels high */
