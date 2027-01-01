@@ -63,7 +63,7 @@ Rymoux 不带模型，它调用你电脑上装好并登录的 agent，用量算�
 
 | 系统 | 要求 | 下载 |
 |---|---|---|
-| Mac | macOS 13 或更高，Apple 芯片 | [Mac 0.1.1](https://github.com/rimoooliii/rymoux/releases/tag/mac-v0.1.1) |
+| Mac | macOS 13 或更高，Apple 芯片 | [Mac 0.1.2](https://github.com/rimoooliii/rymoux/releases/tag/mac-v0.1.2) |
 | Windows | Windows 10 1809 或更高，64 位（x64） | [Windows 0.1.0](https://github.com/rimoooliii/rymoux/releases/tag/windows-v0.1.0) |
 
 **Mac**：打开 dmg，把 Rymoux 拖进 Applications（应用程序）。安装包没有经过 Apple 公证，第一次打开被拦住时，到“系统设置 → 隐私与安全性”，点“仍要打开”。
@@ -94,7 +94,7 @@ Rymoux 不带模型，它调用你电脑上装好并登录的 agent，用量算�
 
 - 对话和设置是你电脑上的文件：Mac 在 `~/.local-ai-client`，Windows 在 `%LOCALAPPDATA%\Rymoux`。没有 Rymoux 账号，也没有云端服务器。
 - 你发出的内容会交给所选模型的服务商，按它们的条款处理。语音输入由你登录的 Codex 转成文字；只有录音时麦克风才打开，录音转完就从本机删除。Windows 上未完成的录音保存在本地草稿里，可以重试或丢弃。
-- 在其他软件里语音输入默认关闭，需要你在“隐私与安全性 → 辅助功能”里允许：只用来听这个键、读写光标所在的输入框，不读其他内容。你选中并要求修改的文字，会和要求一起发给 Codex。密码框里不工作。
+- 在其他软件里语音输入默认关闭，需要你在“隐私与安全性 → 辅助功能”里允许：只用来听这个键、读写光标所在的输入框，不读其他内容。打开后，Rymoux 启动时就会先连好你的 Codex。你选中并要求修改的文字，会和要求一起发给 Codex。密码框里不工作。
 - Rymoux 不提取登录令牌，不改 `~/.claude` 和 `~/.codex`。
 - 本地服务只在 `127.0.0.1` 上监听。
 

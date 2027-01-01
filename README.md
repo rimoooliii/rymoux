@@ -63,7 +63,7 @@ The commands to install and sign in are in Rymoux under Settings → Runtime.
 
 | System | Requirements | Download |
 |---|---|---|
-| Mac | macOS 13 or later, Apple silicon | [Mac 0.1.1](https://github.com/rimoooliii/rymoux/releases/tag/mac-v0.1.1) |
+| Mac | macOS 13 or later, Apple silicon | [Mac 0.1.2](https://github.com/rimoooliii/rymoux/releases/tag/mac-v0.1.2) |
 | Windows | Windows 10 1809 or later, 64-bit (x64) | [Windows 0.1.0](https://github.com/rimoooliii/rymoux/releases/tag/windows-v0.1.0) |
 
 **Mac**: open the disk image and drag Rymoux to Applications. The app is not notarised by Apple. If macOS stops it the first time, go to System Settings → Privacy & Security and click Open Anyway.
@@ -94,7 +94,7 @@ Each download has a `.sha256` file of the same name to check it against. To upda
 
 - Conversations and settings are files on your computer: in `~/.local-ai-client` on the Mac, in `%LOCALAPPDATA%\Rymoux` on Windows. There is no Rymoux account and no cloud server.
 - What you send goes to the provider of the model you choose, under its terms. Dictation is written down by the Codex you are signed in to; the microphone is on only while you record, and the recording is removed from your device after transcription. On Windows, unfinished recordings stay in the local draft until you retry or discard them.
-- Dictation in other apps is off until you switch it on, and needs your permission under Privacy & Security → Accessibility. It is used to notice the key and to read and write the field with the cursor, nothing else. Text you select and ask to change is sent to Codex with your request. It does not work in password fields.
+- Dictation in other apps is off until you switch it on, and needs your permission under Privacy & Security → Accessibility. It is used to notice the key and to read and write the field with the cursor, nothing else. While it is on, Rymoux connects to your Codex as it starts. Text you select and ask to change is sent to Codex with your request. It does not work in password fields.
 - Rymoux never extracts login tokens and writes nothing to `~/.claude` or `~/.codex`.
 - The local service listens on `127.0.0.1` only.
 
