@@ -28,22 +28,22 @@ await say(aside.id, "图标用什么格式", "用 SVG，放大不糊。", "codex
 await say(other.id, "整理第一章", "第一章讲了三件事。", "claude");
 
 /** What the recordings say, in order; an Error is a lost connection. `hold`: the answer waits for it. */
-const words: (string | Error)[] = [], lengths: number[] = [], sent: string[] = [];
+const words: (string | { text: string; said: string } | Error)[] = [], lengths: number[] = [], sent: string[] = [];
 /** What was read over as a whole, and what came of it: itself unless said otherwise. */
-const whole: string[] = [], better: string[] = [], rules: (string | undefined)[] = [];
+const edits: string[][] = [], changed: string[] = [], whole: string[] = [], better: string[] = [], rules: (string | undefined)[] = [];
 let reading: Promise<void> | undefined;
 let hold: Promise<void> | undefined, opened = 0;
 const { app, runner } = await createApp({ store, port, token: "t",
   factory: (config, emit): Runtime => ({ alive: true, async start() { return config.id; }, async restore() { return true; }, async cancel() {}, kill() {}, respond() {},
     async prompt(_id, input) { sent.push(input.text); emit({ type: "text", text: "收到。" }); return "end_turn"; } }),
-  dictation: { async open() { opened++; }, close() {}, async polish(said, by) { whole.push(said); rules.push(by); await reading; return better.shift() ?? said; }, async edit(selection) { return selection; }, async write(recording) {
+  dictation: { async open() { opened++; }, close() {}, async polish(said, by) { whole.push(said); rules.push(by); await reading; return better.shift() ?? said; }, async edit(selection, request) { edits.push([selection, request]); return changed.shift() ?? null; }, async write(recording) {
     await hold;
     const next = words.shift();
     if (next instanceof Error) throw next;
-    if (next === "") return next;
+    if (next === "") return { text: next };
     lengths.push((recording.length - 44) / 48000);
     assert.ok(next, "a recording nobody made");
-    return next;
+    return typeof next === "string" ? { text: next } : next;
   } } });
 const server = serve({ fetch: app.fetch, port, hostname: "127.0.0.1" });
 const browser = await webkit.launch();
@@ -267,6 +267,47 @@ try {
   await go("读书笔记"); await main.locator(".spec-pill").click(); await menu.waitFor();
   assert.equal(await menu.locator("[role=menuitemradio]").count(), 0);
   await page.keyboard.press("Escape"); await go("天气小程序");
+
+  // Another way chosen afterwards words what was said anew, and what stood before it stays.
+  await box.fill("先看这个："); await twice(); await page.waitForTimeout(200);
+  better.push("按钮置于右侧。"); await main.locator(".spec-pill").click(); await menu.locator("[role=menuitemradio]", { hasText: "专业提示词" }).click();
+  await reads("先看这个：按钮置于右侧。"); assert.equal(whole.at(-1), spoken);
+  better.push(neat); await menu.locator("[role=menuitemradio]", { hasText: "轻度整理" }).click(); await reads("先看这个：" + neat); await page.keyboard.press("Escape");
+  await main.locator(".unpolish").click(); await reads("先看这个：" + spoken);
+
+  // A single sentence, tidied as it was written down: the words as they were spoken can be had back too. Edited by hand
+  // while still recording, it is the user's.
+  const single = { text: "按钮放右边。", said: "嗯按钮放左边，不对，放右边。" };
+  await box.fill("先看这个："); words.push(single); const reads_before = whole.length;
+  await rightOption(); await main.locator(".mic.on").waitFor(); await speak(); await rightOption(); await reads("先看这个：" + single.text);
+  await main.locator('.unpolish[aria-label="还原"]').click(); await reads("先看这个：" + single.said);
+  await main.locator('.unpolish[aria-label="取消还原"]').click(); await reads("先看这个：" + single.text);
+  assert.equal(whole.length, reads_before, "asked once only");
+  await box.fill("先看这个："); words.push(single);
+  await rightOption(); await main.locator(".mic.on").waitFor(); await speak(); await reads("先看这个：" + single.text); await box.fill("先看这个：按钮放下边。");
+  await rightOption(); await main.locator(".mic:not(.on)").waitFor(); await page.waitForTimeout(300); assert.equal(await main.locator(".unpolish").count(), 0);
+
+  // With text marked, what is said is how to change it: as in the small window, and as easily taken back.
+  const mark = (start: number, end: number) => box.evaluate((node: HTMLTextAreaElement, [from, to]) => { node.focus(); node.setSelectionRange(from, to); }, [start, end]);
+  const asking = main.locator(".asking");
+  await box.fill("各位：你们再改改吧。谢谢。"); await mark(3, 10);
+  words.push("客气一点。"); changed.push("还有两处要调整，麻烦看一下。");
+  await rightOption(); await main.locator(".mic.on").waitFor(); await asking.waitFor(); await speak();
+  await asking.locator("span", { hasText: "客气一点。" }).waitFor(); await shot("change");
+  assert.equal(await box.inputValue(), "各位：你们再改改吧。谢谢。"); assert.ok(await main.locator(".send").isDisabled());
+  await rightOption(); await reads("各位：还有两处要调整，麻烦看一下。谢谢。"); await asking.waitFor({ state: "detached" });
+  assert.deepEqual(edits, [["你们再改改吧。", "客气一点。"]]);
+  await main.locator('.unpolish[aria-label="还原"]').click(); await reads("各位：你们再改改吧。谢谢。");
+  await main.locator('.unpolish[aria-label="取消还原"]').click(); await reads("各位：还有两处要调整，麻烦看一下。谢谢。");
+  // To be deleted; not a request; called off with Esc.
+  await mark(3, 17); words.push("删掉。"); changed.push(""); await rightOption(); await main.locator(".mic.on").waitFor(); await speak(); await rightOption(); await reads("各位：谢谢。");
+  await main.locator(".unpolish").click(); await reads("各位：还有两处要调整，麻烦看一下。谢谢。");
+  await mark(0, 3); words.push("今天几号？"); await rightOption(); await main.locator(".mic.on").waitFor(); await speak(); await rightOption();
+  await main.locator(".notice.error", { hasText: "不是修改要求" }).waitFor(); await reads("各位：还有两处要调整，麻烦看一下。谢谢。");
+  await main.locator(".notice.error button").click();
+  await mark(0, 3); await rightOption(); await main.locator(".mic.on").waitFor(); await asking.waitFor(); await page.keyboard.press("Escape");
+  await main.locator(".mic:not(.on)").waitFor(); await asking.waitFor({ state: "detached" }); assert.ok(await main.locator(".send").isEnabled());
+  assert.equal(words.length, 0);
 
   // Never on by itself: gone before the microphone was open, it does not open; nobody speaks, it goes off; noise is no text.
   const world = (values: object) => page.evaluate((given) => { Object.assign(window, given); }, values);

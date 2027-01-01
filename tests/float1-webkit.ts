@@ -20,9 +20,9 @@ await mkdir("tasks/evidence", { recursive: true });
 const store = new Store(join(root, "data"));
 await store.init();
 let slowly: Promise<void> | undefined;
-const words: (string | Error)[] = [], better: string[] = [], rules: (string | undefined)[] = [], edits: string[][] = [];
+const words: (string | { text: string; said: string } | Error)[] = [], better: string[] = [], rules: (string | undefined)[] = [], edits: string[][] = [];
 const { app, runner } = await createApp({ store, port, token: "t", factory: () => { throw new Error("no agent needed"); }, dictation: { async open() {}, close() {},
-  async write() { const next = words.shift(); if (next instanceof Error) throw next; assert.ok(next !== undefined, "a recording nobody made"); return next; },
+  async write() { const next = words.shift(); if (next instanceof Error) throw next; assert.ok(next !== undefined, "a recording nobody made"); return typeof next === "string" ? { text: next } : next; },
   async polish(said, by) { rules.push(by); await slowly; return better.shift() ?? said; },
   async edit(selection, request) { edits.push([selection, request]); return better.shift() ?? null; } } });
 const server = serve({ fetch: app.fetch, port, hostname: "127.0.0.1" });
@@ -108,12 +108,13 @@ try {
   assert.match(rules.at(-1)!, /专业名词/);
   // It goes by itself, but not from under a pointer that moves over it. That has clicked here and is never said to have
   // left, as in the Mac app in the background: where it is now has to be asked.
-  await put({ pointer: [60, 28] }); await page.waitForTimeout(3000); await put({ pointer: [64, 30] }); await page.waitForTimeout(3500); assert.equal(await see("hidden"), false);
-  await put({ pointer: null }); await page.waitForTimeout(6300); assert.equal(await see("hidden"), true);
+  await put({ pointer: [60, 28] }); await page.waitForTimeout(5000); await put({ pointer: [64, 30] }); await page.waitForTimeout(3600); assert.equal(await see("hidden"), false, "time to reach for it");
+  await put({ pointer: null }); await page.waitForTimeout(8300); assert.equal(await see("hidden"), true);
   // One that merely rests where it comes up does not keep it. A click elsewhere ends it at once, but not what is being said.
   const outside = () => page.evaluate(() => { window.dispatchEvent(new CustomEvent("rymoux:float", { detail: { do: "outside" } })); });
   words.push("先到这里。"); better.push("先到这里。"); await put({ field: "", pointer: [60, 28] }); await key(); await bars.waitFor(); await outside(); await speak();
   await outside(); await until("still listening", "field", "先到这里。"); assert.deepEqual([await see("listening"), await see("hidden")], [1, false]);
+  // Nothing to take back: a little shorter.
   await key(); await copies.waitFor(); await page.waitForTimeout(6300); assert.equal(await see("hidden"), true); await put({ pointer: null });
   words.push("好的。"); better.push("好的。"); await put({ field: "" }); await key(); await bars.waitFor(); await speak(); await key(); await copies.waitFor(); await choose.click(); await menu.waitFor();
   await outside(); await until("gone at once", "hidden", true); assert.deepEqual([await see("field"), await menu.count(), await float.locator("button").count()], ["好的。", 0, 0]);
@@ -125,6 +126,9 @@ try {
   await float.locator(".float-text", { hasText: "已经改过" }).waitFor();
   assert.deepEqual([await see("field"), await see("board")], ["请携带最新的进度表。", "再带上进度表。"]);
   await float.evaluate(() => localStorage.setItem("rymoux.floatPolish", "")); await page.evaluate(() => { window.dispatchEvent(new Event("rymoux:specs")); });
+  // A single sentence, tidied as it was written down: the words as they were spoken can be had back.
+  words.push({ text: "四点开会。", said: "嗯三点，不对，四点开会。" }); await put({ field: "" }); await key(); await bars.waitFor(); await speak(); await key(); await until("tidied", "field", "四点开会。");
+  await button("还原").click(); await until("as it was spoken", "field", "嗯三点，不对，四点开会。"); await button("取消还原").click(); await until("tidied again", "field", "四点开会。"); await outside(); await until("gone", "hidden", true);
 
   // Marked text: what is said is the request, shown here and not written there.
   words.push("客气一点。"); better.push("还有两处要调整，麻烦看一下。");

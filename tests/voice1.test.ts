@@ -40,8 +40,15 @@ describe("where a recording is cut", () => {
     play(4, 0.001); play(3, 0.05); play(0.4, 0.001); play(2, 0.05); play(3, 0.001);
     expect(cuts).toHaveLength(1);
     expect(cuts[0].at).toBeCloseTo(10, 0);
-    expect(cuts[0].length).toBeGreaterThan(6); expect(cuts[0].length).toBeLessThan(7);
+    expect(cuts[0].length).toBeGreaterThan(7); expect(cuts[0].length).toBeLessThan(8);
     expect(rest()).toBeUndefined();
+  });
+  test("whoever speaks at once loses nothing, before the voice can be told from the room", () => {
+    const pieces = new Pieces(rate), cuts: number[] = [], frames = (seconds: number) => Math.round(seconds * rate / size);
+    // Without a dip for a whole second: as loud as the room, for all that is known.
+    const say = (seconds: number, loud: number) => { for (let i = 0; i < frames(seconds); i++) { const piece = pieces.add(new Float32Array(size).fill(loud)); if (piece) cuts.push(piece.length / rate); } };
+    say(1, 0.06); say(0.1, 0.001); say(1, 0.06); say(1, 0.001);
+    expect(cuts).toHaveLength(1); expect(cuts[0]).toBeGreaterThan(2.6);
   });
   test("what was said since the last pause comes when the recording ends", () => {
     const { play, cuts, rest } = player();
@@ -55,7 +62,7 @@ describe("where a recording is cut", () => {
     const click = player(); click.play(1, 0.001); click.play(0.1, 0.3); click.play(3, 0.001);
     expect(click.cuts).toEqual([]); expect(click.rest()).toBeUndefined();
     const fan = player(); fan.play(8, 0.009); fan.play(3, 0.1); fan.play(1.2, 0.009);
-    expect(fan.cuts).toHaveLength(1); expect(fan.cuts[0].length).toBeLessThan(5);
+    expect(fan.cuts).toHaveLength(1); expect(fan.cuts[0].length).toBeLessThan(6);
   });
   test("someone who hardly pauses still sees their words: a breath is enough after a while, and a minute is the limit", () => {
     const breathing = player(); breathing.play(0.5, 0.001); breathing.play(16, 0.05); breathing.play(0.4, 0.001);
@@ -86,17 +93,17 @@ describe("the hidden session", () => {
     try {
       await dictation.open();
       const [folder] = (await folders()).filter((name) => !before.includes(name));
-      const [one, two] = await Promise.all([dictation.write(bytes("第一段")), dictation.write(bytes("第二段"))]);
+      const [one, two] = (await Promise.all([dictation.write(bytes("第一段")), dictation.write(bytes("第二段"))])).map(({ text }) => text);
       expect(one).toMatch(/^dictation-\d+-fixture-ears-never-read-only\|fixture-ears\|low\|第一段$/);
       expect(two).toBe(one.replace("第一段", "第二段"));
       // A piece that failed leaves the next one alone.
       await expect(dictation.write(bytes("broken"))).rejects.toThrow("stream disconnected");
-      expect(await dictation.write(bytes("第三段"))).toBe(one.replace("第一段", "第三段"));
+      expect(await dictation.write(bytes("第三段"))).toEqual({ text: one.replace("第一段", "第三段") });
       expect(await readdir(join(tmpdir(), folder))).toEqual([]);
       // The program went away: the next piece opens another.
       made[0].kill();
       await expect.poll(() => made[0].alive).toBe(false);
-      expect(await dictation.write(bytes("第四段"))).toMatch(/第四段$/);
+      expect((await dictation.write(bytes("第四段"))).text).toMatch(/第四段$/);
       expect(made).toHaveLength(2);
       expect(existsSync(join(tmpdir(), folder))).toBe(false);
     } finally { dictation.close(); }
@@ -119,7 +126,7 @@ describe("the hidden session", () => {
       connect.reject(new Error("offline"));
       await expect(piece).rejects.toThrow("offline");
       // What the connection was answered with is not in the text.
-      expect(await dictation.write(bytes("一"))).toBe("写好了");
+      expect(await dictation.write(bytes("一"))).toEqual({ text: "写好了" });
       expect(asked).toEqual(["connect", "piece"]);
     } finally { dictation.close(); }
   });
@@ -129,11 +136,20 @@ describe("the hidden session", () => {
       async hear(_id, said) { if ("text" in said) { given.push(said.text); emit({ type: "text", text: "整段 " }); } else emit({ type: "text", text: answers.shift()! }); return "end_turn"; } }));
     try {
       const texts: string[] = [];
-      for (let i = 0; i < 6; i++) texts.push(await dictation.write(bytes("一")));
+      for (let i = 0; i < 6; i++) texts.push((await dictation.write(bytes("一"))).text);
       expect(texts).toEqual(["", "", "", "", "好。", "5"]);
       expect(await dictation.polish("第一句。第二句。")).toBe("整段");
       await dictation.polish("第一句。", "用英文。");
       expect(given).toEqual(["<dictation>\n第一句。第二句。\n</dictation>", "<polish>\n用英文。\n</polish>\n<dictation>\n第一句。\n</dictation>"]);
+    } finally { dictation.close(); }
+  });
+  test("gives the words as they were spoken too, where tidying changed more than the punctuation", async () => {
+    const answers = ["四点开会。\n<said>\n嗯，三点，不对，四点开会。", "好的。\n<said>\n好的", "好的。", "<none>\n<said>\n嗯"];
+    const dictation = new Dictation((emit) => ({ alive: true, async listen() { return "s"; }, kill() {}, async hear() { emit({ type: "text", text: answers.shift()! }); return "end_turn"; } }));
+    try {
+      const got = [];
+      for (let i = 0; i < 4; i++) got.push(await dictation.write(bytes("一")));
+      expect(got).toEqual([{ text: "四点开会。", said: "嗯，三点，不对，四点开会。" }, { text: "好的。" }, { text: "好的。" }, { text: "" }]);
     } finally { dictation.close(); }
   });
   test("says so when no model can hear", async () => {
@@ -183,12 +199,12 @@ describe("in the app", async () => {
   test("only the page with its token can have something written down", async () => {
     const got: number[] = [];
     const { app, runner } = await createApp({ store: new Store(root), port: 4999, token: "t", factory: () => { throw new Error("no agent needed"); },
-      dictation: { async open() {}, async write(recording) { got.push(recording.length); return "写下来了"; }, async polish(said, rules) { return said + "｜" + rules; }, async edit(selection, request) { return selection + "→" + request; }, close() {} } });
+      dictation: { async open() {}, async write(recording) { got.push(recording.length); return { text: "写下来了", said: "嗯写下来了" }; }, async polish(said, rules) { return said + "｜" + rules; }, async edit(selection, request) { return selection + "→" + request; }, close() {} } });
     const post = (headers: Record<string, string>) => app.request("http://127.0.0.1:4999/api/dictation", { method: "POST", headers: { host: "127.0.0.1:4999", ...headers }, body: new Uint8Array(5) });
     expect((await post({})).status).toBe(401);
     const login = await app.request("http://127.0.0.1:4999/?token=t", { headers: { host: "127.0.0.1:4999" } });
     const answer = await post({ cookie: login.headers.get("set-cookie")!.split(";")[0], origin: "http://127.0.0.1:4999" });
-    expect([answer.status, await answer.json(), got]).toEqual([200, { text: "写下来了" }, [5]]);
+    expect([answer.status, await answer.json(), got]).toEqual([200, { text: "写下来了", said: "嗯写下来了" }, [5]]);
     // Worded as the chosen polish says, by its id; one that is gone leaves light tidying.
     const call = async (path: string, method: string, body?: object) => {
       const response = await app.request("http://127.0.0.1:4999/api" + path, { method, headers: { host: "127.0.0.1:4999", "content-type": "application/json", cookie: login.headers.get("set-cookie")!.split(";")[0], origin: "http://127.0.0.1:4999" }, body: body && JSON.stringify(body) });

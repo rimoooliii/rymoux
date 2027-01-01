@@ -20,8 +20,8 @@ type Told = { do: "key" | "cancel" | "outside" };
 /** The two texts of what was done; `placed`: the one that is in the field now, undefined when it could not go there. */
 type Done = { before: string; after: string; placed?: "before" | "after" };
 const mac = <Answer,>(message: Record<string, unknown>) => desktopHandlers()!.float!.postMessage(message) as Promise<Answer>;
-/** Milliseconds that what can be done afterwards, or a remark, stays. */
-const lingering = 6000;
+/** Milliseconds that it stays afterwards: longer when there is something to take back. */
+const lingering = (done?: Done) => done && done.before !== done.after ? 8000 : 6000;
 
 function Float() {
   useLanguage();
@@ -34,13 +34,15 @@ function Float() {
   const [working, setWorking] = useState(false);
   const [choosing, setChoosing] = useState(false);
   const [copied, setCopied] = useState(false);
-  const said = useRef(""), nowhere = useRef(false), busy = useRef(false), turn = useRef(0);
+  /** What was said, tidied as it went into the field, and word for word. */
+  const said = useRef(""), spoken = useRef(""), nowhere = useRef(false), busy = useRef(false), turn = useRef(0);
   /** Recordings are counted: which one is the latest, and which was called off last. */
   const latest = useRef(0), calledOff = useRef(0);
   /** Where this recording goes, what is being put there, and the work on the one before, which comes first. */
   const place = useRef<Promise<Place>>(Promise.resolve({})), inserting = useRef<Promise<unknown>>(Promise.resolve()), earlier = useRef<Promise<unknown>>(Promise.resolve());
 
-  function write(text: string) {
+  function write(text: string, words: string) {
+    spoken.current = joined(spoken.current, words);
     const next = joined(said.current, text), piece = next.slice(said.current.length);
     said.current = next;
     inserting.current = inserting.current.then(async () => {
@@ -60,7 +62,7 @@ function Float() {
   }
   /** Another recording may begin before this one is done with: then it still gets its polishing, without a word about it. */
   const finish = (pieces: number) => {
-    const mine = latest.current, whole = said.current, alone = () => mine === latest.current, over = () => calledOff.current >= mine;
+    const mine = latest.current, whole = said.current, before = spoken.current, alone = () => mine === latest.current, over = () => calledOff.current >= mine;
     void during(async () => {
       await inserting.current;
       const { selection } = await place.current, lost = nowhere.current;
@@ -76,14 +78,14 @@ function Float() {
         setDone({ before: selection, after: text, placed: placed ? "after" : undefined });
         return;
       }
-      const after = pieces > 1 || rulesOf(polish) ? await word(whole, polish?.id).catch(() => whole) : whole;
+      const after = pieces > 1 || rulesOf(polish) ? await word(before, polish?.id).catch(() => whole) : whole;
       if (over()) return;
       // Where it cannot take the place of what is there, that stays, and the polished text is on the clipboard.
       const placed = !lost && (after === whole || await mac<boolean>({ do: "exchange", text: after }));
       if (!placed) await copy(after);
       if (!alone()) return;
       setShown(lost ? after : "");
-      setDone({ before: whole, after, placed: placed ? "after" : undefined });
+      setDone({ before, after, placed: placed ? "after" : undefined });
     });
   };
   const dictation = useDictation({ allowed: true, write, finish, report: (reason) => setNote(reason instanceof Error ? reason.message : String(reason)) });
@@ -101,7 +103,7 @@ function Float() {
     if (waiting) return;
     applyPreferences(); applyLanguage();
     setDone(undefined); setShown(""); setNote(""); setChoosing(false); setTask({});
-    latest.current++; said.current = "";
+    latest.current++; said.current = spoken.current = "";
     // The microphone first: where the words go is known long before there are any.
     void dictation.start();
     const before = earlier.current;
@@ -136,7 +138,7 @@ function Float() {
         const now = await pointer();
         if (over) return;
         if (now && now !== before) wait(now); else hide();
-      }, lingering);
+      }, lingering(done));
     };
     void pointer().then((at) => { if (!over) wait(at); });
     return () => { over = true; clearTimeout(timer); };
@@ -170,10 +172,12 @@ function Float() {
   }, []);
   const spinning = !recording && (working || (waiting > 0 && failed === undefined));
   const failing = task?.selection ? say("这里换不了，改好的版本已复制") : say("这里换不了，润色后的版本已复制");
+  // The microphone is being opened: nothing to see yet, so that nobody speaks to it too early.
+  const silent = !recording && !spinning && !done && !note && failed === undefined;
   return <div ref={box} className="float-room">
     {choosing && done && !working && <div className="float-menu" role="menu" aria-label={say("换一种润色")}>{polishes.map(({ id, name }) =>
       <button key={id} type="button" role="menuitemradio" aria-checked={id === polish?.id} onClick={() => reword(id)}><span>{builtIn(name)}</span>{id === polish?.id && <Icon name="check" size={13} />}</button>)}</div>}
-    <div className="float" role="status">
+    <div className={"float" + (silent ? " silent" : "")} role="status">
       {recording && <button ref={dictation.button} type="button" className="float-voice" aria-label={say("停止录音")} title={say("停止（单按右边的 ⌥），Esc 取消")} onClick={() => void dictation.stop()}><span className="voice-bars"><i /><i /><i /><i /></span></button>}
       {spinning && <span className="spark" aria-label={say("正在转成文字")} />}
       {task?.selection && !done && !note && <span className="float-text"><b>{say("修改选中")}</b>{shown || say("说说怎么改")}</span>}

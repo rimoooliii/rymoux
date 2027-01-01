@@ -46,3 +46,4 @@
 - VOICE4：页面测试里代码栏偶尔报 “TypeError: The provided value is non-finite”（2026-12-31 出现过两轮，重跑不出现）。测试已改成记下出错位置，下次出现时按它查。
 - STEER1：DeepSeek Harness 被打断后，紧接着的一轮断开过一次连接（ACP connection closed，6 次里 1 次，当时四家同时在跑），没能再现。再遇到时留意它的报错输出。
 - FLOAT2：单元测试 code「runs a file with the confirmed command…」偶尔不过（2027-01-01 一次，重跑都通过）。
+- 读模型列表用的空临时文件夹（`rymoux-models-*`）有时没删掉，积了一百多个，都是空的，不占空间。（2027-01-01）

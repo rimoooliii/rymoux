@@ -39,7 +39,7 @@ export function Composer({ sessionId, quoted, draft, files, update, attach, remo
   const drag = useRef<{ y: number; height: number } | null>(null);
   const composing = useRef(false);
   const compositionEnd = useRef(-Infinity);
-  const held = useRef<string[]>([]);
+  const held = useRef<[text: string, said: string][]>([]);
   useEffect(() => { input.current?.focus(); }, [sessionId]);
   useEffect(() => {
     if (!focusToken) return;
@@ -74,14 +74,19 @@ export function Composer({ sessionId, quoted, draft, files, update, attach, remo
     return () => { observer.disconnect(); window.removeEventListener("resize", adjust); };
   }, []);
   /** What was written down goes to the end; whoever is changing the text before it keeps their place. */
-  function write(text: string) {
+  function write(text: string, said: string) {
+    // With text marked, what is said is how to change that.
+    if (marked.current) { setRequest(asked.current = joined(asked.current, text)); return; }
     // An input method in the middle of a word would lose it.
-    if (composing.current) { held.current.push(text); return; }
+    if (composing.current) { held.current.push([text, said]); return; }
+    recorded.current = { text: joined(recorded.current.text, text), said: joined(recorded.current.said, said) };
     const box = input.current!, { selectionStart, selectionEnd, scrollTop, value } = box, atEnd = selectionStart === value.length;
     flushSync(() => update(joined(value, text)));
     if (atEnd) box.scrollTop = box.scrollHeight;
     else if (document.activeElement === box) { box.setSelectionRange(selectionStart, selectionEnd); box.scrollTop = scrollTop; }
   }
+  /** The whole text with this recording at its end: as it was written down, and word for word. */
+  const recorded = useRef({ text: "", said: "" });
   /** Where the text of this recording begins; unknown once a change has gone across it. */
   const from = useRef<number | undefined>(undefined);
   function change(value: string) {
@@ -93,27 +98,69 @@ export function Composer({ sessionId, quoted, draft, files, update, attach, remo
    * the two can be had back from the other, until the text is changed. */
   const [polished, setPolished] = useState<{ before: string; after: string; by?: string }>();
   const [polishing, setPolishing] = useState<AbortController>();
-  async function polish(pieces: number) {
-    const before = input.current!.value, start = from.current, by = speech.polish;
-    // A single piece was tidied as it was written down.
-    if (start === undefined || (pieces < 2 && !by)) return;
-    const work = new AbortController();
+  /** The last thing said, word for word unless it has been edited since: another polish chosen afterwards words that anew. */
+  const spoken = useRef<{ whole: string; start: number } | undefined>(undefined);
+  async function polish({ whole, start }: { whole: string; start: number }) {
+    const shown = input.current!.value, by = speech.polish, work = new AbortController();
+    polishing?.abort();
     setPolishing(work);
     try {
-      const { text } = await api<{ text: string }>("/dictation/polish", "POST", { text: before.slice(start).trim(), polish: by?.id }, work.signal);
-      const after = joined(before.slice(0, start), text);
-      if (work.signal.aborted || !text || after === before || input.current?.value !== before || composing.current) return;
-      setPolished({ before, after, by: by && builtIn(by.name) });
+      const { text } = await api<{ text: string }>("/dictation/polish", "POST", { text: whole.slice(start).trim(), polish: by?.id }, work.signal);
+      const after = joined(whole.slice(0, start), text);
+      if (work.signal.aborted || !text || after === shown || input.current?.value !== shown || composing.current) return;
+      setPolished(after === whole ? undefined : { before: whole, after, by: by && builtIn(by.name) });
       update(after);
     } catch { /* The text as it was said is there. */ } finally { setPolishing((now) => now === work ? undefined : now); }
   }
-  const dictation = useDictation({ draft: speech.draft, unwritten: speech.unwritten, allowed: speech.on && speech.visible, write, finish: (pieces) => void polish(pieces), report: speech.report });
+  /** Text that was marked as the microphone was switched on, and how it is to be changed, in the user's words. */
+  const marked = useRef<{ text: string; start: number } | undefined>(undefined), asked = useRef("");
+  const [request, setRequest] = useState<string>();
+  async function amend({ text: selection, start }: { text: string; start: number }) {
+    const work = new AbortController();
+    setPolishing(work);
+    try {
+      const { text } = await api<{ text: string | null }>("/dictation/edit", "POST", { selection, request: asked.current }, work.signal);
+      const box = input.current!, before = box.value;
+      if (work.signal.aborted) return;
+      if (text === null || text === selection) { speech.report(say("听起来不是修改要求，没有改动")); return; }
+      // Where it was, or wherever it is by now, if only once.
+      const first = before.indexOf(selection), at = before.startsWith(selection, start) ? start : first === before.lastIndexOf(selection) ? first : -1;
+      if (at < 0 || composing.current) { speech.report(say("选中的文字已经改过，没有动它")); return; }
+      const after = before.slice(0, at) + text + before.slice(at + selection.length);
+      setPolished({ before, after });
+      flushSync(() => update(after));
+      box.setSelectionRange(at + text.length, at + text.length);
+    } catch (reason) { if (!work.signal.aborted) speech.report(reason); }
+    finally { setPolishing((now) => now === work ? undefined : now); setRequest(undefined); }
+  }
+  function finish(pieces: number) {
+    const change = marked.current, start = from.current;
+    marked.current = undefined;
+    if (change) { void amend(change); return; }
+    spoken.current = undefined;
+    if (start === undefined) return;
+    const after = input.current!.value, whole = after === recorded.current.text ? recorded.current.said : after;
+    spoken.current = { whole, start };
+    if (whole !== after) setPolished({ before: whole, after });
+    // A single piece was tidied as it was written down.
+    if (pieces > 1 || speech.polish) void polish(spoken.current);
+  }
+  useEffect(() => {
+    if (spoken.current && draft && (draft === spoken.current.whole || draft === polished?.after)) void polish(spoken.current);
+  }, [speech.polish?.id]);
+  const dictation = useDictation({ draft: speech.draft, unwritten: speech.unwritten, allowed: speech.on && speech.visible, write, finish, report: speech.report });
   function speak() {
-    input.current?.focus();
+    const box = input.current!;
+    box.focus();
     if (dictation.recording) { void dictation.stop(); return; }
     polishing?.abort();
-    from.current = input.current!.value.length;
-    void dictation.start();
+    const { selectionStart: start, selectionEnd: end, value } = box;
+    marked.current = end > start ? { text: value.slice(start, end), start } : undefined;
+    asked.current = "";
+    setRequest(marked.current && "");
+    from.current = marked.current ? undefined : value.length;
+    recorded.current = { text: value, said: value };
+    void dictation.start().then((listens) => { if (!listens) { marked.current = undefined; setRequest(undefined); } });
   }
   const { recording, waiting: unwritten, failed } = dictation;
   /** The other of the two texts is one click away. */
@@ -123,7 +170,13 @@ export function Composer({ sessionId, quoted, draft, files, update, attach, remo
   /** Something said is on its way into the box, or being read over there. */
   const busy = (unwritten > 0 && failed === undefined) || polishing !== undefined;
   // Nothing goes out while a part of it is still on its way into the box.
-  const ready = !disabled && !empty && !recording && !unwritten;
+  const ready = !disabled && !empty && !recording && !unwritten && request === undefined;
+  // Ended without a word, or never begun: what was marked is only text again.
+  const was = useRef(false);
+  useEffect(() => {
+    if (was.current && !recording && !unwritten && marked.current) { marked.current = undefined; setRequest(undefined); }
+    was.current = recording || unwritten > 0;
+  }, [recording, unwritten]);
   const send = () => { if (recording) void dictation.stop(); else if (ready) { polishing?.abort(); submit(); } };
   function resetHeight() {
     pulled.current = undefined;
@@ -152,6 +205,7 @@ export function Composer({ sessionId, quoted, draft, files, update, attach, remo
           resize(box.offsetHeight + parseFloat(getComputedStyle(box).lineHeight) * (event.key === "ArrowUp" ? 1 : -1));
         }} />
       {context}
+      {request !== undefined && (recording || busy) && <div className="shared-context asking" role="status"><Icon name="mic" size={13} /><span><b>{say("修改选中")}</b>{request || say("说说怎么改")}</span></div>}
       {failed !== undefined && <div className="shared-context unwritten" role="alert"><Icon name="mic" size={13} /><span title={inLanguage(failed)}>{say("{count} 段录音没能转成文字：{reason}", { count: unwritten, reason: inLanguage(failed) })}</span>
         <button type="button" onClick={dictation.retry}>{say("重试")}</button><button type="button" onClick={dictation.drop}>{say("丢弃")}</button></div>}
       {!!files.length && <div className="attachments">{files.map((file, index) => <div className="file" key={file.name + index}>
@@ -160,11 +214,13 @@ export function Composer({ sessionId, quoted, draft, files, update, attach, remo
       <textarea ref={input} rows={1} aria-label={say("消息")} placeholder={recording ? say("正在听，停顿一下就出字") : running ? say("正在回复，随时可以插话…") : placeholder} value={draft}
         onChange={(event) => change(event.target.value)}
         onCompositionStart={() => { composing.current = true; }}
-        onCompositionEnd={(event) => { composing.current = false; compositionEnd.current = event.timeStamp; if (held.current.length) setTimeout(() => held.current.splice(0).forEach(write)); }}
+        onCompositionEnd={(event) => { composing.current = false; compositionEnd.current = event.timeStamp; if (held.current.length) setTimeout(() => held.current.splice(0).forEach((piece) => write(...piece))); }}
         onKeyUp={() => { compositionEnd.current = -Infinity; }}
         onBlur={() => { composing.current = false; compositionEnd.current = -Infinity; }}
         onPaste={(event) => { if (event.clipboardData.files.length) { event.preventDefault(); attach(Array.from(event.clipboardData.files, named)); } }}
         onKeyDown={(event) => {
+          // Calls the recording off, and only that.
+          if (event.key === "Escape" && recording) { event.preventDefault(); event.nativeEvent.stopImmediatePropagation(); marked.current = undefined; setRequest(undefined); dictation.cancel(); return; }
           if (event.key !== "Enter" || event.shiftKey) return;
           if (composing.current || event.nativeEvent.isComposing || event.nativeEvent.keyCode === 229) return;
           event.preventDefault();
@@ -186,7 +242,7 @@ export function Composer({ sessionId, quoted, draft, files, update, attach, remo
         <div className="composer-actions">
           {children}
           {speech.on && <button ref={dictation.button} type="button" className={"mic" + (recording ? " on" : "")} data-key="dictate" aria-pressed={recording} aria-busy={busy} aria-label={say("语音输入")}
-            title={recording ? say("停止录音（单按右边的 ⌥，或 Enter）") : busy ? unwritten ? say("正在转成文字") : say("正在润色") : speech.polish ? say("语音输入（单按右边的 ⌥），说完按“{name}”润色", { name: builtIn(speech.polish.name) }) : say("语音输入（单按右边的 ⌥）")} onClick={speak}>
+            title={recording ? say("停止录音（单按右边的 ⌥，或 Enter），Esc 取消") : busy ? unwritten ? say("正在转成文字") : say("正在润色") : speech.polish ? say("语音输入（单按右边的 ⌥），说完按“{name}”润色", { name: builtIn(speech.polish.name) }) : say("语音输入（单按右边的 ⌥）")} onClick={speak}>
             {recording ? <span className="voice-bars"><i /><i /><i /><i /></span> : busy ? <span className="spark" /> : <Icon name="mic" size={17} />}</button>}
           {running && !waiting && !empty && <button type="submit" className="send" aria-label={say("马上告诉它")} title={say("马上告诉它，它会停下来先看这条（Enter）")} disabled={!ready}><Icon name="arrowUp" size={17} /></button>}
           {running ? <button type="button" className="send stop" aria-label={say("停止")} title={say("停止")} onClick={stop}><Icon name="stop" size={14} /></button>

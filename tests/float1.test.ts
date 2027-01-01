@@ -106,7 +106,7 @@ test("the small window's page needs no sign-in, what it asks for does; the key i
   const root = await mkdtemp(join(tmpdir(), "rymoux-float1-app-"));
   onTestFinished(() => rm(root, { recursive: true, force: true }));
   const { app, runner } = await createApp({ store: new Store(root), port: 4999, token: "t", factory: () => { throw new Error("no agent needed"); },
-    dictation: { async open() {}, async write() { return ""; }, async polish(said) { return said; }, async edit(selection, request) { return selection + "→" + request; }, close() {} } });
+    dictation: { async open() {}, async write() { return { text: "" }; }, async polish(said) { return said; }, async edit(selection, request) { return selection + "→" + request; }, close() {} } });
   const ask = (cookie?: string) => app.request("http://127.0.0.1:4999/api/dictation/edit", { method: "POST", headers: { host: "127.0.0.1:4999", "content-type": "application/json", ...(cookie && { cookie }) }, body: JSON.stringify({ selection: "三点", request: "改成四点" }) });
   expect((await ask()).status).toBe(401);
   const login = await app.request("http://127.0.0.1:4999/?token=t", { headers: { host: "127.0.0.1:4999" } });

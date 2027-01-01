@@ -3,8 +3,9 @@
 
 /** Seconds. A pause ends a piece; after a while a short one is enough, and at the limit none is needed. */
 const pause = 0.6, patience = 12, breath = 0.3, limit = 60;
-/** Kept of the silence before the first word; less speech than `least` is a cough or a click. */
-const before = 0.5, least = 0.2;
+/** Kept of what comes before the first word: whoever speaks at once is not told from the room until they first draw breath.
+ * Less speech than `least` is a cough or a click. */
+const before = 1.5, least = 0.2;
 /** Louder than this, and three times as loud as the quietest moment of the last seconds, is speech. */
 const quietest = 0.002, memory = 5;
 

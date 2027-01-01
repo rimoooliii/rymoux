@@ -101,6 +101,24 @@ try {
   await page.waitForFunction((text) => document.querySelector<HTMLTextAreaElement>(".pane-slot:not([hidden]) textarea")?.value === text, long);
   assert.match(await main().locator(".attachments").innerText(), /notes\.txt/);
   assert.equal(await main().locator(".draft-quote").count(), 1);
+  // As plain data: a stored file is gone once its record is written again, and took the text with it. One that an older
+  // version stored still comes back.
+  const drafts = <T,>(work: "getAll" | "put", ...given: unknown[]) => page.evaluate(([work, text, key]) => new Promise<T>((resolve, reject) => {
+    const open = indexedDB.open("rymoux-drafts");
+    open.onerror = () => reject(open.error);
+    open.onsuccess = () => {
+      const store = open.result.transaction("drafts", "readwrite").objectStore("drafts");
+      const asked = work === "put" ? store.put({ text, files: [new File(["旧附件"], "old.txt", { type: "text/plain" })], quotes: [] }, key as string) : store.getAll();
+      asked.onerror = () => reject(asked.error);
+      asked.onsuccess = () => { resolve((work === "put" ? undefined : (asked.result as { files: { name: string; data?: unknown }[] }[]).flatMap((draft) => draft.files.map(({ name, data }) => [name, data instanceof ArrayBuffer]))) as T); open.result.close(); };
+    };
+  }), [work, ...given]);
+  assert.deepEqual(await drafts("getAll"), [["notes.txt", true]]);
+  await drafts("put", "旧版存下的草稿", ids.at(-1)!);
+  await select(names.at(-1)!);
+  await page.waitForFunction(() => document.querySelector<HTMLTextAreaElement>(".pane-slot:not([hidden]) textarea")?.value === "旧版存下的草稿");
+  assert.match(await main().locator(".attachments").innerText(), /old\.txt/);
+  await select("会话一");
   // Written on, and saved again: the file that came back is still there to be sent.
   await main().locator("textarea").press("Meta+ArrowDown");
   await main().locator("textarea").pressSequentially("再加一句。");

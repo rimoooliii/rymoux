@@ -1,8 +1,8 @@
 # Rymoux for Mac
 
-Mac 0.1.2 · Apple 芯片 · macOS 13 及以上
+Mac 0.1.3 · Apple 芯片 · macOS 13 及以上
 
-[English](README.md) · 中文 · [下载 Mac 0.1.2](https://github.com/rimoooliii/rymoux/releases/tag/mac-v0.1.2) · [项目介绍](https://github.com/rimoooliii/rymoux/blob/main/README.zh-CN.md) · [设计说明](docs/design.md) · [许可证](LICENSE)
+[English](README.md) · 中文 · [下载 Mac 0.1.3](https://github.com/rimoooliii/rymoux/releases/tag/mac-v0.1.3) · [项目介绍](https://github.com/rimoooliii/rymoux/blob/main/README.zh-CN.md) · [设计说明](docs/design.md) · [许可证](LICENSE)
 
 Codex、Claude Code、Antigravity（Gemini）和 DeepSeek Harness，一个界面。做研究，写代码，读书写作。
 
@@ -14,7 +14,7 @@ Codex、Claude Code、Antigravity（Gemini）和 DeepSeek Harness，一个界面
 
 - **换 agent，上下文不断。** Codex、Claude Code、Antigravity（Gemini）和 DeepSeek Harness 可以在同一个会话里接力。最近几轮原文、涉及的文件和 Git 变动会一起交接，更早的内容随时能查回。
 - **选中一段，引用，或问侧栏。** 回答里哪里有疑问，就选中哪里：引用到输入框，或者拿到侧栏去问，主对话不受打扰。
-- **开口就能写。** 在 Codex 会话里单按右边的 ⌥，边说边出字。口头禅和口误会轻轻理掉，也可以选一种润色，比如写成专业提示词；不满意，一键还原成原话。
+- **开口就能写。** 在 Codex 会话里单按右边的 ⌥，边说边出字。口头禅和口误会轻轻理掉，也可以选一种润色，比如写成专业提示词；不满意，一键还原成原话。先选中一段再说，就按你说的改。
 - **在其他软件里也能说。** 在设置里打开后，Rymoux 在后台时单按右边的 ⌥，字直接出在光标处；先选中一段再说，就按你说的改。屏幕下方只有一枚小胶囊，说完可以还原、复制，或换一种润色，几秒后自己消失。
 - **随时打断。** 回复途中发出的消息马上送到，agent 停下来，照新的方向接着做。正在跑的命令会先跑完，不想等也可以立刻打断。
 - **一个作答，另一个核对。** 侧栏里让第二个 agent 独立检查，两份结果并排看。
@@ -25,7 +25,7 @@ Codex、Claude Code、Antigravity（Gemini）和 DeepSeek Harness，一个界面
 
 ## 安装
 
-1. 从 [发布页](https://github.com/rimoooliii/rymoux/releases/tag/mac-v0.1.2) 下载 `Rymoux_0.1.2_arm64.dmg`，可以用同名的 `.sha256` 文件核对。
+1. 从 [发布页](https://github.com/rimoooliii/rymoux/releases/tag/mac-v0.1.3) 下载 `Rymoux_0.1.3_arm64.dmg`，可以用同名的 `.sha256` 文件核对。
 2. 打开 dmg，把 Rymoux 拖进 Applications（应用程序）。
 3. 安装包没有经过 Apple 公证。第一次打开被拦住时，到“系统设置 → 隐私与安全性”，点“仍要打开”。
 4. 第一次启动会打开“设置 → 运行时”，按那里的命令安装并登录至少一个 agent。

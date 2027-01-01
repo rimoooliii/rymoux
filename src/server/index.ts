@@ -1280,7 +1280,7 @@ export async function createApp(opts: { store: Store; port: number; token: strin
   // Speech for a composer, piece by piece (a minute and a half at most is under 5 MB). Opened as the recording starts, so that the
   // first piece does not wait for it.
   app.post("/api/dictation/open", async (c) => { await dictation.open(); return c.json({ ok: true }); });
-  app.post("/api/dictation", bodyLimit({ maxSize: 5 * 1024 * 1024 }), async (c) => c.json({ text: await dictation.write(new Uint8Array(await c.req.arrayBuffer())) }));
+  app.post("/api/dictation", bodyLimit({ maxSize: 5 * 1024 * 1024 }), async (c) => c.json(await dictation.write(new Uint8Array(await c.req.arrayBuffer()))));
   app.post("/api/dictation/polish", bodyLimit({ maxSize: 256 * 1024 }), async (c) => {
     const { text, polish } = await c.req.json<{ text: string; polish?: string }>();
     return c.json({ text: await dictation.polish(text, rulesOf((await listSpecs(store, "polish")).find(({ id }) => id === polish))) });
