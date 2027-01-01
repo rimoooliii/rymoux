@@ -21,8 +21,11 @@ test("a text is exchanged where it stands, and left alone once it is the user's 
     init(_ text: String?, caret: Int? = nil) { words = text as NSString?; at = text.map { NSRange(location: caret ?? ($0 as NSString).length, length: 0) } }
     var text: String? { words as String? }
     var marked: NSRange? { at }
+    /// How often it was asked, and how long each answer takes: a busy program is slow with everything.
+    var asked = 0, slowness = 0.0
+    func read() async -> (text: String?, marked: NSRange?) { asked += 1; if slowness > 0 { try? await Task.sleep(nanoseconds: UInt64(slowness * 1e9)) }; return (text, marked) }
     private func later(_ act: @escaping @MainActor () -> Void) { if slow { Task { try? await Task.sleep(nanoseconds: 180_000_000); act() } } else { act() } }
-    func mark(_ range: NSRange) -> Bool { later { if !self.deaf { self.at = range } }; return true }
+    func mark(_ range: NSRange) async -> Bool { later { if !self.deaf { self.at = range } }; return true }
     func paste(_ new: String) async -> Bool {
         pasted += 1
         later {
@@ -37,7 +40,7 @@ test("a text is exchanged where it stands, and left alone once it is the user's 
 }
 @MainActor func run() async {
     func tell(_ name: String, _ field: Stand, _ old: String, _ new: String) async {
-        let done = await Written(in: field, marked: old).exchange(for: new)
+        let done = await Written(in: field, marked: old, start: nil).exchange(for: new)
         print(name, done, field.text ?? "-", field.pasted, field.marked.map { "\\($0.location)+\\($0.length)" } ?? "-", separator: "|")
     }
     await tell("end", Stand("你好。嗯三点开会。"), "嗯三点开会。", "三点开会。")
@@ -52,15 +55,25 @@ test("a text is exchanged where it stands, and left alone once it is the user's 
     let stubborn = Stand("三点开会。谢谢", caret: 7); stubborn.stubborn = true; await tell("does not take it", stubborn, "三点开会。", "四点")
     // A whole recording: pieces, polished, back and forth, in a program that puts it in its own way.
     let field = Stand("各位："); field.slow = true; field.curly = true
-    let words = Written(in: field, marked: "")
-    _ = await words.add("先改标题，"); _ = await words.add("再跑测试。"); print("pieces", field.text!, separator: "|")
+    let words = Written(in: field, marked: "", start: 3)
+    _ = await words.add("先改标题，"); try? await Task.sleep(nanoseconds: 250_000_000); _ = await words.add("再跑测试。"); try? await Task.sleep(nanoseconds: 250_000_000); print("pieces", field.text!, separator: "|")
     print("polished", await words.exchange(for: "- 改标题 - 跑测试"), field.text!, words.text, separator: "|")
     print("back", await words.exchange(for: "先改标题，再跑测试。"), field.text!, separator: "|")
     // Taken away, and back to where it was; not once something else was written.
     print("gone", await words.exchange(for: ""), field.text!, separator: "|")
-    _ = field.mark(NSRange(location: 0, length: 0)); try? await Task.sleep(nanoseconds: 200_000_000)
+    _ = await field.mark(NSRange(location: 0, length: 0)); try? await Task.sleep(nanoseconds: 200_000_000)
     print("there again", await words.exchange(for: "先改标题，再跑测试。"), field.text!, separator: "|")
     _ = await words.exchange(for: ""); field.type("算了"); print("too late", await words.exchange(for: "先改标题，再跑测试。"), field.text!, separator: "|")
+    // Put in with signs of its own, it is still known from where it began; with other words in it, it is not.
+    let list = Stand("清单：甲"); list.curly = true
+    let items = Written(in: list, marked: "", start: 4); _ = await items.add("- 买菜 - 做饭"); print("own signs", await items.exchange(for: "买菜，做饭。"), list.text!, separator: "|")
+    let mixed = Stand("清单："); mixed.curly = true
+    let others = Written(in: mixed, marked: "", start: 3); _ = await others.add("- 买菜"); mixed.type("和米"); print("own words", await others.exchange(for: "买菜。"), mixed.text!, separator: "|")
+    // While the user speaks a busy program is asked nothing, and the next words do not wait for it.
+    let busy = Stand("各位："); busy.slowness = 0.4
+    let spoken = Written(in: busy, marked: "", start: 3), from = Date()
+    for piece in ["一。", "二。", "三。", "四。", "五。"] { _ = await spoken.add(piece) }
+    print("five pieces", busy.asked, Date().timeIntervalSince(from) < 0.1, busy.text!, separator: "|")
     exit(0)
 }
 Task { @MainActor in await run() }
@@ -75,7 +88,8 @@ RunLoop.main.run()
     // Nothing is left marked where it did not work: the next key would take its place.
     "does not mark|false|三点开会。谢谢|0|2+0", "does not take it|false|三点开会。谢谢|1|7+0",
     "pieces|各位：先改标题，再跑测试。", "polished|true|各位：• 改标题 • 跑测试|• 改标题 • 跑测试", "back|true|各位：先改标题，再跑测试。",
-    "gone|true|各位：", "there again|true|各位：先改标题，再跑测试。", "too late|false|各位：算了"]);
+    "gone|true|各位：", "there again|true|各位：先改标题，再跑测试。", "too late|false|各位：算了",
+    "own signs|true|清单：甲买菜，做饭。", "own words|false|清单：• 买菜和米", "five pieces|0|true|各位：一。二。三。四。五。"]);
 }, 60_000);
 
 test("what was marked goes to the hidden session with the request, as material; no change and nothing left are told apart", async () => {

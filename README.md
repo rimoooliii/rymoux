@@ -1,8 +1,8 @@
 # Rymoux for Mac
 
-Mac 0.1.1 · Apple silicon · macOS 13 or later
+Mac 0.1.2 · Apple silicon · macOS 13 or later
 
-English · [中文](README.zh-CN.md) · [Download Mac 0.1.1](https://github.com/rimoooliii/rymoux/releases/tag/mac-v0.1.1) · [About Rymoux](https://github.com/rimoooliii/rymoux/blob/main/README.md) · [Design (Chinese)](docs/design.md) · [Licence](LICENSE)
+English · [中文](README.zh-CN.md) · [Download Mac 0.1.2](https://github.com/rimoooliii/rymoux/releases/tag/mac-v0.1.2) · [About Rymoux](https://github.com/rimoooliii/rymoux/blob/main/README.md) · [Design (Chinese)](docs/design.md) · [Licence](LICENSE)
 
 Codex, Claude Code, Antigravity (Gemini) and DeepSeek Harness in one interface. For research, code, reading and writing.
 
@@ -25,7 +25,7 @@ This is the development branch of the Mac version. The Windows version is mainta
 
 ## Install
 
-1. Download `Rymoux_0.1.1_arm64.dmg` from the [release page](https://github.com/rimoooliii/rymoux/releases/tag/mac-v0.1.1). The `.sha256` file of the same name is there to check it against.
+1. Download `Rymoux_0.1.2_arm64.dmg` from the [release page](https://github.com/rimoooliii/rymoux/releases/tag/mac-v0.1.2). The `.sha256` file of the same name is there to check it against.
 2. Open the disk image and drag Rymoux to Applications.
 3. The app is not notarised by Apple. If macOS stops it the first time, go to System Settings → Privacy & Security and click Open Anyway.
 4. The first start opens Settings → Runtime. Use the commands there to install and sign in to at least one agent.
@@ -34,7 +34,7 @@ To update, let running replies finish, quit Rymoux and replace it with the new v
 
 The first time you dictate, macOS asks for the microphone. It is on only while you record. Recordings go to the Codex you are signed in to, and are deleted from your Mac once they are written down.
 
-Dictation in other apps is off until you switch it on in Settings → General. It needs Codex, and your permission under System Settings → Privacy & Security → Accessibility, which is used to notice the key and to read and write the field with the cursor, nothing else. Text you select and ask to change is sent to Codex with your request. It does not work in password fields. Where an app does not let the text be replaced, the new version is on the clipboard.
+Dictation in other apps is off until you switch it on in Settings → General. It needs Codex, and your permission under System Settings → Privacy & Security → Accessibility, which is used to notice the key and to read and write the field with the cursor, nothing else. While it is on, Rymoux connects to your Codex as it starts, so that the first words do not wait. Text you select and ask to change is sent to Codex with your request. It does not work in password fields. Where an app does not let the text be replaced, the new version is on the clipboard.
 
 If dictation in other apps stops responding after an update, remove Rymoux from the Accessibility list and allow it again. The app carries no Apple developer signature, so macOS takes every version for a new app.
 

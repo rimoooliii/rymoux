@@ -16,7 +16,7 @@ import "./styles.css";
 
 /** `selection`: what was marked. `writable`: text can go in there. `secret`: a password field. */
 type Place = { secret?: true; selection?: string | null; writable?: boolean };
-type Told = { do: "key"; now: Place } | { do: "cancel" } | { do: "outside" };
+type Told = { do: "key" | "cancel" | "outside" };
 /** The two texts of what was done; `placed`: the one that is in the field now, undefined when it could not go there. */
 type Done = { before: string; after: string; placed?: "before" | "after" };
 const mac = <Answer,>(message: Record<string, unknown>) => desktopHandlers()!.float!.postMessage(message) as Promise<Answer>;
@@ -35,67 +35,85 @@ function Float() {
   const [choosing, setChoosing] = useState(false);
   const [copied, setCopied] = useState(false);
   const said = useRef(""), nowhere = useRef(false), busy = useRef(false), turn = useRef(0);
-  const inserting = useRef<Promise<unknown>>(Promise.resolve());
+  /** Recordings are counted: which one is the latest, and which was called off last. */
+  const latest = useRef(0), calledOff = useRef(0);
+  /** Where this recording goes, what is being put there, and the work on the one before, which comes first. */
+  const place = useRef<Promise<Place>>(Promise.resolve({})), inserting = useRef<Promise<unknown>>(Promise.resolve()), earlier = useRef<Promise<unknown>>(Promise.resolve());
 
   function write(text: string) {
     const next = joined(said.current, text), piece = next.slice(said.current.length);
     said.current = next;
-    if (task?.selection || nowhere.current) { setShown(next); return; }
     inserting.current = inserting.current.then(async () => {
+      if ((await place.current).selection || nowhere.current) { setShown(said.current); return; }
       // Another program is in front by now: the rest is kept for the clipboard.
-      if (!nowhere.current && !await mac<boolean>({ do: "insert", text: piece })) { nowhere.current = true; setShown(said.current); }
+      if (!await mac<boolean>({ do: "insert", text: piece })) { nowhere.current = true; setShown(said.current); }
     });
   }
   const copy = (text: string) => mac<boolean>({ do: "copy", text });
   const word = async (text: string, by?: string) => (await api<{ text: string }>("/dictation/polish", "POST", { text, polish: by })).text || text;
-  /** Work that takes a moment, unless it is called off meanwhile. */
-  async function during(work: (current: () => boolean) => Promise<void>) {
-    const mine = ++turn.current;
+  /** Work that takes a moment. */
+  function during(work: () => Promise<void>) {
+    const mine = ++turn.current, current = () => mine === turn.current;
     busy.current = true; setWorking(true);
-    try { await work(() => mine === turn.current); }
-    catch (reason) { if (mine === turn.current) setNote(reason instanceof Error ? reason.message : String(reason)); }
-    finally { if (mine === turn.current) { busy.current = false; setWorking(false); void mac({ do: "end" }); } }
+    return earlier.current = work().catch((reason) => { if (current()) setNote(reason instanceof Error ? reason.message : String(reason)); })
+      .finally(() => { if (current()) { busy.current = false; setWorking(false); if (!listening.current) void mac({ do: "end" }); } });
   }
-  const finish = (pieces: number) => void during(async (current) => {
-    await inserting.current;
-    if (task?.selection) {
-      const { text } = await api<{ text: string | null }>("/dictation/edit", "POST", { selection: task.selection, request: said.current });
-      if (!current()) return;
-      if (text === null || text === task.selection) { setNote(say("听起来不是修改要求，没有改动")); return; }
-      const placed = !nowhere.current && await mac<boolean>({ do: "exchange", text });
-      if (!placed && !text) { setNote(say("这里删不了")); return; }
-      if (!placed) await copy(text);
-      setShown(placed ? "" : text);
-      setDone({ before: task.selection, after: text, placed: placed ? "after" : undefined });
-      return;
-    }
-    const before = said.current, after = pieces > 1 || rulesOf(polish) ? await word(before, polish?.id).catch(() => before) : before;
-    if (!current()) return;
-    // Where it cannot take the place of what is there, that stays, and the polished text is on the clipboard.
-    const placed = !nowhere.current && (after === before || await mac<boolean>({ do: "exchange", text: after }));
-    if (!placed) await copy(after);
-    setShown(nowhere.current ? after : "");
-    setDone({ before, after, placed: placed ? "after" : undefined });
-  });
+  /** Another recording may begin before this one is done with: then it still gets its polishing, without a word about it. */
+  const finish = (pieces: number) => {
+    const mine = latest.current, whole = said.current, alone = () => mine === latest.current, over = () => calledOff.current >= mine;
+    void during(async () => {
+      await inserting.current;
+      const { selection } = await place.current, lost = nowhere.current;
+      if (selection) {
+        const { text } = await api<{ text: string | null }>("/dictation/edit", "POST", { selection, request: whole });
+        if (over()) return;
+        if (text === null || text === selection) { setNote(say("听起来不是修改要求，没有改动")); return; }
+        const placed = !lost && await mac<boolean>({ do: "exchange", text });
+        if (!placed && !text) { setNote(say("这里删不了")); return; }
+        if (!placed) await copy(text);
+        if (!alone()) return;
+        setShown(placed ? "" : text);
+        setDone({ before: selection, after: text, placed: placed ? "after" : undefined });
+        return;
+      }
+      const after = pieces > 1 || rulesOf(polish) ? await word(whole, polish?.id).catch(() => whole) : whole;
+      if (over()) return;
+      // Where it cannot take the place of what is there, that stays, and the polished text is on the clipboard.
+      const placed = !lost && (after === whole || await mac<boolean>({ do: "exchange", text: after }));
+      if (!placed) await copy(after);
+      if (!alone()) return;
+      setShown(lost ? after : "");
+      setDone({ before: whole, after, placed: placed ? "after" : undefined });
+    });
+  };
   const dictation = useDictation({ allowed: true, write, finish, report: (reason) => setNote(reason instanceof Error ? reason.message : String(reason)) });
   const { recording, waiting, failed } = dictation;
+  const listening = useRef(false);
+  listening.current = recording || waiting > 0;
 
   const hide = () => { setChoosing(false); setTask(undefined); setDone(undefined); setNote(""); setShown(""); void mac({ do: "hide" }); };
   const told = useRef((_: Told) => {});
   told.current = (message) => {
-    if (message.do === "cancel") { turn.current++; busy.current = false; setWorking(false); dictation.cancel(); hide(); return; }
+    if (message.do === "cancel") { calledOff.current = latest.current; turn.current++; busy.current = false; setWorking(false); dictation.cancel(); hide(); return; }
     // Done with it. While something is still being said or written down, a click elsewhere means nothing.
     if (message.do === "outside") { if ((done || note) && !recording && !waiting && !busy.current) hide(); return; }
     if (recording) { void dictation.stop(); return; }
-    if (waiting || busy.current) return;
+    if (waiting) return;
     applyPreferences(); applyLanguage();
-    setDone(undefined); setShown(""); setNote(""); setChoosing(false);
-    if (message.now.secret) { setTask(undefined); setNote(say("密码框里不能用语音输入")); return; }
-    said.current = ""; inserting.current = Promise.resolve();
-    nowhere.current = !message.now.writable;
-    setTask(message.now);
-    void mac({ do: "begin" });
+    setDone(undefined); setShown(""); setNote(""); setChoosing(false); setTask({});
+    latest.current++; said.current = "";
+    // The microphone first: where the words go is known long before there are any.
     void dictation.start();
+    const before = earlier.current;
+    place.current = mac<Place>({ do: "look" }).then(async (found) => {
+      if (found.secret) { dictation.cancel(); setTask(undefined); setNote(say("密码框里不能用语音输入")); return found; }
+      setTask(found);
+      await before;
+      nowhere.current = !found.writable;
+      await mac({ do: "begin" });
+      return found;
+    });
+    inserting.current = place.current;
   };
   useEffect(() => {
     const tell = (event: Event) => told.current((event as CustomEvent<Told>).detail);
@@ -150,7 +168,7 @@ function Float() {
     observer.observe(box.current!);
     return () => observer.disconnect();
   }, []);
-  const spinning = working || (!recording && waiting > 0 && failed === undefined);
+  const spinning = !recording && (working || (waiting > 0 && failed === undefined));
   const failing = task?.selection ? say("这里换不了，改好的版本已复制") : say("这里换不了，润色后的版本已复制");
   return <div ref={box} className="float-room">
     {choosing && done && !working && <div className="float-menu" role="menu" aria-label={say("换一种润色")}>{polishes.map(({ id, name }) =>
@@ -174,6 +192,8 @@ function Float() {
 }
 
 document.documentElement.classList.add("floating");
+// Connected before the first word: that takes as long as writing down several sentences.
+void api("/dictation/open", "POST").catch(() => undefined);
 applyPreferences();
 applyLanguage();
 createRoot(document.getElementById("root")!).render(<Float />);

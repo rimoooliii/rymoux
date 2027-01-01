@@ -2,7 +2,7 @@
 // the sound itself (recorder.worklet.ts), which a page in the background does not hold up.
 
 /** Seconds. A pause ends a piece; after a while a short one is enough, and at the limit none is needed. */
-const pause = 0.8, patience = 20, breath = 0.3, limit = 60;
+const pause = 0.6, patience = 12, breath = 0.3, limit = 60;
 /** Kept of the silence before the first word; less speech than `least` is a cough or a click. */
 const before = 0.5, least = 0.2;
 /** Louder than this, and three times as loud as the quietest moment of the last seconds, is speech. */

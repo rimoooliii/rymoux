@@ -37,9 +37,9 @@ function player(pieces = new Pieces(rate)) {
 describe("where a recording is cut", () => {
   test("at a pause, not at the short stops within a sentence; the silence before it is left out", () => {
     const { play, cuts, rest } = player();
-    play(4, 0.001); play(3, 0.05); play(0.5, 0.001); play(2, 0.05); play(3, 0.001);
+    play(4, 0.001); play(3, 0.05); play(0.4, 0.001); play(2, 0.05); play(3, 0.001);
     expect(cuts).toHaveLength(1);
-    expect(cuts[0].at).toBeCloseTo(10.3, 0);
+    expect(cuts[0].at).toBeCloseTo(10, 0);
     expect(cuts[0].length).toBeGreaterThan(6); expect(cuts[0].length).toBeLessThan(7);
     expect(rest()).toBeUndefined();
   });
@@ -58,7 +58,7 @@ describe("where a recording is cut", () => {
     expect(fan.cuts).toHaveLength(1); expect(fan.cuts[0].length).toBeLessThan(5);
   });
   test("someone who hardly pauses still sees their words: a breath is enough after a while, and a minute is the limit", () => {
-    const breathing = player(); breathing.play(0.5, 0.001); breathing.play(24, 0.05); breathing.play(0.5, 0.001);
+    const breathing = player(); breathing.play(0.5, 0.001); breathing.play(16, 0.05); breathing.play(0.4, 0.001);
     expect(breathing.cuts).toHaveLength(1);
     const endless = player(); endless.play(0.5, 0.001); endless.play(70, 0.05);
     expect(endless.cuts).toHaveLength(1); expect(endless.cuts[0].length).toBeCloseTo(60, 0);

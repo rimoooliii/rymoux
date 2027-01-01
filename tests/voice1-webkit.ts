@@ -148,6 +148,14 @@ try {
   // Read over as a whole as it was then, with the changes made by hand; it needed none of its own.
   assert.deepEqual(whole, [all]);
 
+  // Faster than it is written down: what has gathered meanwhile goes at once, as one.
+  let catchUp = () => {}; hold = new Promise((resolve) => { catchUp = resolve; });
+  await mic.click(); await main.locator(".mic.on").waitFor();
+  const pieces = lengths.length; words.push("一。", "二三。"); await speak(); await speak(); await speak(); catchUp(); hold = undefined;
+  await reads("一。二三。"); await mic.click(); await main.locator(".send:enabled").waitFor();
+  assert.equal(lengths.length, pieces + 2); assert.ok(lengths.at(-1)! > 1.6 * lengths.at(-2)!, "two in one: " + lengths.slice(pieces));
+  await box.fill("");
+
   // The connection is lost: nothing is, and nothing is sent without it.
   await mic.click(); await main.locator(".mic.on").waitFor();
   words.push("第一句。", new Error("stream disconnected before completion"));
@@ -159,7 +167,7 @@ try {
   await shot("failed");
   // Not even by a restart of the app.
   await page.waitForTimeout(600);
-  words.push("第二句。", "第三句。");
+  words.push("第二句。第三句。"); // the two that waited, as one
   await page.reload();
   await go("天气小程序");
   await reads("第一句。第二句。第三句。");

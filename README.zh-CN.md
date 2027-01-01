@@ -1,8 +1,8 @@
 # Rymoux for Mac
 
-Mac 0.1.1 · Apple 芯片 · macOS 13 及以上
+Mac 0.1.2 · Apple 芯片 · macOS 13 及以上
 
-[English](README.md) · 中文 · [下载 Mac 0.1.1](https://github.com/rimoooliii/rymoux/releases/tag/mac-v0.1.1) · [项目介绍](https://github.com/rimoooliii/rymoux/blob/main/README.zh-CN.md) · [设计说明](docs/design.md) · [许可证](LICENSE)
+[English](README.md) · 中文 · [下载 Mac 0.1.2](https://github.com/rimoooliii/rymoux/releases/tag/mac-v0.1.2) · [项目介绍](https://github.com/rimoooliii/rymoux/blob/main/README.zh-CN.md) · [设计说明](docs/design.md) · [许可证](LICENSE)
 
 Codex、Claude Code、Antigravity（Gemini）和 DeepSeek Harness，一个界面。做研究，写代码，读书写作。
 
@@ -25,7 +25,7 @@ Codex、Claude Code、Antigravity（Gemini）和 DeepSeek Harness，一个界面
 
 ## 安装
 
-1. 从 [发布页](https://github.com/rimoooliii/rymoux/releases/tag/mac-v0.1.1) 下载 `Rymoux_0.1.1_arm64.dmg`，可以用同名的 `.sha256` 文件核对。
+1. 从 [发布页](https://github.com/rimoooliii/rymoux/releases/tag/mac-v0.1.2) 下载 `Rymoux_0.1.2_arm64.dmg`，可以用同名的 `.sha256` 文件核对。
 2. 打开 dmg，把 Rymoux 拖进 Applications（应用程序）。
 3. 安装包没有经过 Apple 公证。第一次打开被拦住时，到“系统设置 → 隐私与安全性”，点“仍要打开”。
 4. 第一次启动会打开“设置 → 运行时”，按那里的命令安装并登录至少一个 agent。
@@ -34,7 +34,7 @@ Codex、Claude Code、Antigravity（Gemini）和 DeepSeek Harness，一个界面
 
 第一次用语音输入时，macOS 会询问麦克风权限。只有录音时麦克风才打开。录音交给你登录的 Codex 转成文字，转完就从本机删除。
 
-在其他软件里语音输入默认关闭，到“设置 → 常规”打开。它需要 Codex，也需要你在“系统设置 → 隐私与安全性 → 辅助功能”里允许 Rymoux：只用来听这个键、读写光标所在的输入框，不读其他内容。你选中并要求修改的文字，会和要求一起发给 Codex。密码框里不工作。有的软件不让替换文字，这时新的版本会放进剪贴板。
+在其他软件里语音输入默认关闭，到“设置 → 常规”打开。它需要 Codex，也需要你在“系统设置 → 隐私与安全性 → 辅助功能”里允许 Rymoux：只用来听这个键、读写光标所在的输入框，不读其他内容。打开后，Rymoux 启动时就会先连好你的 Codex，第一句话不用等。你选中并要求修改的文字，会和要求一起发给 Codex。密码框里不工作。有的软件不让替换文字，这时新的版本会放进剪贴板。
 
 更新后如果在其他软件里没有反应，到“辅助功能”里移除 Rymoux，再重新允许。安装包没有 Apple 开发者签名，macOS 会把每个版本当成新的应用。
 

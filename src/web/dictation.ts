@@ -21,6 +21,16 @@ export function wav(samples: Float32Array) {
   return view.buffer;
 }
 
+/** Several recordings as one. */
+function together(pieces: ArrayBuffer[]) {
+  const sounds = pieces.map((piece) => new Int16Array(piece, 44)), all = new Float32Array(sounds.reduce((sum, { length }) => sum + length, 0));
+  let at = 0;
+  for (const sound of sounds) { sound.forEach((value, i) => { all[at + i] = value / 32767; }); at += sound.length; }
+  return wav(all);
+}
+/** In bytes, what goes in one request: a minute and a half. */
+const most = 90 * rate * 2;
+
 /** The draft with the next piece at its end. */
 export const joined = (before: string, text: string) => before + (/[!-~]$/.test(before) && /^[!-~]/.test(text) ? " " : "") + text;
 
@@ -120,9 +130,12 @@ export function useDictation({ draft, unwritten, allowed, write, finish, report 
   useEffect(() => {
     if (!waiting.length || failed !== undefined) return;
     const leaving = new AbortController();
-    api<{ text: string }>("/dictation", "POST", new Blob([waiting[0]], { type: "audio/wav" }), leaving.signal).then(({ text }) => {
-      if (text) { words.current = performance.now(); written.current++; latest.current.write(text); }
-      setWaiting(([, ...rest]) => rest);
+    // Whoever speaks faster than it is written down is caught up with: all that waits goes at once.
+    let count = 1, size = waiting[0].byteLength;
+    while (count < waiting.length && size + waiting[count].byteLength <= most) size += waiting[count++].byteLength;
+    api<{ text: string }>("/dictation", "POST", new Blob([count > 1 ? together(waiting.slice(0, count)) : waiting[0]], { type: "audio/wav" }), leaving.signal).then(({ text }) => {
+      if (text) { words.current = performance.now(); written.current += count; latest.current.write(text); }
+      setWaiting((all) => all.slice(count));
     }).catch((reason: Error) => { if (!leaving.signal.aborted) setFailed(reason.message); });
     return () => leaving.abort();
   }, [waiting[0], failed]);

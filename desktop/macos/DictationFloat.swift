@@ -14,17 +14,17 @@ import WebKit
     private let key = "DictationElsewhere"
     private var panel: NSPanel?
     private var page: WKWebView?
-    /// The place that is written in, and the one where the key was pressed last.
+    /// The place that is written in, what this recording has put there, and the place where the key was pressed last.
     private var field: OtherField?
+    private var written: Written?
     private var next: OtherField?
-    /// What was marked where the key was pressed last, and what this recording has put into its field.
-    private var marked = "", written: Written?
     /// Listens for the key only while this is switched on and allowed.
     private var watching: RightOption?
     private var asking: Timer?
     private var escape: EventHotKeyRef?
     private var escapeHandler: EventHandlerRef?
     private var clicks: [Any] = []
+    private var awake: NSObjectProtocol?
     private weak var delegate: WKUIDelegate?
     private var origin: URL?
 
@@ -56,6 +56,10 @@ import WebKit
         let configuration = WKWebViewConfiguration()
         configuration.websiteDataStore = .default()
         configuration.userContentController.addScriptMessageHandler(self, contentWorld: .page, name: "float")
+        // Put away, it must still answer the key at once: the system would otherwise send the page to sleep, and all of
+        // Rymoux, which is in the background then.
+        if #available(macOS 14.0, *) { configuration.preferences.inactiveSchedulingPolicy = .none }
+        awake = ProcessInfo.processInfo.beginActivity(options: .userInitiatedAllowingIdleSystemSleep, reason: "Dictation in other programs")
         let web = WKWebView(frame: NSRect(x: 0, y: 0, width: 120, height: 60), configuration: configuration)
         web.uiDelegate = delegate
         web.underPageBackgroundColor = .clear
@@ -79,30 +83,20 @@ import WebKit
         listenForEscape(false)
         watchClicks(false)
         asking?.invalidate(); watching?.stop(); watching = nil
+        if let awake { ProcessInfo.processInfo.endActivity(awake) }
+        awake = nil
         page?.setMicrophoneCaptureState(.none)
         page?.configuration.userContentController.removeAllScriptMessageHandlers(from: .page)
         panel?.close()
-        panel = nil; page = nil; field = nil; next = nil; written = nil
+        panel = nil; page = nil; field = nil; written = nil; next = nil
     }
 
     /// The key, pressed while another program is in front: starts, or ends what is being said.
     func toggle() {
-        // While it listens the key only ends that.
-        if escape != nil { return tell(["do": "key", "now": [String: Any]()]) }
-        Task {
-            let place = await now()
-            guard let panel else { return }
-            if !panel.isVisible { open() }
-            tell(["do": "key", "now": place])
-        }
-    }
-
-    /// The place that is written in, as it is at this moment.
-    private func now() async -> [String: Any] {
-        next = await OtherField.current()
-        guard let found = next else { return ["secret": true] }
-        marked = found.selection ?? ""
-        return ["selection": marked.isEmpty ? NSNull() : marked, "writable": found.writable]
+        guard let panel else { return }
+        if !panel.isVisible { open() }
+        // The microphone does not wait for the other program to answer.
+        tell(["do": "key"])
     }
 
     private func open() {
@@ -133,8 +127,17 @@ import WebKit
               let body = message.body as? [String: Any], let action = body["do"] as? String else { return replyHandler(nil, "") }
         let text = body["text"] as? String ?? ""
         switch action {
-        // A recording begins: all its words go to where the caret is now.
-        case "begin": field = next; written = next.map { Written(in: $0, marked: marked) }; listenForEscape(true); replyHandler(nil, nil)
+        // A recording begins: where the caret is now is where all its words will go, once what was said before is done with.
+        case "look":
+            listenForEscape(true)
+            Task {
+                next = await OtherField.current()
+                replyHandler(next.map { ["selection": $0.selection ?? NSNull(), "writable": $0.writable] as [String: Any] } ?? ["secret": true], nil)
+            }
+        case "begin":
+            field = next
+            written = next.map { Written(in: $0, marked: $0.selection ?? "", start: $0.at?.location) }
+            replyHandler(nil, nil)
         case "end": listenForEscape(false); replyHandler(nil, nil)
         case "insert": Task { replyHandler(await written?.add(text) ?? false, nil) }
         case "exchange": Task {

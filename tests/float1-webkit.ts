@@ -19,14 +19,15 @@ const root = await mkdtemp(join(tmpdir(), "rymoux-float1-"));
 await mkdir("tasks/evidence", { recursive: true });
 const store = new Store(join(root, "data"));
 await store.init();
+let slowly: Promise<void> | undefined;
 const words: (string | Error)[] = [], better: string[] = [], rules: (string | undefined)[] = [], edits: string[][] = [];
 const { app, runner } = await createApp({ store, port, token: "t", factory: () => { throw new Error("no agent needed"); }, dictation: { async open() {}, close() {},
   async write() { const next = words.shift(); if (next instanceof Error) throw next; assert.ok(next !== undefined, "a recording nobody made"); return next; },
-  async polish(said, by) { rules.push(by); return better.shift() ?? said; },
+  async polish(said, by) { rules.push(by); await slowly; return better.shift() ?? said; },
   async edit(selection, request) { edits.push([selection, request]); return better.shift() ?? null; } } });
 const server = serve({ fetch: app.fetch, port, hostname: "127.0.0.1" });
 const browser = await webkit.launch();
-type World = { voice(loud: number): void; listening: number; field: string; there: string; marked: string; board: string; fixed: boolean; away: boolean; asked: string[]; size: number[]; hidden: boolean; pointer: number[] | null; later: number; state: { on: boolean; allowed: boolean } };
+type World = { voice(loud: number): void; listening: number; field: string; there: string; marked: string; place: object; board: string; fixed: boolean; away: boolean; asked: string[]; size: number[]; hidden: boolean; pointer: number[] | null; later: number; state: { on: boolean; allowed: boolean } };
 try {
   const context = await browser.newContext({ viewport: { width: 520, height: 130 }, deviceScaleFactor: 2 });
   await context.addInitScript("globalThis.__name = (value) => value");
@@ -34,7 +35,7 @@ try {
     const world = window as unknown as World & { webkit: unknown }, tracks: MediaStreamTrack[] = [];
     let loud: GainNode | undefined;
     const now = performance.now.bind(performance);
-    Object.assign(world, { field: "", there: "", marked: "", board: "", fixed: false, away: false, asked: [], size: [], hidden: true, pointer: null, later: 0, state: { on: false, allowed: false } });
+    Object.assign(world, { field: "", there: "", marked: "", place: {}, board: "", fixed: false, away: false, asked: [], size: [], hidden: true, pointer: null, later: 0, state: { on: false, allowed: false } });
     performance.now = () => now() + world.later;
     Object.defineProperty(world, "listening", { get: () => tracks.filter(({ readyState }) => readyState === "live").length });
     world.voice = (value) => { if (loud) loud.gain.value = value; };
@@ -48,6 +49,7 @@ try {
       float: { async postMessage(message: { do: string; text: string; for: string; width: number; height: number }) {
         world.asked.push(message.do);
         // As the Mac app does it (OtherField.swift): it knows itself what of this recording stands there.
+        if (message.do === "look") return world.place;
         if (message.do === "begin") world.there = world.marked;
         if (message.do === "insert") { if (world.away) return false; world.field += message.text; world.there += message.text; return true; }
         if (message.do === "exchange") {
@@ -69,7 +71,7 @@ try {
   const see = <Name extends keyof World>(name: Name) => page.evaluate((key) => (window as unknown as World)[key as "field"], name) as unknown as Promise<World[Name]>;
   const put = (values: Partial<World>) => page.evaluate((given) => { Object.assign(window, given); }, values);
   const until = async (what: string, name: keyof World, value: unknown) => { for (let i = 0; i < 100; i++) { if (JSON.stringify(await see(name)) === JSON.stringify(value)) return; await page.waitForTimeout(50); } assert.deepEqual(await see(name), value, what); };
-  const key = async (now: { selection?: string | null; writable?: boolean; secret?: boolean } = { selection: null, writable: true }) => { await put({ hidden: false, marked: now.selection ?? "" }); await page.evaluate((detail) => { window.dispatchEvent(new CustomEvent("rymoux:float", { detail })); }, { do: "key", now }); };
+  const key = async (now: { selection?: string | null; writable?: boolean; secret?: boolean } = { selection: null, writable: true }) => { await put({ hidden: false, marked: now.selection ?? "", place: now }); await page.evaluate((detail) => { window.dispatchEvent(new CustomEvent("rymoux:float", { detail })); }, { do: "key" }); };
   const float = page.locator(".float"), bars = float.locator(".voice-bars"), button = (name: string) => float.locator("button", { hasText: name });
   const voice = (value: number) => page.evaluate((loud) => (window as unknown as World).voice(loud), value);
   const speak = async () => { await voice(0.2); await page.waitForTimeout(650); await voice(0.0005); await page.waitForTimeout(950); };
@@ -152,13 +154,23 @@ try {
   words.push("前半句，", "后半句。"); await key(); await bars.waitFor(); await speak(); await until("the first half", "field", "前半句，"); await put({ away: true }); await speak(); await key();
   await until("all of it", "board", "前半句，后半句。"); assert.equal(await see("field"), "前半句，"); await put({ away: false });
 
+  // The next recording need not wait until the one before is polished: that still happens, in its place.
+  let polish = () => {}; slowly = new Promise((resolve) => { polish = resolve; });
+  words.push("甲。", "乙。", "丙。"); better.push("甲和乙。");
+  await put({ field: "" }); await key(); await bars.waitFor(); await speak(); await speak(); await key(); await float.locator(".spark").waitFor();
+  await key(); await bars.waitFor(); await speak(); await page.waitForTimeout(200);
+  assert.equal(await see("field"), "甲。乙。"); polish(); slowly = undefined;
+  await until("polished, then the next", "field", "甲和乙。丙。"); await key(); await button("轻度整理").waitFor();
+  await page.waitForTimeout(200);
+
   // Called off, lost connection, password fields, and nobody speaking.
   await key(); await bars.waitFor(); await voice(0.2); await page.waitForTimeout(300);
   await page.evaluate(() => { window.dispatchEvent(new CustomEvent("rymoux:float", { detail: { do: "cancel" } })); });
   await until("gone", "hidden", true); assert.equal(await see("listening"), 0); await page.waitForTimeout(300); assert.equal(words.length, 0);
   await put({ field: "" }); words.push(new Error("Connection failed"), "还在。"); await key(); await bars.waitFor(); await speak(); await key();
   await button("重试").click(); await until("tried again", "field", "还在。");
-  await key({ secret: true }); await float.locator(".float-text", { hasText: "密码框" }).waitFor(); assert.equal(await see("listening"), 0);
+  // The microphone opens before it is known that this is one: closed again, also if it only opened after the remark.
+  await key({ secret: true }); await float.locator(".float-text", { hasText: "密码框" }).waitFor(); await page.waitForTimeout(300); await until("closed again", "listening", 0);
   await key(); await bars.waitFor(); await put({ later: 31_000 }); await until("off by itself", "hidden", true); assert.equal(await see("listening"), 0);
   const [width, height] = await see("size"); assert.ok(width < 440 && height < 56, "small: " + [width, height]);
 
