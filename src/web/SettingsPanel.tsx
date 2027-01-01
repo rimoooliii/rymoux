@@ -3,10 +3,13 @@ import type { Settings } from "../server/types.js";
 import { useFocusInside } from "./keyboard.js";
 import { Icon } from "./Icon.js";
 import { api, type RuntimeInfo, type Status } from "./api.js";
+import { desktopHandlers } from "./desktop.js";
 import { Approvals } from "./Approvals.js";
 import { DelegationSection } from "./DelegationSettings.js";
 import { readPreference, writePreference, type Appearance, type Density, type Typography } from "./preferences.js";
-import { type Label, inLanguage, say, sayKnown } from "../i18n/index.js";
+import { builtIn, type Label, inLanguage, say, sayKnown } from "../i18n/index.js";
+import { inOrder } from "../server/polishes.js";
+import { choosePolish, usePolish, useSpecs } from "./specStore.js";
 import { chooseLanguage, languageChoice, sayWith, type LanguageChoice } from "./language.js";
 
 type Values = Pick<Settings, "activeRuntimeId" | "debugProtocolLog" | "handoff" | "proactiveFigures" | "autoApproveFigures" | "inkColors" | "layeredReplies">;
@@ -16,6 +19,26 @@ type RuntimeCheck = { id: string; state: "connected" | "signed-out" | "missing" 
 type Tab = "general" | "replies" | "delegation" | "runtimes" | "advanced";
 const tabs: [Tab, Label][] = [["general", "常规"], ["replies", "回复"], ["delegation", "下派"], ["runtimes", "运行时@@分栏"], ["advanced", "高级"]];
 const stateLabel: Record<RuntimeCheck["state"], Label> = { connected: "已连接", "signed-out": "未登录", missing: "未安装", unknown: "无法确认" };
+
+/** Dictation while another program is in front: only in the Mac app. */
+function DictationElsewhere({ report }: { report: (reason: unknown) => void }) {
+  const mac = desktopHandlers()?.dictationElsewhere;
+  const polishes = inOrder(useSpecs()), polish = usePolish("floatPolish");
+  const [state, setState] = useState<{ on: boolean; allowed: boolean }>();
+  const missing = Boolean(state?.on && !state.allowed);
+  const ask = (on: "status" | boolean) => void mac?.postMessage(on).then(setState).catch(report);
+  useEffect(() => ask("status"), []);
+  // Allowed in the system's settings meanwhile.
+  useEffect(() => { if (!missing) return; const timer = setInterval(() => ask("status"), 2000); return () => clearInterval(timer); }, [missing]);
+  if (!state) return null;
+  return <>
+    <label className="checkbox"><input type="checkbox" role="switch" checked={state.on} onChange={(event) => ask(event.target.checked)} />
+      <span>{say("在其他软件里语音输入")}<small>{say("Rymoux 在后台时，单按右边的 ⌥ 开始和停止，字直接出在光标处。先选中文字再按，就按你说的修改。说的话和选中的文字会发给 Codex")}</small>
+        {missing && <small role="status" className="dictation-missing">{say("还差一步：在系统设置 → 隐私与安全性 → 辅助功能里打开 Rymoux")}</small>}</span></label>
+    {state.on && <label className="dictation-polish">{say("说完按哪种润色")}<select value={polish?.id ?? ""} onChange={(event) => choosePolish(event.target.value, "floatPolish")}>
+      {polishes.map(({ id, name }) => <option key={id} value={id}>{builtIn(name)}</option>)}</select></label>}
+  </>;
+}
 
 export function SettingsPanel({ initialTab, contact, runtimes, busy, close, refresh, report }: {
   initialTab: Tab; contact?: Status["contact"]; runtimes: RuntimeInfo[]; busy: boolean; close: () => void; refresh: () => Promise<void>; report: (error: unknown) => void;
@@ -87,6 +110,7 @@ export function SettingsPanel({ initialTab, contact, runtimes, busy, close, refr
       window.dispatchEvent(new Event("rymoux:code-layout"));
     }}><option value="column">{say("对话和侧栏之间")}</option><option value="side">{say("侧栏里")}</option></select></label>
     </div>
+    <DictationElsewhere report={report} />
     </>}
     {tab === "replies" && <>
     <label className="checkbox"><input type="checkbox" role="switch" checked={settings.proactiveFigures ?? true} disabled={busy || changingFigures}

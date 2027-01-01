@@ -116,7 +116,7 @@ fi
 
 /usr/bin/xcrun swiftc -target "$arch-apple-macos13.0" -parse-as-library -enable-bare-slash-regex -O \
     -framework AppKit -framework WebKit \
-    desktop/macos/Rymoux.swift desktop/macos/Variant.swift desktop/macos/Language.swift desktop/macos/RightOption.swift desktop/macos/SVGPrint.swift desktop/macos/PDFPages.swift -o "$app/Contents/MacOS/rymoux"
+    desktop/macos/Rymoux.swift desktop/macos/Variant.swift desktop/macos/Language.swift desktop/macos/RightOption.swift desktop/macos/OtherField.swift desktop/macos/DictationFloat.swift desktop/macos/SVGPrint.swift desktop/macos/PDFPages.swift -o "$app/Contents/MacOS/rymoux"
 if [[ -n "$variant" ]]; then
     # Ad-hoc, and every executable: Rymoux's own certificate stays out of it.
     /usr/bin/codesign --force --sign - "$bin/node" "$resources/node-pty/$pty/spawn-helper" "$resources/node-pty/$pty/pty.node"
@@ -125,7 +125,9 @@ if [[ -n "$variant" ]]; then
     printf '%s\n' "$app"
     exit 0
 fi
-identity=$(/usr/bin/security find-identity -v -p codesigning 2>/dev/null | /usr/bin/awk '$3 == "\"rymoux" && $4 == "local" && $5 == "signing\"" {print $2; exit}')
+# The user's own certificate, which keeps the permissions of macOS from one version to the next. Made by hand and not
+# trusted by the system, so not among the "valid" ones (-v); signing does not need that.
+identity=$(/usr/bin/security find-identity -p codesigning 2>/dev/null | /usr/bin/awk '$3 == "\"rymoux" && $4 == "local" && $5 == "signing\"" {print $2; exit}')
 if [[ -z "$identity" ]]; then
     printf '未找到 rymoux local signing，使用临时签名。\n' >&2
     identity=-

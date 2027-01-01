@@ -536,6 +536,26 @@ section.permission { display: grid; gap: 8px; padding: 12px 14px; border-radius:
 .voice-bars { display: flex; align-items: center; gap: 2px; height: 16px; }
 .voice-bars i { width: 2.5px; height: calc(2.5px + var(--level, 0) * var(--share) * 13.5px); border-radius: 2px; background: currentColor; transition: height 90ms ease-out; }
 .voice-bars i:nth-child(1) { --share: 0.55; } .voice-bars i:nth-child(2) { --share: 1; } .voice-bars i:nth-child(3) { --share: 0.75; } .voice-bars i:nth-child(4) { --share: 0.4; }
+/* Dictation in other programs: a small window of its own, no more than what it has to say. */
+html.floating, html.floating body { min-width: 0; height: auto; background: transparent; overflow: hidden; }
+.float-room { display: grid; justify-items: center; gap: 6px; width: max-content; max-width: 420px; padding: 8px 10px 12px; }
+.float { display: flex; align-items: center; max-width: 100%; height: 28px; padding: 0 3px; border: 1px solid color-mix(in srgb, var(--accent) 36%, transparent); border-radius: 14px; background: color-mix(in srgb, var(--accent) 8%, var(--surface)); box-shadow: var(--rim), 0 2px 8px rgb(31 30 28 / 0.12); font-size: 12px; color: var(--text-2); cursor: default; -webkit-user-select: none; user-select: none; }
+.float-voice { display: grid; place-items: center; width: 30px; height: 22px; border-radius: 11px; color: var(--accent); }
+.float-voice .voice-bars { height: 14px; zoom: 0.85; }
+.float > .spark { flex: none; width: 12px; height: 12px; margin: 0 8px; }
+.float > button:not(.float-voice) { display: inline-flex; flex: none; align-items: center; gap: 4px; height: 22px; padding: 0 7px; border-radius: 11px; white-space: nowrap; color: var(--muted); }
+.float > .float-icon:not(.float-voice) { padding: 0 6px; }
+.float > button:not(.float-voice):hover, .float > button[aria-expanded="true"] { background: var(--accent-soft); color: var(--text); }
+.float-text { min-width: 0; padding: 0 7px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.float-text b { margin-right: 6px; font-weight: 500; color: var(--accent); }
+.float-text.error { color: var(--danger); }
+.float-menu { display: grid; min-width: 132px; padding: 4px; border-radius: 11px; background: var(--raised); box-shadow: var(--shadow-menu); font-size: 12.5px; animation: fade .12s ease-out; }
+.float-menu button { display: flex; align-items: center; justify-content: space-between; gap: 14px; height: 27px; padding: 0 9px; border-radius: 7px; color: var(--text); white-space: nowrap; }
+.float-menu button:hover { background: var(--hover); }
+.float-menu .icon { color: var(--accent); }
+.settings-panel .checkbox .dictation-missing { color: var(--danger); }
+.settings-panel .dictation-polish { display: flex; align-items: center; gap: 10px; margin: -4px 0 0 26px; font-size: 13px; color: var(--muted); }
+.settings-panel .dictation-polish select { width: auto; }
 .unpolish { flex: none; animation: fade .18s ease-out; }
 .send { display: grid; place-items: center; width: 32px; height: 32px; margin-left: 4px; border-radius: 9px; background: var(--accent); color: var(--on-accent); flex: none; transition: background 120ms, opacity 120ms; }
 .send:hover:not(:disabled) { background: var(--accent-strong); }

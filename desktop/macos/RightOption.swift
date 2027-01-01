@@ -6,12 +6,17 @@ import AppKit
     private var pressed: (at: TimeInterval, keys: UInt32)?
     private var monitor: Any?
 
-    init(_ act: @escaping () -> Void) {
+    /// `elsewhere`: while another program is in front, which takes the system's permission; otherwise in this one.
+    init(elsewhere: Bool = false, _ act: @escaping () -> Void) {
         let others: NSEvent.EventTypeMask = [.keyDown, .leftMouseDown, .rightMouseDown, .otherMouseDown]
-        monitor = NSEvent.addLocalMonitorForEvents(matching: others.union(.flagsChanged)) { [weak self] event in
-            if self?.alone(event) == true { act() }
-            return event
-        }
+        let watched = others.union(.flagsChanged)
+        let see: (NSEvent) -> Void = { [weak self] event in if self?.alone(event) == true { act() } }
+        monitor = elsewhere ? NSEvent.addGlobalMonitorForEvents(matching: watched, handler: see)
+            : NSEvent.addLocalMonitorForEvents(matching: watched) { see($0); return $0 }
+    }
+    func stop() {
+        if let monitor { NSEvent.removeMonitor(monitor) }
+        monitor = nil
     }
 
     /// Whether the key has just been let go, after a moment in which nothing else was pressed.

@@ -36,7 +36,7 @@ let hold: Promise<void> | undefined, opened = 0;
 const { app, runner } = await createApp({ store, port, token: "t",
   factory: (config, emit): Runtime => ({ alive: true, async start() { return config.id; }, async restore() { return true; }, async cancel() {}, kill() {}, respond() {},
     async prompt(_id, input) { sent.push(input.text); emit({ type: "text", text: "收到。" }); return "end_turn"; } }),
-  dictation: { async open() { opened++; }, close() {}, async polish(said, by) { whole.push(said); rules.push(by); await reading; return better.shift() ?? said; }, async write(recording) {
+  dictation: { async open() { opened++; }, close() {}, async polish(said, by) { whole.push(said); rules.push(by); await reading; return better.shift() ?? said; }, async edit(selection) { return selection; }, async write(recording) {
     await hold;
     const next = words.shift();
     if (next instanceof Error) throw next;
@@ -233,6 +233,10 @@ try {
   await shot("library-new");
   await library.locator("footer .primary").click();
   await library.locator("h3", { hasText: "写成任务单" }).waitFor();
+  // The light one is there as well, to be read and changed, not deleted.
+  await library.locator("li button", { hasText: "轻度整理" }).click();
+  await library.locator("footer", { hasText: "不能删除" }).waitFor();
+  assert.deepEqual([await library.locator("footer button", { hasText: "删除" }).count(), await library.locator("footer button", { hasText: "编辑" }).count()], [0, 1]);
   await library.locator("li button", { hasText: "专业提示词" }).click(); await shot("library");
   await page.emulateMedia({ colorScheme: "dark" }); await page.evaluate(() => { document.documentElement.dataset.appearance = "dark"; }); await shot("library-dark");
   await page.emulateMedia({ colorScheme: "light" }); await page.evaluate(() => { document.documentElement.dataset.appearance = "light"; });

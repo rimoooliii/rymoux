@@ -367,7 +367,8 @@ test("a conversation that makes no files leaves nothing in the project, and keep
   works = async (folder) => { during = await readdir(join(folder, "rymoux-files")); };
   await say(id, "你好");
   expect(during.sort()).toEqual([".gitignore", ".ignore"]);
-  expect(existsSync(join(cwd, "rymoux-files"))).toBe(false);
+  // Cleared away right after the turn has ended.
+  await expect.poll(() => existsSync(join(cwd, "rymoux-files"))).toBe(false);
   await upload(id, "a.txt", "a");
   await say(id, "再来");
   expect((await readdir(join(cwd, "rymoux-files"))).sort()).toEqual([".gitignore", ".ignore", basename(await folderOf(id))]);

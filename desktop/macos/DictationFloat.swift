@@ -1,0 +1,159 @@
+import AppKit
+import Carbon.HIToolbox
+import WebKit
+
+/// Dictation in other programs: the right ⌥ while Rymoux is in the background. The words go where the caret is; a small
+/// window only shows that the microphone is on and, for a moment afterwards, what can be done with them. Its page
+/// (float.tsx) listens and has them written down; here they are put into the other program.
+@MainActor final class DictationFloat: NSObject, WKScriptMessageHandlerWithReply {
+    private final class Panel: NSPanel {
+        // The keyboard stays with the program that is written in.
+        override var canBecomeKey: Bool { false }
+        override var canBecomeMain: Bool { false }
+    }
+    private let key = "DictationElsewhere"
+    private var panel: NSPanel?
+    private var page: WKWebView?
+    /// The place that is written in, and the one where the key was pressed last.
+    private var field: OtherField?
+    private var next: OtherField?
+    /// What was marked where the key was pressed last, and what this recording has put into its field.
+    private var marked = "", written: Written?
+    /// Listens for the key only while this is switched on and allowed.
+    private var watching: RightOption?
+    private var asking: Timer?
+    private var escape: EventHotKeyRef?
+    private var escapeHandler: EventHandlerRef?
+    private weak var delegate: WKUIDelegate?
+    private var origin: URL?
+
+    /// The user's choice, off until made. It works once the system allows it, too.
+    var on: Bool {
+        get { UserDefaults.standard.bool(forKey: key) }
+        set {
+            UserDefaults.standard.set(newValue, forKey: key)
+            // The system shows its own window, with the way to its settings, if it is not allowed yet.
+            if newValue { AXIsProcessTrustedWithOptions([kAXTrustedCheckOptionPrompt.takeUnretainedValue(): true] as CFDictionary) }
+            prepare()
+        }
+    }
+    var allowed: Bool { AXIsProcessTrusted() }
+
+    func start(at origin: URL, delegate: WKUIDelegate) {
+        self.origin = origin
+        self.delegate = delegate
+        prepare()
+    }
+
+    private func prepare() {
+        guard on, let origin else { return close() }
+        // Allowed in the system's settings, sooner or later: nothing tells when.
+        asking?.invalidate()
+        if allowed { if watching == nil { watching = RightOption(elsewhere: true) { [weak self] in self?.toggle() } } }
+        else { asking = Timer.scheduledTimer(withTimeInterval: 2, repeats: false) { [weak self] _ in MainActor.assumeIsolated { self?.prepare() } } }
+        guard panel == nil else { return }
+        let configuration = WKWebViewConfiguration()
+        configuration.websiteDataStore = .default()
+        configuration.userContentController.addScriptMessageHandler(self, contentWorld: .page, name: "float")
+        let web = WKWebView(frame: NSRect(x: 0, y: 0, width: 120, height: 60), configuration: configuration)
+        web.uiDelegate = delegate
+        web.underPageBackgroundColor = .clear
+        web.setValue(false, forKey: "drawsBackground")
+        let panel = Panel(contentRect: web.frame, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
+        panel.isOpaque = false
+        panel.backgroundColor = .clear
+        panel.hasShadow = false
+        panel.hidesOnDeactivate = false
+        panel.isReleasedWhenClosed = false
+        panel.isExcludedFromWindowsMenu = true
+        panel.level = .statusBar
+        panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .ignoresCycle]
+        panel.contentView = web
+        self.panel = panel
+        page = web
+        web.load(URLRequest(url: origin.appendingPathComponent("float")))
+    }
+
+    func close() {
+        listenForEscape(false)
+        asking?.invalidate(); watching?.stop(); watching = nil
+        page?.setMicrophoneCaptureState(.none)
+        page?.configuration.userContentController.removeAllScriptMessageHandlers(from: .page)
+        panel?.close()
+        panel = nil; page = nil; field = nil; next = nil; written = nil
+    }
+
+    /// The key, pressed while another program is in front: starts, or ends what is being said.
+    func toggle() {
+        // While it listens the key only ends that.
+        if escape != nil { return tell(["do": "key", "now": [String: Any]()]) }
+        Task {
+            let place = await now()
+            guard let panel else { return }
+            if !panel.isVisible { open() }
+            tell(["do": "key", "now": place])
+        }
+    }
+
+    /// The place that is written in, as it is at this moment.
+    private func now() async -> [String: Any] {
+        next = await OtherField.current()
+        guard let found = next else { return ["secret": true] }
+        marked = found.selection ?? ""
+        return ["selection": marked.isEmpty ? NSNull() : marked, "writable": found.writable]
+    }
+
+    private func open() {
+        guard let panel else { return }
+        let screen = NSScreen.screens.first { $0.frame.contains(NSEvent.mouseLocation) } ?? NSScreen.main
+        if let area = screen?.visibleFrame { panel.setFrameOrigin(NSPoint(x: area.midX - panel.frame.width / 2, y: area.minY + 28)) }
+        panel.orderFrontRegardless()
+    }
+
+    private func tell(_ detail: [String: Any]) {
+        page?.callAsyncJavaScript("window.dispatchEvent(new CustomEvent('rymoux:float', { detail }))", arguments: ["detail": detail], in: nil, in: .page, completionHandler: nil)
+    }
+
+    func userContentController(_ controller: WKUserContentController, didReceive message: WKScriptMessage, replyHandler: @escaping (Any?, String?) -> Void) {
+        let sender = message.frameInfo.securityOrigin
+        guard message.frameInfo.isMainFrame, message.webView === page, sender.host == origin?.host, sender.port == origin?.port,
+              let body = message.body as? [String: Any], let action = body["do"] as? String else { return replyHandler(nil, "") }
+        let text = body["text"] as? String ?? ""
+        switch action {
+        // A recording begins: all its words go to where the caret is now.
+        case "begin": field = next; written = next.map { Written(in: $0, marked: marked) }; listenForEscape(true); replyHandler(nil, nil)
+        case "end": listenForEscape(false); replyHandler(nil, nil)
+        case "insert": Task { replyHandler(await written?.add(text) ?? false, nil) }
+        case "exchange": Task {
+            guard let written, NSWorkspace.shared.frontmostApplication == field?.program else { return replyHandler(false, nil) }
+            replyHandler(await written.exchange(for: text), nil)
+        }
+        case "copy":
+            NSPasteboard.general.clearContents()
+            replyHandler(NSPasteboard.general.setString(text, forType: .string), nil)
+        case "size":
+            if let panel, let width = body["width"] as? Double, let height = body["height"] as? Double {
+                let old = panel.frame
+                panel.setFrame(NSRect(x: old.midX - width / 2, y: old.minY, width: width, height: height), display: true)
+            }
+            replyHandler(nil, nil)
+        case "hide": listenForEscape(false); panel?.orderOut(nil); replyHandler(nil, nil)
+        default: replyHandler(nil, "")
+        }
+    }
+
+    /// Esc calls it off, and only that: the program in front does not get the key meanwhile.
+    private func listenForEscape(_ listen: Bool) {
+        if let escape { UnregisterEventHotKey(escape); self.escape = nil }
+        guard listen else { return }
+        if escapeHandler == nil {
+            var kind = EventTypeSpec(eventClass: OSType(kEventClassKeyboard), eventKind: UInt32(kEventHotKeyPressed))
+            InstallEventHandler(GetApplicationEventTarget(), { _, _, owner in
+                let float = Unmanaged<DictationFloat>.fromOpaque(owner!).takeUnretainedValue()
+                MainActor.assumeIsolated { float.tell(["do": "cancel"]) }
+                return noErr
+            }, 1, &kind, Unmanaged.passUnretained(self).toOpaque(), &escapeHandler)
+        }
+        RegisterEventHotKey(UInt32(kVK_Escape), 0, EventHotKeyID(signature: 0x52594D58, id: 1), GetApplicationEventTarget(), 0, &escape)
+    }
+}

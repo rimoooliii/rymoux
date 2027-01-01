@@ -316,6 +316,7 @@ export const fromServer: Record<string, string | readonly [one: string, other: s
   "复制后的文件和原来的不一致，会话没有移动": "The copied files differ from the originals. The conversation was not moved.",
   "未能写入会话文件夹的忽略规则：{reason}": "The ignore rules for the conversation folders could not be written: {reason}",
   // 语音输入
+  "默认的润色不能删除，可以修改": "The default polish cannot be deleted. You can change it.",
   "这个版本的 Codex 没有能听录音的模型，更新 Codex 后再试": "This version of Codex has no model that can listen. Update Codex and try again.",
   // Mac 应用
   "此页面无法访问 rymoux 本地设置。": "This page has no access to Rymoux’s local settings.",

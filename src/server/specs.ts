@@ -5,6 +5,7 @@ import { randomUUID } from "node:crypto";
 import { join } from "node:path";
 import { realpath } from "node:fs/promises";
 import { existsSync } from "node:fs";
+import { lightPolish } from "./polishes.js";
 import { folderOf } from "./sessionFolder.js";
 import { atomicJson, readJson, type Store } from "./store.js";
 import type { SessionMeta } from "./types.js";
@@ -39,6 +40,7 @@ export async function saveSpec(store: Store, input: { id?: string; kind?: unknow
   return work;
 }
 export async function removeSpec(store: Store, id: string) {
+  if (id === lightPolish.id) throw new SpecError("默认的润色不能删除，可以修改");
   const work = writes.then(async () => {
     const kind = await kindOf(store, id);
     await atomicJson(file(store, kind), (await listSpecs(store, kind)).filter((spec) => spec.id !== id));

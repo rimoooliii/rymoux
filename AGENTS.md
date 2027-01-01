@@ -37,7 +37,7 @@
 ## 5. 提交与合并
 - 小步提交，提交信息写清做了什么。不提交 `logs/` 和临时目录。
 - `npm run check`、`npm test`、`npm run build` 和相关页面测试都通过，才合并进 main，并打标签 `v<版本号>`。只在本地，不推送。
-- 版本号同时改 `package.json`、`package-lock.json`、`desktop/macos/Info.plist`（构建号加一）。有大的新能力，或用户的使用方式明显变了，升中间一位（0.6.0 → 0.7.0）；修问题和小改进（如几个快捷键、预览改好看）升最后一位。Demo 的版本号独立，在 `desktop/macos/demo-version`；用户没提 Demo 就不打包。
+- 版本号同时改 `package.json`、`package-lock.json`、`desktop/macos/Info.plist`（构建号加一）。默认只升最后一位（0.7.4 → 0.7.5），新功能也是；用户说要升大版本时才升中间一位。Demo 的版本号独立，在 `desktop/macos/demo-version`；用户没提 Demo 就不打包。
 
 ## 6. 安装到用户的电脑
 1. 确认没有运行中的回复和未结束的 worker。

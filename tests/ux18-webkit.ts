@@ -92,9 +92,9 @@ try {
   await page.screenshot({ path: resolve("tasks/evidence/UX18-specs-drop.png") });
   await drop([["审稿清单.md", "- 先查单位和量纲\n- 再查边界情形"], ["SKILL.md", "---\nname: 引用格式\n---\n用作者-年份。"], ["photo.png", "x"]]);
   await library.locator("footer", { hasText: "photo.png" }).waitFor();
-  // The three of the user, and the three polishes Rymoux comes with.
-  assert.equal(await library.locator(".spec-list li:not(.spec-group)").count(), 3 + 3);
-  assert.equal(await library.locator(".spec-count").innerText(), "6");
+  // The three of the user, and the four polishes Rymoux comes with.
+  assert.equal(await library.locator(".spec-list li:not(.spec-group)").count(), 3 + 4);
+  assert.equal(await library.locator(".spec-count").innerText(), "7");
   // The same name again: updated after asking, and the text before can be brought back.
   await drop([["论文写作规范.md", "只留一句。"]]);
   await page.locator(".dialog button", { hasText: "更新" }).click();

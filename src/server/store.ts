@@ -5,7 +5,8 @@ import { randomUUID } from "node:crypto";
 import { mkdir, open, readFile, readdir, realpath, rename, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { holds } from "./approvals.js";
-import { defaultPolishes } from "./polishes.js";
+import type { Spec } from "./specs.js";
+import { defaultPolishes, lightPolish } from "./polishes.js";
 import type { Message, ProjectDisplay, Role, SessionMeta, SessionSummary, Settings, RuntimeConfig } from "./types.js";
 import { agents } from "./agents/index.js";
 import { defaultDelegation, normalizeDelegation } from "./tiers.js";
@@ -78,6 +79,9 @@ export class Store {
       const file = join(this.root, name);
       if (await readJson(file) === undefined) await atomicJson(file, value);
     }
+    // Before 0.7.6 the light one was not among them.
+    const polishes = (await readJson<Spec[]>(join(this.root, "polishes.json")))!;
+    if (!polishes.some(({ id }) => id === lightPolish.id)) await atomicJson(join(this.root, "polishes.json"), [lightPolish, ...polishes]);
     const stored = await readJson<Settings>(join(this.root, "settings.json"));
     const migrated = await this.settings();
     // Until 0.5.38 DeepSeek could also be chatted with directly, without tools. Its conversations stay; another agent goes on.

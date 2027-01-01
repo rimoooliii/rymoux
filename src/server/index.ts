@@ -29,6 +29,7 @@ import { pruneCopies } from "./workspace.js";
 import { AcpRuntime, agentEnv } from "./acp.js";
 import { CodexRuntime, coldCodexOptions } from "./codex.js";
 import { Dictation } from "./dictation.js";
+import { rulesOf } from "./polishes.js";
 import { exportFormats, exportSession, type ExportFormat } from "./export.js";
 import { Conflict, errorMessage, Runner, type Hosts } from "./runner.js";
 import { DelegateError, Delegations } from "./delegate.js";
@@ -132,7 +133,7 @@ function redact(value: unknown): string {
 /** The interface language, for what is written here in full: exported files, diagnostics, a page's error. The page says which. */
 const spoken = (c: Context): Language => getCookie(c, "rymoux-language") === "en" ? "en" : "zh";
 
-export async function createApp(opts: { store: Store; port: number; token: string; factory?: RuntimeFactory; delegationWindow?: number; firstRun?: boolean; dictation?: Pick<Dictation, "open" | "write" | "polish" | "close"> }) {
+export async function createApp(opts: { store: Store; port: number; token: string; factory?: RuntimeFactory; delegationWindow?: number; firstRun?: boolean; dictation?: Pick<Dictation, "open" | "write" | "polish" | "edit" | "close"> }) {
   const { store, port, token } = opts;
   await store.init();
   const errors = new ErrorLog(store.root);
@@ -587,7 +588,10 @@ export async function createApp(opts: { store: Store; port: number; token: strin
     try { return c.json(await saveSpec(store, { ...await c.req.json<object>(), id: c.req.param("id") })); }
     catch (error) { if (error instanceof SpecError) throw new InputError(error.message); throw error; }
   });
-  app.delete("/api/specs/:id", async (c) => { await removeSpec(store, c.req.param("id")); return c.json({ ok: true }); });
+  app.delete("/api/specs/:id", async (c) => {
+    try { await removeSpec(store, c.req.param("id")); } catch (error) { if (error instanceof SpecError) throw new InputError(error.message); throw error; }
+    return c.json({ ok: true });
+  });
   // A new conversation's folder, before its first message: its own roles and macros.
   app.get("/api/project", async (c) => {
     const directory = await workspace(c.req.query("cwd"));
@@ -1279,7 +1283,11 @@ export async function createApp(opts: { store: Store; port: number; token: strin
   app.post("/api/dictation", bodyLimit({ maxSize: 4 * 1024 * 1024 }), async (c) => c.json({ text: await dictation.write(new Uint8Array(await c.req.arrayBuffer())) }));
   app.post("/api/dictation/polish", bodyLimit({ maxSize: 256 * 1024 }), async (c) => {
     const { text, polish } = await c.req.json<{ text: string; polish?: string }>();
-    return c.json({ text: await dictation.polish(text, (await listSpecs(store, "polish")).find(({ id }) => id === polish)?.text) });
+    return c.json({ text: await dictation.polish(text, rulesOf((await listSpecs(store, "polish")).find(({ id }) => id === polish))) });
+  });
+  app.post("/api/dictation/edit", bodyLimit({ maxSize: 256 * 1024 }), async (c) => {
+    const { selection, request } = await c.req.json<{ selection: string; request: string }>();
+    return c.json({ text: await dictation.edit(selection, request) });
   });
   app.get("/api/stream", (c) => streamSSE(c, async (stream) => {
     const unsubscribe = runner.watch((sessionId, event, seq) => {
@@ -1297,6 +1305,8 @@ export async function createApp(opts: { store: Store; port: number; token: strin
 
   app.get("/assets/*", serveStatic({ root: assetRoot }));
   app.get("/", serveStatic({ path: join(assetRoot, "index.html") }));
+  // The small window of dictation in other programs (Dictate.swift shows it).
+  app.get("/float", serveStatic({ path: join(assetRoot, "float.html") }));
   app.get("/dev/render", serveStatic({ path: join(assetRoot, "index.html") }));
   app.get("/dev/typography", serveStatic({ path: join(assetRoot, "index.html") }));
   // A new version of Antigravity, or of the adapter of Claude Code, can bring new models: read the model list once per

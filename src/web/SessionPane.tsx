@@ -13,6 +13,7 @@ import { Icon } from "./Icon.js";
 import { SessionMemory } from "./SessionMemory.js";
 import { SideWorkspace } from "./ActivityPanel.js";
 import { SpecMenu, type SpecScope } from "./Specs.js";
+import { rulesOf } from "../server/polishes.js";
 import { usePolish, useSpecs } from "./specStore.js";
 import { MessageList } from "./MessageList.js";
 import { FindBar } from "./FindBar.js";
@@ -694,7 +695,7 @@ export function SessionPane({ sessionId, status, roles, refreshStatus, refreshSe
       </Dropdown>
     </div>{error && <ErrorNotice text={error} close={() => setError("")} />}</footer> :
     <Composer sessionId={sessionId} quoted={quotes.length > 0 || Boolean(editing?.attachments.length)} draft={draft} files={files} update={(value) => { callOff(sessionId); setDraft(value); }} attach={(next) => { if (!saving && !choosing) setFiles((previous) => [...previous, ...next]); }}
-      speech={{ draft: draftKey, unwritten, polish, on: speaks, visible, report }}
+      speech={{ draft: draftKey, unwritten, polish: rulesOf(polish) ? polish : undefined, on: speaks, visible, report }}
       focusToken={focusToken} placeholder={fresh ? (collaboration ? say("问点什么…") : say("今天写点什么？")) : say("回复…")}
       leftControls={<>
         <ModeMenu runtime={runtime} choices={choices} kind={kind} disabled={busy} setOption={setMode} />

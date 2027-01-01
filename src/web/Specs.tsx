@@ -1,6 +1,7 @@
 // Specs (规范): reusable instructions, picked in the composer for this message, this conversation or the whole project,
 // shown folded on a message sent with them, and kept in a small library that agents save into when asked.
 import { Fragment, useEffect, useRef, useState, type DragEvent } from "react";
+import { inOrder, lightPolish } from "../server/polishes.js";
 import type { Spec } from "../server/specs.js";
 import { api } from "./api.js";
 import { useFocusInside } from "./keyboard.js";
@@ -18,7 +19,7 @@ const scopeNames: Record<SpecScope, Label> = { none: "不使用", message: "这�
 export function SpecMenu({ specs: library, scopeOf, choose, project, polish, disabled }: {
   specs: Spec[]; scopeOf: (id: string) => SpecScope; choose: (id: string, scope: SpecScope) => void; project: boolean; polish: boolean; disabled: boolean;
 }) {
-  const specs = library.filter(({ kind }) => !kind), polishes = polish ? library.filter(({ kind }) => kind) : [];
+  const specs = library.filter(({ kind }) => !kind), polishes = polish ? inOrder(library) : [];
   const used = specs.filter(({ id }) => scopeOf(id) !== "none");
   return <Dropdown label={say("规范")} title={used.length ? say("在用的规范：{value}", { value: used.map((spec) => say("{name}（{scope}）", { name: spec.name, scope: say(scopeNames[scopeOf(spec.id)]) })).join(say("、")) }) : say("规范：这条消息、本会话或本项目使用")}
     className={"pill spec-pill" + (used.length ? " on" : "")} panelClass="spec-menu" placement="up-start" disabled={disabled}
@@ -54,7 +55,6 @@ function SpecChoices({ specs, polishes, scopeOf, choose, project }: Omit<Paramet
     {polishes.length > 0 && <>
       <MenuSeparator />
       <MenuLabel>{say("语音润色")}</MenuLabel>
-      <MenuItem keep checked={!chosen} label={say("轻度整理")} description={say("去掉口头禅和重复，其余照原话")} onSelect={() => choosePolish("")} />
       {polishes.map(({ id, name, text }) => <MenuItem key={id} keep checked={chosen === id} label={builtIn(name)} description={excerpt(builtIn(text))} onSelect={() => choosePolish(id)} />)}
     </>}
     <MenuSeparator />
@@ -183,7 +183,7 @@ export function SpecLibrary({ close }: { close: () => void }) {
           {draft && !draft.id && <li><button type="button" aria-current="true"><strong>{draft.name || say("新规范")}</strong><small>{say("还没有保存")}</small></button></li>}
           {groups.map(([kind, title]) => shown.some((spec) => spec.kind === kind) && <Fragment key={title}>
           <li className="spec-group">{say(title)}</li>
-          {shown.filter((spec) => spec.kind === kind).map((spec) => <li key={spec.id}><button type="button" aria-current={draft ? draft.id === spec.id : current?.id === spec.id}
+          {(kind ? inOrder(shown) : shown.filter((spec) => !spec.kind)).map((spec) => <li key={spec.id}><button type="button" aria-current={draft ? draft.id === spec.id : current?.id === spec.id}
             onClick={() => { if (draft?.id !== spec.id) void leave(() => setSelected(spec.id)); }}>
             <strong>{builtIn(spec.name)}</strong><span>{excerpt(builtIn(spec.text))}</span><small>{facts(spec)}</small></button></li>)}</Fragment>)}
           {Boolean(words) && !shown.length && <li className="spec-none">{say("没有匹配的规范")}</li>}
@@ -206,12 +206,12 @@ export function SpecLibrary({ close }: { close: () => void }) {
           <Icon name="spec" size={28} /><strong>{say("还没有规范")}</strong>
           <span>{say("把 .md 文件拖到这里，或点击选择文件。")}<br />{say("也可以在会话里让 Agent“整理成规范，存进规范库”。")}</span></button>}
         {(draft || current) && <footer>
-          <span role={error ? "alert" : "status"} className={error ? "error" : ""}>{inLanguage(error) || notice || (kind ? say("在 Codex 会话输入框旁的“规范”里勾选，说完话就按它改写") : draft ? "" : say("在输入框旁的“规范”里选择用于这条消息、本会话或本项目"))}</span>
+          <span role={error ? "alert" : "status"} className={error ? "error" : ""}>{inLanguage(error) || notice || (!draft && current?.id === lightPolish.id ? say("默认的润色，可以修改，不能删除") : kind ? say("在 Codex 会话输入框旁的“规范”里勾选，说完话就按它改写") : draft ? "" : say("在输入框旁的“规范”里选择用于这条消息、本会话或本项目"))}</span>
           {draft ? <>
             <button type="button" disabled={busy} onClick={() => void leave(() => {})}>{say("取消")}</button>
             <button type="button" className="primary" disabled={busy || !draft.name.trim() || !draft.text.trim() || !dirty} onClick={store}>{draft.id ? say("保存") : say("存入规范库")}</button>
           </> : current && <>
-            <button type="button" className="quiet" disabled={busy} onClick={() => void remove(current)}>{say("删除")}</button>
+            {current.id !== lightPolish.id && <button type="button" className="quiet" disabled={busy} onClick={() => void remove(current)}>{say("删除")}</button>}
             {current.previous && <button type="button" disabled={busy} title={say("{day} 的版本", { day: day(current.previous.updatedAt) })} onClick={() => void restore(current)}>{say("恢复上一版")}</button>}
             <button type="button" className="primary" disabled={busy} onClick={() => { setNotice(""); setError(""); setDraft({ id: current.id, kind: current.kind, name: builtIn(current.name), text: builtIn(current.text) }); }}>{say("编辑")}</button>
           </>}

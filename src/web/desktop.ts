@@ -11,6 +11,10 @@ type DesktopWindow = Window & {
     /** PDF pages, drawn by the system. `open`: the file in base64. */
     pdf?: MessageHandler<{ open: string }, { id: string; pages: [width: number, height: number][] }>
       & MessageHandler<{ id: string; page: number; width: number }, string> & MessageHandler<{ id: string; text: number }, PdfLine[]> & MessageHandler<{ close: string }, null>;
+    /** Dictation in other programs: whether it is switched on, and whether the system allows it. */
+    dictationElsewhere?: MessageHandler<"status" | boolean, { on: boolean; allowed: boolean }>;
+    /** Its small window (float.tsx), to the program that is written in. */
+    float?: MessageHandler<Record<string, unknown>, unknown>;
     /** The interface language, for the menus and notifications. */
     language?: MessageHandler<"zh" | "en", null>;
   } };

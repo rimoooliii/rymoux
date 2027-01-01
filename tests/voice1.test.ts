@@ -10,7 +10,8 @@ import { agents } from "../src/server/agents/index.js";
 import { CodexRuntime } from "../src/server/codex.js";
 import { Dictation } from "../src/server/dictation.js";
 import { createApp } from "../src/server/index.js";
-import { activeSpecs, listSpecs, listSpecsTool, readSpecTool, removeSpec, saveSpec, type Spec } from "../src/server/specs.js";
+import { inOrder } from "../src/server/polishes.js";
+import { activeSpecs, listSpecs, listSpecsTool, readSpecTool, removeSpec, saveSpec } from "../src/server/specs.js";
 import { Store } from "../src/server/store.js";
 import { joined, wav } from "../src/web/dictation.js";
 import { Pieces } from "../src/web/pauses.js";
@@ -182,7 +183,7 @@ describe("in the app", async () => {
   test("only the page with its token can have something written down", async () => {
     const got: number[] = [];
     const { app, runner } = await createApp({ store: new Store(root), port: 4999, token: "t", factory: () => { throw new Error("no agent needed"); },
-      dictation: { async open() {}, async write(recording) { got.push(recording.length); return "写下来了"; }, async polish(said, rules) { return said + "｜" + rules; }, close() {} } });
+      dictation: { async open() {}, async write(recording) { got.push(recording.length); return "写下来了"; }, async polish(said, rules) { return said + "｜" + rules; }, async edit(selection, request) { return selection + "→" + request; }, close() {} } });
     const post = (headers: Record<string, string>) => app.request("http://127.0.0.1:4999/api/dictation", { method: "POST", headers: { host: "127.0.0.1:4999", ...headers }, body: new Uint8Array(5) });
     expect((await post({})).status).toBe(401);
     const login = await app.request("http://127.0.0.1:4999/?token=t", { headers: { host: "127.0.0.1:4999" } });
@@ -196,7 +197,12 @@ describe("in the app", async () => {
     const mine = await call("/specs", "POST", { kind: "polish", name: "写成邮件", text: "写成一封短邮件。" });
     expect(await call("/dictation/polish", "POST", { text: "明天开会", polish: mine.id })).toEqual({ text: "明天开会｜写成一封短邮件。" });
     expect(await call("/dictation/polish", "POST", { text: "明天开会", polish: "gone" })).toEqual({ text: "明天开会｜undefined" });
-    expect((await call("/specs", "GET")).map(({ kind, name }: Spec) => [kind, name])).toEqual([["polish", "专业提示词"], ["polish", "分条列清楚"], ["polish", "英文提示词"], ["polish", "写成邮件"]]);
+    // The light one asks for nothing beyond what is done anyway, until the user has changed it; it is there to stay.
+    expect(await call("/dictation/polish", "POST", { text: "明天开会", polish: "polish-light" })).toEqual({ text: "明天开会｜undefined" });
+    await call("/specs/polish-light", "PUT", { name: "轻度整理", text: "保留口头禅。" });
+    expect(await call("/dictation/polish", "POST", { text: "明天开会", polish: "polish-light" })).toEqual({ text: "明天开会｜保留口头禅。" });
+    expect(await call("/specs/polish-light", "DELETE")).toEqual({ error: "默认的润色不能删除，可以修改" });
+    expect(inOrder(await call("/specs", "GET")).map(({ kind, name }) => [kind, name])).toEqual([["polish", "轻度整理"], ["polish", "专业提示词"], ["polish", "分条列清楚"], ["polish", "英文提示词"], ["polish", "写成邮件"]]);
     runner.close();
   });
   test("polishes are kept with the specs and never reach an agent; what the user deleted stays away", async () => {
@@ -214,7 +220,11 @@ describe("in the app", async () => {
     expect(await saveSpec(store, { id: "polish-expert", name: "写作规范", text: "改过。" })).toMatchObject({ kind: "polish", text: "改过。", previous: { text: expect.stringContaining("专业名词") } });
     await removeSpec(store, "polish-english");
     await new Store(folder).init();
-    expect((await listSpecs(store, "polish")).map(({ id }) => id)).toEqual(["polish-outline", "polish-expert"]);
+    expect((await listSpecs(store, "polish")).map(({ id }) => id)).toEqual(["polish-light", "polish-outline", "polish-expert"]);
+    // Those who had the polishes before get the light one too, and keep theirs.
+    await writeFile(join(folder, "polishes.json"), JSON.stringify((await listSpecs(store, "polish")).slice(1)));
+    await new Store(folder).init();
+    expect((await listSpecs(store, "polish")).map(({ id }) => id)).toEqual(["polish-light", "polish-outline", "polish-expert"]);
     expect((await listSpecs(store)).map(({ name }) => name)).toEqual(["写作规范"]);
   });
   test("the Mac app says what the microphone is for: without that its page has none", async () => {

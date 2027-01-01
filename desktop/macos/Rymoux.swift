@@ -46,6 +46,7 @@ final class Rymoux: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavigat
     private let backend = Process()
     private let pdfPages = PDFPages()
     private var rightOption: RightOption?
+    private let dictation = DictationFloat()
     private let lifetime = Pipe()
     private var window: ChatWindow!
     private var webView: PageView?
@@ -365,7 +366,11 @@ final class Rymoux: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavigat
         if webView?.isLoading == false { openPendingMessage() }
     }
 
-    func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) { openPendingMessage() }
+    func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
+        openPendingMessage()
+        // Signed in by now: the small window shares the cookie.
+        dictation.start(at: origin, delegate: self)
+    }
 
     private func openPendingMessage() {
         guard let ids = pendingMessage, let view = webView, view.url?.host == origin.host,
@@ -391,6 +396,7 @@ final class Rymoux: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavigat
         configuration.userContentController.addScriptMessageHandler(self, contentWorld: .page, name: "dragHeader")
         configuration.userContentController.addScriptMessageHandler(self, contentWorld: .page, name: "droppedFiles")
         configuration.userContentController.addScriptMessageHandler(self, contentWorld: .page, name: "pdf")
+        configuration.userContentController.addScriptMessageHandler(self, contentWorld: .page, name: "dictationElsewhere")
         // Tab reaches buttons and links too, not only text fields.
         configuration.preferences.tabFocusesLinks = true
         configuration.userContentController.addScriptMessageHandler(self, contentWorld: .page, name: "language")
@@ -432,6 +438,7 @@ final class Rymoux: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavigat
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { true }
 
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+        dictation.close()
         guard backend.isRunning else { return .terminateNow }
         quitting = true
         window.contentView = nil
@@ -503,6 +510,10 @@ final class Rymoux: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavigat
             return replyHandler(nil, nil)
         }
         if message.name == "pdf" { return pdfPages.answer(message.body, reply: replyHandler) }
+        if message.name == "dictationElsewhere" {
+            if let on = message.body as? Bool { dictation.on = on }
+            return replyHandler(["on": dictation.on, "allowed": dictation.allowed], nil)
+        }
         if message.name == "droppedFiles" { return replyHandler(webView?.dropped ?? [], nil) }
         guard let current = message.body as? String, current.isEmpty || current.hasPrefix("/") else {
             return replyHandler(nil, "无效的工作目录。")

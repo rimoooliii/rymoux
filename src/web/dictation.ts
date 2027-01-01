@@ -135,5 +135,14 @@ export function useDictation({ draft, unwritten, allowed, write, finish, report 
 
   return { recording, waiting: waiting.length + Number(closing), failed, button, start,
     async stop() { await stop(); if (!heard.current) report(say("没有听到说话声，请检查麦克风。")); },
+    /** Called off: what is not written down yet is forgotten. */
+    cancel() {
+      if (starting.current) asked++;
+      const ending = stopListening.current;
+      stopListening.current = undefined;
+      if (ending) { current = undefined; void ending(); }
+      written.current = 0;
+      setRecording(false); setWaiting([]); setFailed(undefined);
+    },
     retry: () => setFailed(undefined), drop: () => { setWaiting([]); setFailed(undefined); } };
 }
